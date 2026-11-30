@@ -42,7 +42,7 @@ le socle se vend monté).
 
 ## Le câblage
 
-**Pour chaque tapis** (à répéter 2 fois, avec les broches 16 et 17) :
+**Pour chaque tapis** (à répéter 2 fois : GPIO16 pour la zone 1, GPIO17 pour la zone 2) :
 
 ```
    GPIO ──[100 Ω]──┬── Grille (G) du MOSFET
@@ -55,6 +55,13 @@ le socle se vend monté).
    borne (−) du tapis ──── Drain (D)
    Source (S) ──── point d'étoile de masse (bornier relié au − de l'alimentation)
 ```
+
+**Sur la carte, ces deux broches s'appellent RX2 et TX2.** Un DevKit 30 broches
+et sa carte d'accueil à borniers n'ont pas de borne « D16 » ni « D17 » : GPIO16
+est marquée **RX2** (zone 1) et GPIO17 **TX2** (zone 2), à côté de D4. Le
+firmware ne commande que ces deux-là : des fils de commande posés ailleurs (sur
+D25 et D26, comme le montrait un ancien schéma) ne reçoivent jamais rien, et
+aucun tapis ne chauffe.
 
 **Pour les sondes** (les deux en parallèle sur le même fil) :
 
@@ -963,6 +970,7 @@ l'écriture réelle en flash. Ces parties sont relues et compilées, pas exercé
 | `scan` ne trouve aucune sonde | Résistance de 4,7 kΩ absente, ou fil de données sur la mauvaise broche |
 | Une seule sonde sur deux détectée | Soudure, ou deux sondes qui se gênent sur un fil trop long |
 | Les zones semblent inversées, ou défaut « CHAUFFE SANS EFFET » sur les deux zones | Sondes inversées : `identifier 1`, `identifier 2`, puis `reset` |
+| Aucun tapis ne chauffe alors que les zones demandent | Fils de commande des MOSFET ailleurs que sur les bornes RX2 (GPIO16) et TX2 (GPIO17), les seules que le firmware commande. Pendant un `essai`, la borne de la zone doit être à 3,3 V |
 | Un tapis chauffe au démarrage | Résistance de 10 kΩ manquante sur la grille |
 | La température n'atteint jamais la consigne | Regarder la charge : si elle est à 100 %, l'alimentation ou le tapis est sous-dimensionné |
 | Alerte « chauffe sans effet » | Tapis grillé, MOSFET HS, sonde déplacée, ou puissance insuffisante. Plaque brûlante au toucher : le bilame a ouvert, la sonde n'est plus dessus |

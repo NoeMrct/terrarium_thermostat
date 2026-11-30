@@ -177,6 +177,11 @@ rater :
 3. **La sonde va au point chaud, sous le substrat, contre le tapis.** Jamais
    dans l'air.
 
+Les fils de commande des deux MOSFET vont sur GPIO16 (zone 1) et GPIO17
+(zone 2) : sur la carte et sa carte d'accueil, ce sont les bornes marquées
+**RX2** et **TX2** (il n'y a pas de borne « D16 » ni « D17 »). Le firmware ne
+commande aucune autre broche : sur D25 et D26, les tapis ne chauffent jamais.
+
 ## Flasher sans rien installer
 
 La page **Atelier** du site (`/atelier`, réservée à l'équipe de montage : le
@@ -386,6 +391,7 @@ node qr-appairage.js --id terraA1B2C3 --jeton <code> > etiquette.svg
 |---|---|
 | `scan` ne trouve aucune sonde | Résistance de 4,7 kΩ absente, ou mauvaise broche |
 | Les zones semblent inversées, ou « CHAUFFE SANS EFFET » sur les deux zones | Sondes inversées : `identifier 1`, `identifier 2`, puis `reset` |
+| Aucun tapis ne chauffe alors que les zones demandent | Fils de commande ailleurs que sur les bornes RX2 (GPIO16) et TX2 (GPIO17) |
 | Un tapis chauffe au démarrage | Résistance de 10 kΩ manquante sur la grille |
 | « Chauffe sans effet » et plaque brûlante | Le bilame a ouvert : la sonde n'est plus sur la plaque |
 | L'ESP32 redémarre quand un tapis s'allume | Retour des tapis par la masse de la carte : refaire le point d'étoile |

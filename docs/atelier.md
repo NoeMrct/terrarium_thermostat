@@ -100,7 +100,8 @@ dit : serrez plus longtemps, sinon vérifiez le câblage.
 Posez les sondes sur leurs plaques et branchez les tapis, puis cliquez « Lancer les essais de
 chauffe ». Chaque zone chauffe seule à pleine puissance, 10 minutes au plus, jusqu'au verdict
 du socle : c'est bien sa sonde qui monte, une autre monte à sa place (sondes inversées), ou rien
-ne bouge (12 V, tapis, bilame, MOSFET). **Ne laissez pas un essai sans surveillance.**
+ne bouge (12 V, tapis, bilame, MOSFET, ou fils de commande ailleurs que sur les bornes RX2 et
+TX2 de la carte). **Ne laissez pas un essai sans surveillance.**
 
 ### 4. Rodage
 
@@ -175,7 +176,7 @@ minutes sans réseau.
 | « La carte ne répond pas à son chargeur » | Débrancher et rebrancher l'USB, puis « Reprendre la console » ; si ça recommence, maintenir le bouton BOOT de la carte en cliquant, et le relâcher quand la barre avance. |
 | « Après l'installation, le socle ne répond pas » | USB débranché pendant l'écriture (ou fenêtre de secours fermée trop tôt) : « Reprendre la console » recommence l'installation. |
 | Les deux sondes à « — » (0 °C), zones en défaut SONDE, dès que les tapis chauffent | La masse : le courant des tapis passe par la masse de la carte ou des sondes. Une seule masse, en étoile, sur le bornier du − de l'alimentation : sources des MOSFET et IN− du LM2596 y arrivent chacun par son fil ; le noir des sondes va au GND de la carte. Puis « Lever les défauts » (étape 3) ou `reset` en USB : le socle garde un défaut même après un redémarrage. |
-| Tapis qui ne chauffent pas | Le − du tapis va au drain du MOSFET, la source au bornier ; la masse de la carte doit rejoindre ce bornier (sans elle, la grille n'a pas de référence et le MOSFET ne conduit jamais). Zone en défaut : la lever d'abord. |
+| Tapis qui ne chauffent pas | Les fils de commande des MOSFET vont sur les bornes RX2 (zone 1) et TX2 (zone 2) de la carte, jamais sur D25 et D26 (ancien schéma) : le firmware ne commande que ces deux-là, et son verdict les appelle « D16 » et « D17 ». Le − du tapis va au drain du MOSFET, la source au bornier ; la masse de la carte doit rejoindre ce bornier (sans elle, la grille n'a pas de référence et le MOSFET ne conduit jamais). Zone en défaut : la lever d'abord. |
 | Wi-Fi du banc refusé | Mot de passe, ou réseau en 5 GHz seulement (l'ESP32 n'a que le 2,4 GHz) : la liste des réseaux captés le montre. |
 | « Ce compte n'a pas le rôle atelier » | Un administrateur le lui donne : console → Comptes → la fiche → « Donner le rôle atelier ». |
 | « Le code de ce socle est resté sur le poste qui l'a monté » | Continuer sur ce poste-là, ou « Reprendre sur ce poste » (USB, 12 V débranché). |

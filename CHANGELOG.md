@@ -33,6 +33,10 @@ affiche le commit dont elle est issue.
   ligne, la dernière piste ne renvoie plus à l'onglet Réseau de sa page locale
   (réservé à l'équipe depuis 3.5.2) : le serveur est réglé à l'atelier, et le
   client est orienté vers l'Aide de l'application.
+- Documentation, câblage des grilles : les fils de commande des MOSFET vont sur les bornes RX2
+  (GPIO16, zone 1) et TX2 (GPIO17, zone 2) de la carte, qui n'a pas de borne « D16 » ni « D17 ».
+  `README.md`, `INSTALLATION.md`, `docs/atelier.md` et `docs/depannage.md` le disent, avec la
+  panne « aucun tapis ne chauffe » d'un socle câblé sur D25 et D26 d'après un ancien schéma.
 
 ### Corrigé
 - **Atelier** : après une installation du firmware ratée, la fiche restait sans bouton

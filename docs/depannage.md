@@ -89,7 +89,9 @@ Les deux zones sont coupées.
 - **Oscille** : lancer l'autotune une fois stable ; sinon bande plus large.
 - **Dérive signalée** : couvercle ouvert, pièce froide, tapis vieillissant.
 - **Chauffe sans effet** (alerte) : le tapis chauffe et rien ne monte. Fil de
-  tapis coupé, bilame ouvert (plaque > 70 °C ?), fusible. Avec un INA219, la
+  tapis coupé, bilame ouvert (plaque > 70 °C ?), fusible. Sur un socle neuf :
+  fils de commande des MOSFET ailleurs que sur les bornes RX2 et TX2 (GPIO16 et
+  GPIO17), les seules que le firmware commande. Avec un INA219, la
   mesure de courant le dit directement. Si c'est la sonde d'une autre zone qui
   monte, c'est un défaut : voir G.
 - **Trop chaud** : la zone dépasse sa consigne sans chauffer. La pièce ou une
