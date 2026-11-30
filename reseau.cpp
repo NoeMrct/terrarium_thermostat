@@ -447,7 +447,7 @@ String corpsSante() {
   j.reserve(640);
   j += "\"proto\":" + String(PROTO_VERSION);
   j += ",\"version\":\"" FW_VERSION "\"";
-  j += ",\"uptime\":" + String(millis() / 1000);
+  j += ",\"uptime\":" + String(marcheS());
   j += ",\"rssi\":" + String(WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0);
   j += ",\"heap\":" + String(ESP.getFreeHeap());
   j += ",\"heapMin\":" + String(ESP.getMinFreeHeap());
@@ -624,7 +624,7 @@ void routeStatus() {
   if (!autorise()) return;
   String j;
   j.reserve(1400);  // évite une dizaine de réallocations
-  j += "{\"uptime\":" + String(millis() / 1000) + ",\"tapisActif\":" + String(ctrl.tapisActif()) +
+  j += "{\"uptime\":" + String(marcheS()) + ",\"tapisActif\":" + String(ctrl.tapisActif()) +
        ",\"alertesEnAttente\":" + String(Stockage::alertesEnAttente()) +
        ",\"histHeures\":" + String(Stockage::histCapacite() / 60) + ",\"version\":\"" FW_VERSION "\"" +
        ",\"sante\":{" + corpsSante() + "}" +
@@ -1618,7 +1618,7 @@ void routeMetrics() {
          String(secondesChauffeTotales(z) / 3600.0f * Stockage::globaux().puissanceTapisW / 1000.0f, 4) +
          "\n";
   m += "# TYPE terrarium_info gauge\nterrarium_info{version=\"" FW_VERSION "\"} 1\n";
-  m += "# TYPE terrarium_uptime_seconds counter\nterrarium_uptime_seconds " + String(millis() / 1000) + "\n";
+  m += "# TYPE terrarium_uptime_seconds counter\nterrarium_uptime_seconds " + String(marcheS()) + "\n";
   m += "# TYPE terrarium_heap_libre_octets gauge\nterrarium_heap_libre_octets " + String(ESP.getFreeHeap()) +
        "\n";
   serveur.send(200, "text/plain; version=0.0.4", m);
@@ -1943,7 +1943,7 @@ MajAuto::Contexte contexteMaj() {
   localtime_r(&t, &local);
   c.minutesLocales = (uint16_t)(local.tm_hour * 60 + local.tm_min);
   c.enLigne = g_connecte && !g_ap;
-  c.uptimeS = millis() / 1000;
+  c.uptimeS = marcheS();
   c.validation = otaEnAttenteValidation();
   for (uint8_t z = 0; z < NB_ZONES; z++) {
     if (ctrl.zone[z].defaut != DEF_AUCUN) c.defaut = true;
@@ -2204,7 +2204,7 @@ public:
                                              : "\"" + String(nomDefaut(ctrl.zone[z].defaut)) + "\"") +
            "}";
     }
-    d += "],\"uptime\":" + String(millis() / 1000);
+    d += "],\"uptime\":" + String(marcheS());
     d += ",\"entretienS\":" + String(ctrl.maintenanceRestanteMs(millis()) / 1000);
     d += ",\"heure\":\"" + (::heureFiable() ? horodatage() : String("")) + "\"";
     d += ",\"zonesSimultanees\":" + String(ctrl.limiteZones());
@@ -2606,7 +2606,7 @@ void publierSuivi(uint32_t maintenant) {
   String j;
   j.reserve(480);
   j += "{\"t\":" + String(::heureFiable() ? (uint32_t)time(nullptr) : 0);
-  j += ",\"up\":" + String(millis() / 1000);
+  j += ",\"up\":" + String(marcheS());
   j += ",\"tapis\":" + String(ctrl.tapisActif());
   j += ",\"zones\":[";
   for (uint8_t z = 0; z < NB_ZONES; z++) {
@@ -2843,7 +2843,7 @@ void gererEnvois(uint32_t maintenant) {
     // n'importe quel service de surveillance.
     String q = String(url);
     q += (q.indexOf('?') >= 0) ? "&" : "?";
-    q += "id=" + g_id + "&v=" FW_VERSION "&uptime=" + String(millis() / 1000);
+    q += "id=" + g_id + "&v=" FW_VERSION "&uptime=" + String(marcheS());
     uint8_t enDefaut = 0;
     for (uint8_t z = 0; z < NB_ZONES; z++) {
       if (ctrl.zone[z].defaut != DEF_AUCUN) enDefaut++;

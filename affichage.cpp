@@ -218,7 +218,7 @@ void pageSondes() {
 
 void pageSysteme() {
   entete("SYSTEME  v" FW_VERSION);
-  const uint32_t s = millis() / 1000;
+  const uint32_t s = marcheS();
   ecran.printf("Allume %lu j %02lu h %02lu\n", (unsigned long)(s / 86400), (unsigned long)(s % 86400 / 3600),
                (unsigned long)(s % 3600 / 60));
   ecran.printf("Memoire %lu Ko (bloc %lu)\n", (unsigned long)(ESP.getFreeHeap() / 1024),

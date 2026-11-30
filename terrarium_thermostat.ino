@@ -62,6 +62,7 @@
 #include <stdarg.h>
 #include <esp_sntp.h>
 #include <esp_ota_ops.h>
+#include <esp_timer.h>
 #if __has_include(<esp_core_dump.h>)
 #include <esp_core_dump.h>
 #define AVEC_COREDUMP 1
@@ -460,6 +461,7 @@ String horodatage() {
 
 bool heureFiable() { return g_heureFiable; }
 bool heureApproximative() { return g_heureApprox; }
+uint32_t marcheS() { return (uint32_t)(esp_timer_get_time() / 1000000LL); }
 
 uint16_t minutesDuJour() {
   if (!g_heureFiable) return 0;

@@ -75,7 +75,7 @@ void signalerCoupure() {
   if (r != ESP_RST_POWERON && r != ESP_RST_BROWNOUT) return;
   if (g_epochSauvegarde < 1700000000UL) return;
   const uint32_t maintenant = (uint32_t)time(nullptr);
-  const uint32_t demarrage = maintenant - millis() / 1000;
+  const uint32_t demarrage = maintenant - marcheS();
   if (demarrage <= g_epochSauvegarde) return;
   const uint32_t auPlus = demarrage - g_epochSauvegarde;
   const uint32_t periode = PERIODE_EPOCH_MS / 1000;

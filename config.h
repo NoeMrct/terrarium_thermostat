@@ -151,6 +151,9 @@ void journal(const char *fmt, ...);  // trace horodatée persistante
 String horodatage();                 // "2026-09-03 18:57:12" ou "----"
 bool heureFiable();                  // heure NTP ou restaurée
 bool heureApproximative();           // restaurée depuis la flash, non resynchronisée
+// Secondes depuis le démarrage. millis() / 1000 repasse à zéro au bout de
+// 49,7 jours, ce qu'un serveur prend pour un redémarrage : celle-ci, non.
+uint32_t marcheS();
 uint16_t minutesDuJour();
 uint32_t secondesChauffeTotales(uint8_t zone);  // cumul, y compris avant reboot
 void appliquerReglagesGlobaux();                // puissance disponible et saison
