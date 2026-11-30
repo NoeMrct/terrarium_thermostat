@@ -8,6 +8,7 @@ sim/test-migration
 sim/test-liaisons
 sim/test-soleil
 sim/test-majauto
+sim/test-suivi
 sim/san_*
 sim/run.csv
 sim/fuzz

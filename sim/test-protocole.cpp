@@ -704,6 +704,57 @@ int main() {
             "expedier : refusé au support, rien n'est oublié");
   }
 
+  // --- suivi rapproché (3.6) : relevé complet, journal et alertes publiés --------
+  {
+    printf("\n== Suivi rapproche\n");
+    SocleFactice s;
+    Protocole::oublierReponses();
+    cmd(s, "{\"req\":\"s1\",\"action\":\"suivi\"}");
+    VERIFIE(contient(s.derniere(), "jeton invalide"), "suivi : exige le code d'appairage, même pour lire");
+    cmd(s, signe("{\"req\":\"s2\",\"action\":\"suivi\",\"ts\":1760000000}").c_str());
+    VERIFIE(
+        contient(s.derniere(), "\"suivi\":{\"periode\":0,\"jours\":0,\"jusqua\":0}") && s.suivisSauves == 0,
+        "suivi : coupé d'origine, la lecture n'écrit rien");
+    cmd(s, signe("{\"req\":\"s3\",\"action\":\"suivi\",\"periode\":5,\"ts\":1760000000}").c_str());
+    VERIFIE(contient(s.derniere(), "\"ok\":true") &&
+                contient(s.derniere(), "\"suivi\":{\"periode\":5,\"jours\":35,\"jusqua\":1763024000}") &&
+                s.suivisSauves == 1,
+            "suivi : 5 s, 35 jours par défaut, fin datée et réglage persisté");
+    bool journalise = false;
+    for (const std::string &a : s.actions)
+      if (contient(a, "Suivi rapproche active")) journalise = true;
+    VERIFIE(journalise, "suivi : activation notée au journal");
+    cmd(s, signe("{\"req\":\"s4\",\"action\":\"suivi\",\"periode\":301,\"ts\":1760000000}").c_str());
+    VERIFIE(contient(s.derniere(), "\"ok\":false") && contient(s.derniere(), "periode 0 (couper) a 300 s") &&
+                s.reglageSuivi.periodeS == 5 && s.suivisSauves == 1,
+            "suivi : période hors bornes refusée, rien ne change");
+    cmd(s,
+        signe("{\"req\":\"s5\",\"action\":\"suivi\",\"periode\":5,\"jours\":\"un mois\",\"ts\":1760000000}")
+            .c_str());
+    VERIFIE(contient(s.derniere(), "\"ok\":false") && s.reglageSuivi.jours == 35 && s.suivisSauves == 1,
+            "suivi : durée qui n'est pas un nombre refusée");
+    cmd(s, signe("{\"req\":\"s6\",\"action\":\"suivi\",\"periode\":\"vite\",\"ts\":1760000000}").c_str());
+    VERIFIE(contient(s.derniere(), "\"ok\":false") && s.reglageSuivi.periodeS == 5,
+            "suivi : période qui n'est pas un nombre refusée");
+    cmd(s, signe("{\"req\":\"s7\",\"action\":\"suivi\",\"periode\":300,\"jours\":400,\"ts\":1760000000}")
+               .c_str());
+    VERIFIE(
+        contient(s.derniere(), "\"periode\":300,\"jours\":400,\"jusqua\":1794560000") && s.suivisSauves == 2,
+        "suivi : bornes hautes acceptées");
+    cmd(s, signe("{\"req\":\"s8\",\"action\":\"suivi\",\"periode\":0,\"ts\":1760000000}").c_str());
+    VERIFIE(contient(s.derniere(), "\"suivi\":{\"periode\":0,\"jours\":0,\"jusqua\":0}") &&
+                s.suivisSauves == 3 && s.actions.back() != "" && !Suivi::actif(s.reglageSuivi),
+            "suivi : période 0 le coupe");
+    // Sans heure (socle jamais mis en réseau) : accepté par le code en clair
+    // d'un outil local, la fin se datera à la première heure connue.
+    s.heure = false;
+    cmd(s,
+        "{\"req\":\"s9\",\"action\":\"suivi\",\"periode\":10,\"jours\":30,\"jeton\":"
+        "\"SIMULATIONTESTJETON00001\"}");
+    VERIFIE(contient(s.derniere(), "\"suivi\":{\"periode\":10,\"jours\":30,\"jusqua\":0}"),
+            "suivi : activé sans heure, fin non datée");
+  }
+
   printf("\n=== %s : %d/%d ===\n", g_echecs ? "ECHEC" : "CANAL DE COMMANDE OK", g_total - g_echecs, g_total);
   return g_echecs ? 1 : 0;
 }

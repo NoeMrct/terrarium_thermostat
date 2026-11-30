@@ -462,6 +462,28 @@ bool traiterDistant(Socle &socle, JsonDocument &doc, const char *req, const char
     repondre(socle, req, true, g_corps);
     return true;
   }
+  // Suivi rapproché (3.6) : relevé complet sur <base>/suivi, journal et alertes
+  // publiés, pour juger un prototype sur la durée. Il se coupe seul à l'échéance.
+  //   {"action":"suivi"}                         -> "suivi":{…}
+  //   {"action":"suivi","periode":5,"jours":35}  -> actif (1 à 300 s, 1 à 400 jours)
+  //   {"action":"suivi","periode":0}             -> coupé
+  if (strcmp(action, "suivi") == 0) {
+    if (!doc["periode"].isNull()) {
+      const long periode = doc["periode"].is<long>() ? doc["periode"].as<long>() : -1L;
+      const long jours = doc["jours"].isNull() ? (long)Suivi::JOURS_DEFAUT
+                                               : (doc["jours"].is<long>() ? doc["jours"].as<long>() : -1L);
+      if (!Suivi::regler(socle.suivi(), periode, jours, socle.heureFiable(), socle.epoch())) {
+        erreur(socle, req, "suivi : periode 0 (couper) a 300 s, jours 1 a 400");
+        return true;
+      }
+      socle.sauverSuivi();
+      socle.journal(periode ? "Suivi rapproche active via le canal de commande"
+                            : "Suivi rapproche coupe via le canal de commande");
+    }
+    Suivi::corps(socle.suivi(), g_corps, sizeof g_corps);
+    repondre(socle, req, true, g_corps);
+    return true;
+  }
   if (strcmp(action, "sauvegarde") == 0) {
     socle.corpsSauvegarde(g_corps, sizeof g_corps);
     repondre(socle, req, true, g_corps);

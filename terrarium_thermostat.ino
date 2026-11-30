@@ -486,6 +486,7 @@ void journal(const char *fmt, ...) {
   const String ligne = horodatage() + " | " + texte;
   Serial.println(ligne);
   Stockage::journalAjouter(ligne);
+  Reseau::journalAPublier(ligne.c_str());  // suivi rapproché : la ligne part aussi sur <base>/journal
 }
 
 // ============================ SETUP ==========================================
@@ -610,7 +611,11 @@ void tourRegulation(uint32_t maintenant) {
       appliquerCalendrier();
     }
     suivrePeriodes();
-    for (uint8_t z = 0; z < NB_ZONES; z++) ctrl.mesure(z, Sondes::lire(z), maintenant, dt);
+    for (uint8_t z = 0; z < NB_ZONES; z++) {
+      const float lue = Sondes::lire(z);
+      if (isnan(lue)) Reseau::noterLectureInvalide(z);
+      ctrl.mesure(z, lue, maintenant, dt);
+    }
     Sondes::suivre(maintenant);  // identification en cours, sonde rebranchée
     Essai::suivre(maintenant);   // essai de chauffe en cours
   }
@@ -629,6 +634,11 @@ void tourRegulation(uint32_t maintenant) {
 void loop() {
   esp_task_wdt_reset();
   const uint32_t maintenant = millis();
+  // Durée du tour précédent : un tour long (réseau lent, flash) retarde la
+  // régulation, et la santé en garde le maximum.
+  static uint32_t tTour = 0;
+  if (tTour) Reseau::noterTour(maintenant - tTour);
+  tTour = maintenant ? maintenant : 1;
 
   Console::boucle();
   Facade::boucle(maintenant);  // bouton BOOT et LED d'état

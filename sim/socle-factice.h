@@ -23,6 +23,8 @@ struct SocleFactice : public Protocole::Socle {
   uint32_t maintenant = 1760000000u;
   Protocole::SessionService session{};
   int servicesSauves = 0;
+  Suivi::Reglage reglageSuivi{};
+  int suivisSauves = 0;
   bool enLigne = true;
   bool autotuneRefuse = false;
   std::string id = "terraA1B2C3";
@@ -190,6 +192,11 @@ struct SocleFactice : public Protocole::Socle {
   void sauverService() override {
     servicesSauves++;
     actions.push_back(session.cle[0] ? "sauverService ouverte" : "sauverService fermee");
+  }
+  Suivi::Reglage &suivi() override { return reglageSuivi; }
+  void sauverSuivi() override {
+    suivisSauves++;
+    actions.push_back(Suivi::actif(reglageSuivi) ? "sauverSuivi actif" : "sauverSuivi coupe");
   }
   const char *identifiant() override { return id.c_str(); }
   bool montrerExpedition() override {

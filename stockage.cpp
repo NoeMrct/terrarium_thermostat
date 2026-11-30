@@ -15,6 +15,7 @@ ReglagesGlobaux g_globaux;
 EtatMaj g_maj;
 MajAuto::Etat g_majAuto;
 Protocole::SessionService g_service;
+Suivi::Reglage g_suivi;
 bool g_fsPret = false;
 
 const char *CHEMIN_HIST = "/hist.bin";
@@ -210,6 +211,7 @@ void demarrer() {
   lireStructure("maj", &g_maj, sizeof g_maj);
   lireStructure("majauto", &g_majAuto, sizeof g_majAuto);
   lireStructure("service", &g_service, sizeof g_service);
+  lireStructure("suivi", &g_suivi, sizeof g_suivi);
   prefs.end();
   assainirTexte(g_majAuto.versionEssayee, sizeof g_majAuto.versionEssayee);
   assainirTexte(g_majAuto.versionRefusee, sizeof g_majAuto.versionRefusee);
@@ -218,6 +220,8 @@ void demarrer() {
   g_service.cle[sizeof g_service.cle - 1] = '\0';
   if (strlen(g_service.cle) != 64 || g_service.jusqua <= g_service.ouvert)
     memset(&g_service, 0, sizeof g_service);
+  // Suivi rapproché : absent de la mémoire (lecture à zéro), il est coupé.
+  Suivi::assainir(g_suivi);
   if (g_maj.etape > MAJ_ECHEC) g_maj.etape = MAJ_AUCUNE;
   assainirTexte(g_maj.version, sizeof g_maj.version);
   assainirTexte(g_maj.detail, sizeof g_maj.detail);
@@ -325,6 +329,18 @@ void sauverService() {
     prefs.putBytes("service", &g_service, sizeof g_service);
   else
     prefs.remove("service");
+  prefs.end();
+}
+
+// --- suivi rapproché ----------------------------------------------------------
+Suivi::Reglage &suivi() { return g_suivi; }
+
+void sauverSuivi() {
+  prefs.begin("thermo", false);
+  if (Suivi::actif(g_suivi))
+    prefs.putBytes("suivi", &g_suivi, sizeof g_suivi);
+  else
+    prefs.remove("suivi");
   prefs.end();
 }
 

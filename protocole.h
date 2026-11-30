@@ -19,6 +19,7 @@
 #include "controle.h"
 #include "reglages.h"
 #include "majauto.h"
+#include "suivi.h"
 
 namespace Protocole {
 
@@ -116,6 +117,11 @@ public:
   // la persiste et met l'écran à jour (« Support connecté »).
   virtual SessionService &service() = 0;
   virtual void sauverService() = 0;
+
+  // Suivi rapproché (3.6, action « suivi ») : le réglage, gardé par le socle
+  // (NVS) ; sauverSuivi() le persiste et l'applique aussitôt.
+  virtual Suivi::Reglage &suivi() = 0;
+  virtual void sauverSuivi() = 0;
 
   // Fin d'atelier (3.5.1, action « expedier ») : l'identifiant du socle, que
   // la commande doit redire, et ce qu'il montre une fois prêt à partir (écran,

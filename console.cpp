@@ -546,6 +546,21 @@ void traiter(String cmd) {
       Serial.println(F("Prix du kWh inconnu : aucun cout affiche."));
     return;
   }
+  if (v == "suivi") {
+    // suivi | suivi <periode s> [jours] | suivi off — relevé complet, journal et
+    // alertes publiés sur MQTT pendant la durée demandée (prototypes).
+    if (n >= 2) {
+      const bool couper = j[1] == "off";
+      const long periode = couper ? 0 : j[1].toInt();
+      const long jours = n >= 3 ? j[2].toInt() : (long)Suivi::JOURS_DEFAUT;
+      if ((!couper && periode <= 0) || !Reseau::reglerSuivi(periode, jours)) {
+        Serial.println(F("Usage : suivi | suivi <periode 1-300 s> [jours 1-400] | suivi off"));
+        return;
+      }
+    }
+    Serial.println(Reseau::etatSuivi());
+    return;
+  }
   if (v == "rapport") {
     ReglagesGlobaux g = Stockage::globaux();
     if (n < 2) {
@@ -874,6 +889,7 @@ void aide() {
         "  maj [version|url] [forcer] mise a jour tiree depuis GitHub (ou etat de la derniere)\n"
         "  maj auto|plage|reporter|verifier  mises a jour automatiques (la nuit, signees)\n"
         "  test usine [oui]           auto-test ecran, sondes, memoire, WiFi ; `oui` = MOSFET aussi\n"
+        "  suivi [<s> [jours]|off]    suivi rapproche : releve complet, journal et alertes sur MQTT\n"
         "  coredump [effacer]         resume du dernier plantage, ou effacement\n"
         "  entretien [min]            coupure temporaire, reprise automatique\n"
         "  entretien-defaut <min>     duree proposee par defaut\n"

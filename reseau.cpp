@@ -12,6 +12,7 @@
 #include "sauvegarde.h"
 #include "affichage.h"
 #include "majauto.h"
+#include "suivi.h"
 
 #include <WiFi.h>
 #include <esp_mac.h>
@@ -87,7 +88,15 @@ uint32_t g_delaiMqtt = 15000;
 // n'est journalisée que lorsqu'elle change, pas à chaque essai.
 String g_echecMqtt;
 bool g_mqttEtaitConnecte = false;
-int g_etatMqtt = 0;  // dernier code PubSubClient d'un échec
+// Suivi rapproché (3.6) : compteurs de la santé depuis le démarrage, file des
+// lignes du journal à publier, début des coupures en cours (0 : aucune).
+Suivi::Compteurs g_cpt = {};
+Suivi::File g_fileJournal = {};
+uint32_t g_wifiPerduA = 0, g_mqttPerduA = 0;
+uint32_t g_dernierSuivi = 0;
+uint16_t g_boucleSuiviMs = 0;  // plus long tour de boucle depuis le relevé précédent
+void appliquerSuivi();         // réglage du suivi changé : santé, relevé, file (plus bas)
+int g_etatMqtt = 0;            // dernier code PubSubClient d'un échec
 bool g_echecTls = false;
 String g_id;
 
@@ -435,7 +444,7 @@ String echapperJson(const char *s) {
 // réponse « etat » du canal de commande et le sujet MQTT « sante ».
 String corpsSante() {
   String j;
-  j.reserve(360);
+  j.reserve(640);
   j += "\"proto\":" + String(PROTO_VERSION);
   j += ",\"version\":\"" FW_VERSION "\"";
   j += ",\"uptime\":" + String(millis() / 1000);
@@ -468,6 +477,21 @@ String corpsSante() {
   if (sv.cle[0] && ::heureFiable() && (uint32_t)time(nullptr) < sv.jusqua)
     j += ",\"service\":{\"actif\":true,\"jusqua\":" + String(sv.jusqua) + "}";
   j += majAutoSante();
+  // 3.6 : compteurs depuis le démarrage, heure du socle (pour mesurer sa
+  // dérive), et le suivi rapproché quand il est actif.
+  char cpt[200];
+  Suivi::corpsCompteurs(g_cpt, g_fileJournal.perdues, cpt, sizeof cpt);
+  j += ",";
+  j += cpt;
+  if (::heureFiable()) {
+    j += ",\"epoch\":" + String((uint32_t)time(nullptr));
+    if (heureApproximative()) j += ",\"heureApprox\":true";
+  }
+  if (Suivi::actif(Stockage::suivi())) {
+    Suivi::corps(Stockage::suivi(), cpt, sizeof cpt);
+    j += ",";
+    j += cpt;
+  }
   if (Courant::actif()) {
     j += ",\"courantA\":" + String(Courant::amperes(), 2);
     j += ",\"tensionV\":" + String(Courant::volts(), 1);
@@ -2400,6 +2424,11 @@ public:
     g_santeAPublier = true;
     Affichage::reveiller();
   }
+  Suivi::Reglage &suivi() override { return Stockage::suivi(); }
+  void sauverSuivi() override {
+    Stockage::sauverSuivi();
+    appliquerSuivi();
+  }
   const char *identifiant() override { return g_id.c_str(); }
   bool montrerExpedition() override {
     Affichage::expedition(g_id.c_str());
@@ -2539,6 +2568,74 @@ String raisonMqtt(int etat, bool tls) {
   return "connexion impossible (adresse introuvable, port ferme ou reseau)";
 }
 
+// --------------------------- suivi rapproché ---------------------------------
+// Réglage changé (canal de commande, console, échéance) : la santé le dit tout
+// de suite, le prochain relevé part sans attendre ; coupé, la file se vide.
+void appliquerSuivi() {
+  g_santeAPublier = true;
+  g_dernierSuivi = 0;
+  if (!Suivi::actif(Stockage::suivi())) Suivi::fileVider(g_fileJournal);
+}
+
+String nombreOuNul(float v, uint8_t decimales) {
+  return isnan(v) ? String("null") : String(v, (unsigned int)decimales);
+}
+
+// Les lignes du journal en attente, trois au plus par tour pour ne pas retenir
+// la boucle. Une publication refusée (tampon plein, lien coupé) sera retentée :
+// la ligne ne quitte la file qu'une fois partie.
+void publierJournalEnAttente() {
+  if (!Suivi::actif(Stockage::suivi())) return;
+  for (uint8_t i = 0; i < 3; i++) {
+    uint32_t numero = 0;
+    const char *ligne = Suivi::filePremiere(g_fileJournal, &numero);
+    if (!ligne) return;
+    const String j = "{\"n\":" + String(numero) + ",\"m\":\"" + echapperJson(ligne) + "\"}";
+    if (!mqtt.publish((sujetBase() + "/journal").c_str(), j.c_str())) return;
+    Suivi::fileRetirer(g_fileJournal);
+  }
+}
+
+// Le relevé complet, à la cadence demandée : tout ce que la régulation sait à
+// cet instant, sans arrondi d'affichage. Non retenu : c'est une série, pas un état.
+void publierSuivi(uint32_t maintenant) {
+  const Suivi::Reglage &r = Stockage::suivi();
+  if (!Suivi::actif(r)) return;
+  if (g_dernierSuivi != 0 && maintenant - g_dernierSuivi < (uint32_t)r.periodeS * 1000UL) return;
+  g_dernierSuivi = maintenant ? maintenant : 1;
+  String j;
+  j.reserve(480);
+  j += "{\"t\":" + String(::heureFiable() ? (uint32_t)time(nullptr) : 0);
+  j += ",\"up\":" + String(millis() / 1000);
+  j += ",\"tapis\":" + String(ctrl.tapisActif());
+  j += ",\"zones\":[";
+  for (uint8_t z = 0; z < NB_ZONES; z++) {
+    const ZoneEtat &s = ctrl.zone[z];
+    const bool chauffe = ctrl.tapisActif() >= 0 && ZONE_DE_TAPIS[ctrl.tapisActif()] == z;
+    if (z) j += ",";
+    j += "{\"temp\":" + nombreOuNul(s.temperature, 2);
+    j += ",\"brute\":" + nombreOuNul(s.brute, 2);
+    j += ",\"consigne\":" + nombreOuNul(s.consigneEff, 2);
+    j += ",\"demande\":" + String((int)lroundf(s.demande * 100));
+    j += ",\"charge\":" + String((int)lroundf(ctrl.duty(z)));
+    j += ",\"chauffe\":" + String(chauffe ? 1 : 0);
+    j += ",\"defaut\":\"" + String(s.defaut != DEF_AUCUN ? nomDefaut(s.defaut) : "") + "\"";
+    j += ",\"integrale\":" + nombreOuNul(s.integrale, 3);
+    j += ",\"biais\":" + nombreOuNul(s.biais, 3);
+    j += "}";
+  }
+  j += "],\"rssi\":" + String(WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0);
+  j += ",\"heap\":" + String(ESP.getFreeHeap());
+  j += ",\"blocMax\":" + String(ESP.getMaxAllocHeap());
+  j += ",\"boucleMs\":" + String(g_boucleSuiviMs);
+  if (Courant::actif()) {
+    j += ",\"courantA\":" + String(Courant::amperes(), 2);
+    j += ",\"tensionV\":" + String(Courant::volts(), 1);
+  }
+  j += "}";
+  if (mqtt.publish((sujetBase() + "/suivi").c_str(), j.c_str())) g_boucleSuiviMs = 0;
+}
+
 void gererMqtt(uint32_t maintenant) {
   ReglagesReseau &r = Stockage::reseau();
   if (!r.mqttActif || r.mqttHote[0] == '\0' || !g_connecte || g_ap) return;
@@ -2546,6 +2643,7 @@ void gererMqtt(uint32_t maintenant) {
   if (!mqtt.connected()) {
     if (g_mqttEtaitConnecte) {
       g_mqttEtaitConnecte = false;
+      if (!g_mqttPerduA) g_mqttPerduA = maintenant ? maintenant : 1;
       g_echecMqtt = raisonMqtt(mqtt.state(), r.mqttTls);
       journal("MQTT deconnecte de %s : %s", r.mqttHote, g_echecMqtt.c_str());
     }
@@ -2599,6 +2697,10 @@ void gererMqtt(uint32_t maintenant) {
     g_echecMqtt = "";
     g_delaiMqtt = 15000;
     g_mqttEtaitConnecte = true;
+    if (g_mqttPerduA) {
+      Suivi::noterRetour(g_cpt.mqttReco, g_cpt.mqttCoupeS, g_mqttPerduA, maintenant);
+      g_mqttPerduA = 0;
+    }
     journal("MQTT connecte a %s", r.mqttHote);
   }
   mqtt.loop();
@@ -2607,8 +2709,11 @@ void gererMqtt(uint32_t maintenant) {
   if (g_santeAPublier || maintenant - g_dernierMqtt >= PERIODE_SANTE_MS) {
     g_santeAPublier = false;
     g_dernierMqtt = maintenant;
-    mqtt.publish((sujetBase() + "/sante").c_str(), ("{" + corpsSante() + "}").c_str(), true);
+    if (mqtt.publish((sujetBase() + "/sante").c_str(), ("{" + corpsSante() + "}").c_str(), true))
+      g_cpt.boucleMaxMs = 0;  // le plus long tour se mesure d'une santé publiée à la suivante
   }
+  publierJournalEnAttente();
+  publierSuivi(maintenant);
 }
 
 // --------------------------- envois HTTP ------------------------------------
@@ -3003,10 +3108,18 @@ void boucle(uint32_t maintenant) {
     const bool ok = WiFi.status() == WL_CONNECTED;
     if (ok && !g_connecte) {
       g_connecte = true;
+      if (g_wifiPerduA) {
+        Suivi::noterRetour(g_cpt.wifiReco, g_cpt.wifiCoupeS, g_wifiPerduA, maintenant);
+        g_wifiPerduA = 0;
+      }
       journal("WiFi connecte a %s, adresse %s", WiFi.SSID().c_str(), WiFi.localIP().toString().c_str());
       if (!g_servicesLances) lancerServices();
     } else if (!ok && g_connecte) {
       g_connecte = false;
+      g_wifiPerduA = maintenant ? maintenant : 1;
+      // Sans Wi-Fi, MQTT est coupé aussi : sa coupure commence ici, pas au
+      // moment où le Wi-Fi revenu permettra de la constater.
+      if (g_mqttEtaitConnecte && !g_mqttPerduA) g_mqttPerduA = g_wifiPerduA;
       journal("WiFi perdu — la regulation continue en autonome");
     }
     if (!ok && maintenant - g_dernierEssai > 20000) {
@@ -3049,7 +3162,51 @@ void boucle(uint32_t maintenant) {
       g_santeAPublier = true;
       journal("Acces support echu : ferme");
     }
+    // Suivi rapproché : fin datée dès que l'heure est connue, coupé à l'échéance.
+    if (Suivi::entretenir(Stockage::suivi(), ::heureFiable(), (uint32_t)time(nullptr))) {
+      const bool actif = Suivi::actif(Stockage::suivi());
+      if (!actif) journal("Suivi rapproche echu : coupe");
+      Stockage::sauverSuivi();
+      appliquerSuivi();
+    }
   }
+}
+
+// --- suivi rapproché : ce que le reste du firmware y verse ------------------------
+void noterTour(uint32_t ms) {
+  Suivi::noterTour(g_cpt, ms);
+  if (ms > g_boucleSuiviMs) g_boucleSuiviMs = (uint16_t)(ms > 0xFFFFUL ? 0xFFFFUL : ms);
+}
+
+void noterLectureInvalide(uint8_t z) { Suivi::noterLectureInvalide(g_cpt, z); }
+
+void journalAPublier(const char *ligne) {
+  if (Suivi::actif(Stockage::suivi())) Suivi::fileAjouter(g_fileJournal, ligne);
+}
+
+bool reglerSuivi(long periodeS, long jours) {
+  if (!Suivi::regler(Stockage::suivi(), periodeS, jours, ::heureFiable(), (uint32_t)time(nullptr)))
+    return false;
+  Stockage::sauverSuivi();
+  appliquerSuivi();
+  if (periodeS)
+    journal("Suivi rapproche active (console) : un releve toutes les %ld s pendant %ld jours", periodeS,
+            jours);
+  else
+    journal("Suivi rapproche coupe (console)");
+  return true;
+}
+
+String etatSuivi() {
+  const Suivi::Reglage &r = Stockage::suivi();
+  if (!Suivi::actif(r)) return String(F("Suivi rapproche : coupe"));
+  String s = "Suivi rapproche : un releve toutes les " + String(r.periodeS) +
+             " s sur <base>/suivi, journal et alertes publies";
+  if (r.jusqua)
+    s += ", jusqu'a l'epoch " + String(r.jusqua);
+  else
+    s += ", " + String(r.jours) + " jours a compter de la premiere heure connue";
+  return s;
 }
 
 bool connecte() { return g_connecte && !g_ap; }
@@ -3146,6 +3303,13 @@ bool essayerWifi(const char *ssid, const char *motDePasse, uint32_t delaiMs) {
   return false;
 }
 
+// Suivi rapproché : l'alerte telle qu'elle part, aussi sur <base>/alerte. Au
+// mieux : MQTT coupé, elle reste dans la file des envois et au journal.
+void publierAlerteSuivie(const String &json) {
+  if (Suivi::actif(Stockage::suivi()) && mqtt.connected())
+    mqtt.publish((sujetBase() + "/alerte").c_str(), json.c_str());
+}
+
 void alerter(TypeNotif type, uint8_t zone, const String &texte) {
   const uint8_t iz = (zone < NB_ZONES) ? zone : NB_ZONES;
   const uint8_t it = (type < NB_TYPES_NOTIF) ? (uint8_t)type : (uint8_t)NOTIF_INFO;
@@ -3171,6 +3335,7 @@ void alerter(TypeNotif type, uint8_t zone, const String &texte) {
   if (zone < NB_ZONES) j += ",\"nomZone\":\"" + echapperJson(ctrl.cfg[zone].nom) + "\"";
   j += ",\"texte\":\"" + echapperJson(texte.c_str()) + "\"}";
   Stockage::alerteEmpiler(j);
+  publierAlerteSuivie(j);
 }
 
 // Alerte de test (F18) : même file, même adresse, même format que les vraies ;
@@ -3183,6 +3348,7 @@ void alerteEssai() {
   j += ",\"type\":\"ESSAI\",\"zone\":null";
   j += ",\"texte\":\"Alerte de test : ce socle sait te prevenir.\"}";
   Stockage::alerteEmpiler(j);
+  publierAlerteSuivie(j);
   journal("Alerte de test demandee depuis l'application");
 }
 

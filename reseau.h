@@ -52,6 +52,16 @@ void alerteEssai();  // alerte de test demandée par l'application (F18)
 
 void publierMqtt(bool forcer = false);
 
+// Suivi rapproché (3.6, voir suivi.h). La boucle y verse la durée de chaque
+// tour et les lectures de sonde invalides ; journal() y verse ses lignes, qui
+// ne partent sur <base>/journal que pendant un suivi.
+void noterTour(uint32_t ms);
+void noterLectureInvalide(uint8_t z);
+void journalAPublier(const char *ligne);
+// Console : periodeS 0 coupe ; faux hors bornes (1 à 300 s, 1 à 400 jours).
+bool reglerSuivi(long periodeS, long jours);
+String etatSuivi();  // une ligne lisible
+
 // Santé de l'appareil (signal, mémoire, uptime, dernier redémarrage…), en JSON
 // sans accolades : la même chose que publie le sujet MQTT « sante ».
 String sante();

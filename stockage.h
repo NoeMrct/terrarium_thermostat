@@ -70,6 +70,9 @@ void sauverEtatMajAuto();
 // --- accès support (NVS) : la session tient à travers un redémarrage ---
 Protocole::SessionService &service();
 void sauverService();  // une session vide est retirée de la NVS
+// Suivi rapproché (3.6) : période, durée, échéance. Coupé, il quitte la NVS.
+Suivi::Reglage &suivi();
+void sauverSuivi();
 
 // --- statistiques cumulées ---
 void chargerStats(StatsZone s[NB_ZONES]);
