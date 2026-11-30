@@ -643,7 +643,8 @@
   };
 
   // Schéma du câblage annoté de ce que le socle publie (santé, état des zones) :
-  // bloc 12 V, convertisseur 5 V, ESP32, bilames, tapis, MOSFET D16/D17,
+  // bloc 12 V, convertisseur 5 V, ESP32, bilames, tapis, MOSFET (grilles sur les
+  // bornes RX2 et TX2 de la carte : GPIO16 et GPIO17),
   // sondes sur le bus 1-Wire (D4). Ce qui est en cause passe en rouge ; la
   // liste dessous dit la même chose en texte, pour les lecteurs d'écran.
   // Défaut du firmware → organes à vérifier d'abord (une sonde muette ou figée ;
@@ -678,7 +679,7 @@
     textes.push(`Alimentation 12 V${courant ? ` : ${courant}` : ''}${anomalieCourant ? `, anomalie : ${anomalieCourant}` : ''}.`);
     textes.push(`ESP32 : ${horsLigne ? `hors ligne${x.vu ? ` depuis ${depuis(x.vu)}` : ''}` : `en ligne${sa.rssi !== undefined ? `, signal ${sa.rssi} dBm` : ''}`}.`);
 
-    // Une branche par tapis : 12 V → bilame → tapis → MOSFET → masse ; grille sur D16/D17.
+    // Une branche par tapis : 12 V → bilame → tapis → MOSFET → masse ; grille sur la borne RX2 (zone 1) ou TX2 (zone 2).
     zones.forEach((z, i) => {
       const x0 = 380 + i * 150, nom = (z && z.nom) || `Zone ${i + 1}`, c = causes[i];
       const chauffe = !!z && vrai(z.chauffe);
@@ -687,7 +688,7 @@
         boite(x0, 76, 110, 34, 'Bilame 70 °C', null, css('bilame')), fil(`M${x0 + 55} 110 V128`, 'sch-12v'),
         boite(x0, 128, 110, 48, `Tapis ${i + 1}`, chauffe ? 'chauffe' : 'au repos', `${chauffe ? 'sch-chauffe' : ''} ${css('tapis')}`),
         fil(`M${x0 + 55} 176 V196`),
-        boite(x0, 196, 110, 40, 'MOSFET', `D${16 + i}`, css('mosfet')), fil(`M${x0 + 55} 236 V252`),
+        boite(x0, 196, 110, 40, 'MOSFET', i === 0 ? 'RX2 · GPIO16' : 'TX2 · GPIO17', css('mosfet')), fil(`M${x0 + 55} 236 V252`),
         s('path', { d: `M${x0 + 43} 252 H${x0 + 67} M${x0 + 47} 257 H${x0 + 63} M${x0 + 51} 262 H${x0 + 59}`, class: 'sch-fil' }),
         // Les deux commandes de grille, sans se croiser ni traverser une branche.
         fil(i === 0 ? 'M326 150 H360 V216 H380' : 'M326 164 H350 V270 H515 V216 H530', `sch-commande${chauffe ? ' sch-actif' : ''}`));

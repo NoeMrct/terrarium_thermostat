@@ -9,6 +9,13 @@ uint32_t g_debut = 0;
 float g_ref[NB_ZONES];
 char g_resultat[220] = "";
 
+// La borne de commande d'un tapis, telle qu'elle est marquée sur la carte.
+const char *nomBorne(unsigned broche) {
+  if (broche == 16) return "RX2";
+  if (broche == 17) return "TX2";
+  return "de commande";
+}
+
 void terminer(const char *texte) {
   snprintf(g_resultat, sizeof g_resultat, "%s", texte);
   journal("Essai de chauffe : %s", g_resultat);
@@ -121,11 +128,13 @@ void suivre(uint32_t maintenant) {
     return;
   }
   if (secondes * 1000UL >= ESSAI_MS || ctrl.zoneForcee() < 0) {
+    // La borne telle qu'elle est marquée sur la carte : RX2 (GPIO16) et TX2
+    // (GPIO17). Il n'y a ni « D16 » ni « D17 » à chercher.
+    const unsigned broche = PIN_TAPIS[ctrl.tapisDeZone(z) >= 0 ? ctrl.tapisDeZone(z) : z];
     snprintf(t, sizeof t,
-             "zone %u : ECHEC, %+.1f C en 10 min. Verifier le 12 V, le tapis, son bilame, le MOSFET (D%u), "
-             "et que la "
-             "sonde est bien sur la plaque.",
-             z + 1, (double)propre, (unsigned)PIN_TAPIS[ctrl.tapisDeZone(z) >= 0 ? ctrl.tapisDeZone(z) : z]);
+             "zone %u : ECHEC, %+.1f C en 10 min. Verifier le 12 V, le tapis, son bilame, le MOSFET "
+             "(borne %s, GPIO%u), et que la sonde est bien sur la plaque.",
+             z + 1, (double)propre, nomBorne(broche), broche);
     terminer(t);
   }
 }

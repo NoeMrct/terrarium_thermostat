@@ -247,7 +247,7 @@ class SocleBanc {
         this.essai = { zone: z + 1, resultat: '' };
         setTimeout(() => {
           this.essai = { zone: 0, resultat: this.echecEssai.has(z)
-            ? `zone ${z + 1} : ECHEC, +0.1 C en 10 min. Verifier le 12 V, le tapis, son bilame, le MOSFET (D25), et que la sonde est bien sur la plaque.`
+            ? `zone ${z + 1} : ECHEC, +0.1 C en 10 min. Verifier le 12 V, le tapis, son bilame, le MOSFET (borne ${z ? 'TX2, GPIO17' : 'RX2, GPIO16'}), et que la sonde est bien sur la plaque.`
             : `zone ${z + 1} OK : sa sonde a pris +0.6 C en 1 min 05 s, l'autre rien. Tapis, MOSFET et sonde de cette zone sont bien associes.` };
         }, this.dureeEssai);
         // Le texte d'essai.cpp : l'atelier y lit la hausse attendue.

@@ -164,7 +164,7 @@ e-mail, le jeton de session est aussi le mot de passe présenté au broker
 - **Socles** : filtres, recherche par identifiant ou propriétaire, fiche
   (santé publiée, zones, **schéma du câblage en direct** — bloc 12 V et
   courant mesuré, convertisseur, ESP32 et son signal, bilames, tapis qui
-  chauffent, MOSFET D16/D17, sondes sur le bus D4 avec leur température ; les
+  chauffent, MOSFET (bornes RX2 et TX2 : GPIO16 et GPIO17), sondes sur le bus D4 avec leur température ; les
   organes à vérifier d'abord en rouge selon le défaut, la même chose en texte
   dessous —, courbe des 24 heures, propriétaires à rattacher ou détacher,
   compte d'appareil, journal). Le serveur ne voit que ce que le
