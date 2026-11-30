@@ -71,6 +71,7 @@
     <button type="button" data-onglet="tableau" aria-current="page">Tableau de bord</button>
     <button type="button" data-onglet="support">Support</button>
     <button type="button" data-onglet="socles">Socles</button>
+    <button type="button" data-onglet="suivi">Suivi</button>
     <button type="button" data-onglet="comptes">Comptes</button>
     <button type="button" data-onglet="appareils">Appareils</button>
     <button type="button" data-onglet="rapports">Rapports</button>
@@ -166,6 +167,32 @@
       </table>
     </div>
     <p id="socles-vide" class="aide vide" hidden>Aucun socle ne correspond.</p>
+  </section>
+
+  <section id="v-suivi" class="vue-console" aria-labelledby="t-suivi" hidden>
+    <div class="barre">
+      <h2 id="t-suivi">Suivi complet</h2>
+      <button type="button" class="btn btn-petit" data-action="suivi-nouveau" aria-controls="form-suivi" aria-expanded="false">Suivre un socle</button>
+    </div>
+    <p class="aide">Pour un prototype ou un bêta-test : tout ce qu'un socle suivi échange avec ce serveur est gardé en JSON, avec ses statistiques par jour et un bilan chiffré. Un socle mis en suivi rapproché (page Atelier, application de son propriétaire, ou <code>suivi 5 35</code> sur sa console série) entre ici de lui-même.</p>
+    <form id="form-suivi" class="carte formulaire-ligne" novalidate hidden>
+      <h3>Suivre un socle</h3>
+      <div class="champs">
+        <div><label for="sv-socle">Socle</label><input id="sv-socle" placeholder="terraA1B2C3" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="11" required></div>
+        <div><label for="sv-note">Note</label><input id="sv-note" maxlength="200" placeholder="prototype chez…" autocomplete="off" aria-describedby="sv-aide"></div>
+      </div>
+      <p class="aide" id="sv-aide">Le serveur garde alors chaque message de ce socle : états des zones, santé, commandes (sans leurs secrets), réponses, liaison. Pour un relevé complet toutes les 5 secondes et son journal en direct, mettre aussi le socle en suivi rapproché.</p>
+      <div class="boutons"><button type="submit" class="btn">Suivre</button><button type="button" class="btn btn-fantome" data-action="suivi-nouveau">Annuler</button></div>
+    </form>
+    <div class="table-defile">
+      <table class="table-console">
+        <caption class="sr-only">Socles suivis</caption>
+        <thead><tr><th scope="col">Socle</th><th scope="col">État</th><th scope="col">Vu</th><th scope="col">Relevé</th><th scope="col">Suivi depuis</th><th scope="col">Jours</th><th scope="col">Volume</th><th scope="col">Note</th></tr></thead>
+        <tbody id="corps-suivi"></tbody>
+      </table>
+    </div>
+    <p id="suivi-vide" class="aide vide" hidden>Aucun socle suivi.</p>
+    <div id="suivi-detail" class="suivi-detail" hidden></div>
   </section>
 
   <section id="v-comptes" class="vue-console" aria-labelledby="t-comptes" hidden>

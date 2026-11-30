@@ -9,7 +9,10 @@
    l'autorise (clé de session tirée dans le navigateur, donnée au socle signée
    avec le code, puis au serveur) ; le support relit le bus, lit le journal du
    socle (son geste y est noté), prolonge, remet les réglages ; le propriétaire
-   voit la prolongation et ferme ; la demande est close. Politique de sécurité
+   voit la prolongation et ferme ; la demande est close. Suivi rapproché
+   (firmware 3.6) : le propriétaire l'active depuis la même page, le serveur
+   suit alors le socle d'office et la console le montre en direct ; il le
+   coupe. Politique de sécurité
    des deux pages sans violation ; axe-core sur la carte Assistance, l'onglet
    Support et la fiche d'une demande.
 
@@ -197,6 +200,34 @@ const ID = 'terraSUP001', CODE = 'SIMULATIONTESTJETON00001';
     await cons.selectOption('#dm-statut', 'résolue');
     await attendreTexte(cons, '#message', /Demande mise à jour/);
     v('la demande est close', (await api('GET', '/api/admin/support/demandes/1')).statut === 'résolue');
+
+    titre('Suivi rapproché : le propriétaire le fait partager, l\'équipe le lit');
+    await ouvrirAssistance();
+    v('la carte « Suivi rapproché » est proposée, et dit ce qui part', await attendreTexte(appli, '[data-sv-carte="suivi"]', /Suivi rapproché/)
+      && await appli.isVisible('[data-sv="suiviActiver"][data-jours="7"]') && await appli.isVisible('[data-sv="suiviActiver"][data-jours="35"]')
+      && /sans ton code ni tes mots de passe/.test(await texteDe(appli, '[data-sv-carte="suivi"]')));
+    v('tant qu\'il ne l\'a pas activé, le serveur ne garde rien de plus', s.suivi.liste().length === 0);
+    await appli.click('[data-sv="suiviActiver"][data-jours="7"]');
+    await appli.waitForSelector('#dlg-confirm[open]', { timeout: 4000 });
+    v('une confirmation dit la durée et ce qui sera envoyé', /Pendant 7 jours/.test(await texteDe(appli, '#dlg-confirm')));
+    await appli.click('#dlg-confirm [data-dlg="oui"]');
+    v('activé : la carte dit jusqu\'à quand', await attendreTexte(appli, '[data-sv-carte="suivi"]', /actif jusqu'au .* : un relevé toutes les 5 s/), (await texteDe(appli, '[data-sv-carte="suivi"]')).slice(0, 70));
+    for (let i = 0; i < 60 && !s.suivi.estSuivi(ID); i++) await attendre(100);
+    v('le socle publie ses relevés : le serveur le suit d\'office', s.suivi.estSuivi(ID) && s.suivi.config.socles[ID].source === 'socle'
+      && (s.broker.flotte[ID].sante.suivi || {}).jours === 7, JSON.stringify(s.suivi.config.socles[ID] || null));
+    if (await cons.isVisible('#fiche[open]')) await cons.click('[data-action="fermer-fiche"]');
+    await cons.click('[data-onglet="suivi"]');
+    await cons.waitForSelector(`#corps-suivi [data-suivi="${ID}"]`, { timeout: 6000 }).catch(() => {});
+    await cons.click(`#corps-suivi [data-suivi="${ID}"]`);
+    v('la console, rubrique Suivi : le socle en direct, au centième', await attendreTexte(cons, '#sv-zones', /\d+,\d\d °C pour/) && /par le socle/.test(await texteDe(cons, '#corps-suivi')),
+      (await texteDe(cons, '#sv-zones')).slice(0, 60));
+    v('son journal y arrive en direct', await attendreTexte(cons, '#sv-fil', /Suivi rapproche active via le canal de commande/));
+    await appli.click('[data-sv="suiviCouper"]');
+    v('« Couper le suivi » : la carte repropose, le socle se tait', await attendreTexte(appli, '[data-sv-carte="suivi"]', /Activer pour 7 jours/)
+      && !(s.broker.flotte[ID].sante || {}).suivi);
+    v('la console voit passer la commande du propriétaire, sans son code', await attendreTexte(cons, '#sv-fil', /commande de no…@exemple\.fr \(signée\) : suivi \{"periode":0\}/)
+      && !(await texteDe(cons, '#sv-fil')).includes(CODE), (await texteDe(cons, '#sv-fil')).slice(0, 80));
+    v('et dit que le relevé rapproché s\'est arrêté', await attendreTexte(cons, '#sv-conseil', /n'envoie pas de relevé rapproché/, 10000));
 
     const violations = [...await appli.evaluate(() => window.__violations), ...await cons.evaluate(() => window.__violations)];
     v('aucune violation de la politique de sécurité (application, console)', violations.length === 0, violations.join(' ; '));

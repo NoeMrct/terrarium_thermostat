@@ -30,7 +30,10 @@ const PERMIS_SUPPORT = [
   ['GET', /^\/api\/admin\/(moi|tableau|socles|rapports|audit)$/],
   ['GET', /^\/api\/admin\/socles\/terra[0-9A-Za-z]{6}(\/historique|\/frise)?$/],
   ['GET', /^\/api\/admin\/rapports\/[^/]+$/],
-  ['*', /^\/api\/admin\/support\//]
+  ['*', /^\/api\/admin\/support\//],
+  // Suivi complet d'un prototype : le lire, le lancer, l'arrêter. Effacer ce
+  // qui a été enregistré reste aux administrateurs (vérifié dans suivi.js).
+  ['*', /^\/api\/admin\/suivi(\/|$)/]
 ];
 // Ce qu'un compte « atelier » peut faire : le compte d'appareil d'un socle
 // qu'il monte (vérifié plus bas : sans propriétaire).
@@ -112,6 +115,7 @@ class Admin {
         nouvelles: [...a.support.demandes.values()].filter(d => d.statut === 'nouvelle').length,
         acces: [...a.support.acces.keys()].filter(id => a.support.accesActif(id)).length,
         relancesDues: [...a.support.demandes.values()].filter(d => d.relance && Date.parse(d.relance.quand) <= a.support.maintenant()).length } : null,
+      suivi: a.suivi ? { socles: Object.keys(a.suivi.config.socles).length } : null,
       alertes: this.alertes(socles)
     };
   }
@@ -167,6 +171,9 @@ class Admin {
     const autorise = qui.role === 'admin' || (qui.support && permis(PERMIS_SUPPORT, methode, chemin)) || (qui.atelier && permis(PERMIS_ATELIER, methode, chemin));
     if (!autorise) return a.json(res, 403, { erreur: 'réservé aux administrateurs', droits: 'admin' });
     if (chemin.startsWith('/api/admin/support/')) return a.routesSupport.equipe(req, res, methode, chemin, url, qui);
+    if (chemin === '/api/admin/suivi' || chemin.startsWith('/api/admin/suivi/')) {
+      return a.suivi ? a.suivi.traiter(a, req, res, methode, chemin, url, qui) : a.erreur(res, 404, 'suivi indisponible sur ce serveur');
+    }
 
     if (methode === 'GET' && chemin === '/api/flotte') return a.json(res, 200, { socles: b.etatFlotte(), comptes: c.resume() });
     if (methode === 'GET' && chemin === '/api/admin/comptes') return a.json(res, 200, c.resume());
@@ -186,6 +193,7 @@ class Admin {
           proprietairesDetail: c.proprietaires(id).map(u => ({ login: u.login, type: u.empreinte ? 'motdepasse' : 'email', admin: !!u.admin })),
           dernierPoint: a.historique.dernierPoint(id), journal: a.audit.lire({ limite: 50, filtre: e => e.cible === id }),
           acces: a.support ? a.support.vueAcces(id) : null,
+          suivi: a.suivi && a.suivi.estSuivi(id) ? a.suivi.config.socles[id] : null,
           demandes: a.support ? [...a.support.demandes.values()].filter(d => d.socle === id).map(d => ({ n: d.n, statut: d.statut, gravite: d.gravite, cree: d.cree })) : [] });
       }
       if (mS[2] === '/historique' && methode === 'GET') return a.repondreHistorique(res, id, url);

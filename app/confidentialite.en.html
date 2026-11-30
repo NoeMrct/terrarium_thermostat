@@ -40,6 +40,10 @@
       through (connections, faults, restarts, updates);</li>
     <li><b>support</b>: the diagnostics reports you send, your requests to support, their answers and the team's notes;
       during an access to the base that you open to support, the temporary key of that access and what is done with it;</li>
+    <li><b>close monitoring</b>, if you turn it on for troubleshooting or a test: for the duration you choose, your base
+      sends a detailed reading every 5 seconds (temperatures, heating, Wi-Fi signal, memory), its log and its alerts; the
+      server then also keeps the commands the base receives, without their code or any password. You can stop it whenever
+      you like;</li>
     <li><b>an audit log</b> of the actions on accounts and bases, where addresses are replaced by a pseudonymous
       reference.</li>
   </ul>
@@ -63,13 +67,15 @@
     <li><b>Account, attached bases, preferences, subscriptions, support requests</b>: until the account is deleted.</li>
     <li><b>Sessions</b>: 30 days without use. <b>Sign-in code</b>: 10 minutes.</li>
     <li><b>Bases' history and events</b>: 400 days.</li>
+    <li><b>Close monitoring</b>: sending lasts for the time you chose; what was kept is kept for 400 days at most.</li>
     <li><b>Diagnostics reports</b> and <b>audit log</b>: 12 months.</li>
     <li><b>Access to a base opened to support</b>: 24 hours by default, 7 days at most; its key is erased at the end.</li>
     <li><b>Backups</b>: one per night, kept 14 days on the server and 30 days in Google Cloud's storage. Erased data
       therefore disappears from them 30 days later at the latest.</li>
   </ul>
   <p>Deleting your account immediately erases the account, its sessions, its passkeys, its subscriptions, its support
-    requests and its reports, as well as the history of the bases that have no other owner left.</p>
+    requests and its reports, as well as the history and close-monitoring records of the bases that have no other owner
+    left.</p>
 
   <h2>Where, and with whom</h2>
   <ul>

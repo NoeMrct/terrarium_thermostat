@@ -72,7 +72,8 @@ main.console > * + *, #espace > * + * { margin-top: 14px; }
 .table-console tbody tr:last-child td, .table-console tbody tr:last-child th { border-bottom: 0; }
 .table-console tbody tr:hover { background: var(--creux); }
 .table-console .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.table-console .discret { font-size: 12.5px; }
+/* Sur une ligne survolée (fond --creux), le gris le plus clair manquerait de contraste. */
+.table-console .discret { font-size: 12.5px; color: var(--texte-2); }
 .id-socle { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13.5px; font-weight: 600; }
 button.lien {
   border: 0; background: none; padding: 2px 0; margin: 0; font: inherit; color: var(--texte); cursor: pointer;
@@ -195,4 +196,70 @@ label.case input { width: 18px; height: 18px; min-height: 0; margin: 0; }
   .schema-cablage .sch-element rect, .schema-cablage .sch-fil { stroke: CanvasText; }
   .schema-cablage .sch-ko rect { stroke: Highlight; stroke-width: 3; }
   .schema-cablage text { fill: CanvasText; }
+}
+
+/* ---- suivi complet d'un socle (prototype, bêta-test) ------------------------------- */
+/* Le socle ouvert : un trait à gauche (un fond teinté ferait perdre leur contraste aux textes discrets). */
+.table-console tr[aria-current="true"] > th:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.suivi-detail .table-defile:focus-visible, #sv-courbe:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.suivi-detail { display: flex; flex-direction: column; gap: 14px; margin-top: 18px; }
+.suivi-detail > * { margin-top: 0; }
+.suivi-detail > .barre h3 { margin: 0 auto 0 0; }
+.suivi-detail > .aide { margin: 0; }
+.suivi-detail h4 { margin: 0 0 8px; font-size: 15px; }
+.suivi-detail .carte > .barre { margin-bottom: 8px; }
+.suivi-detail .carte > .barre h4 { margin: 0 auto 0 0; }
+.zones-suivi { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); margin-bottom: 12px; }
+.zone-suivi { padding: 12px 14px; border-radius: var(--rayon-petit); background: var(--fond); box-shadow: inset 3px 0 0 var(--zone-1); min-width: 0; }
+.zone-suivi.z2 { box-shadow: inset 3px 0 0 var(--zone-2); }
+.zone-suivi h5 { margin: 0 0 4px; font-size: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.valeur-zone { margin: 0 0 6px; font-size: 14px; }
+.valeur-zone b { font-size: 32px; font-weight: 300; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.valeur-zone span { color: var(--texte-2); }
+.valeur-zone .ko { color: var(--danger); font-weight: 600; }
+.zone-suivi .stat div { background: var(--carte); }
+.suivi-detail .stat b { font-size: 15px; font-variant-numeric: tabular-nums; }
+#sv-courbe { overflow-x: auto; border-radius: var(--rayon-petit); }
+.courbe-suivi { width: 100%; min-width: 620px; height: auto; display: block; background: var(--fond); border-radius: var(--rayon-petit); }
+.courbe-suivi polyline { fill: none; stroke-width: 1.8; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.courbe-suivi .z1 { stroke: var(--zone-1); }
+.courbe-suivi .z2 { stroke: var(--zone-2); }
+.courbe-suivi .c1, .courbe-suivi .c2 { stroke-dasharray: 5 4; stroke-width: 1.1; opacity: .8; }
+.courbe-suivi .c1 { stroke: var(--zone-1); }
+.courbe-suivi .c2 { stroke: var(--zone-2); }
+.courbe-suivi .h1 { fill: var(--zone-1); }
+.courbe-suivi .h2 { fill: var(--zone-2); }
+.courbe-suivi .grille { stroke: var(--ligne); stroke-width: 1; }
+.courbe-suivi .axe { fill: var(--texte-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+.legende-suivi { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 6px 0 0; font-size: 12.5px; color: var(--texte-2); }
+.legende-suivi span::before { content: ""; display: inline-block; width: 16px; height: 0; margin-right: 6px; vertical-align: middle; border-top: 2px solid var(--zone-1); }
+.legende-suivi .l-c1::before { border-top-style: dashed; }
+.legende-suivi .l-z2::before { border-top-color: var(--zone-2); }
+.legende-suivi .l-c2::before { border-top: 2px dashed var(--zone-2); }
+.legende-suivi .l-h::before { height: 6px; border: 0; background: linear-gradient(90deg, var(--zone-1) 50%, var(--zone-2) 50%); }
+.mini-courbes { display: grid; gap: 10px 16px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); margin-top: 10px; }
+.mini-courbes p { margin: 0 0 2px; font-size: 12.5px; }
+.mini-courbe { width: 100%; height: 56px; display: block; background: var(--fond); border-radius: var(--rayon-petit); }
+.mini-courbe .trait { fill: none; stroke: var(--texte-2); stroke-width: 1.4; vector-effect: non-scaling-stroke; }
+.bilan-suivi tr[data-verdict="ko"] th { color: var(--danger); }
+.bilan-suivi td.discret { white-space: normal; min-width: 220px; }
+.suivi-detail .carte > div > details, .suivi-detail #sv-bilan > details { margin-top: 10px; }
+.suivi-detail #sv-bilan > details > summary { cursor: pointer; font-weight: 500; padding: 4px 0; }
+.suivi-detail #sv-bilan > details > summary:focus-visible, .fil-suivi summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
+.fil-suivi { list-style: none; margin: 0; padding: 0; max-height: 460px; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
+.fil-suivi li { border-radius: 6px; }
+.fil-suivi li[data-ton="ko"] { box-shadow: inset 3px 0 0 var(--danger); }
+.fil-suivi summary { display: grid; grid-template-columns: max-content 86px minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 5px 8px; font-size: 13.5px; cursor: pointer; list-style: none; border-radius: 6px; }
+.fil-suivi summary::-webkit-details-marker { display: none; }
+.fil-suivi summary:hover { background: var(--creux); }
+.fil-suivi time { color: var(--texte-2); font-variant-numeric: tabular-nums; font-size: 12.5px; }
+.fil-suivi .genre { color: var(--texte-2); font-size: 12px; }
+.fil-suivi .quoi { overflow-wrap: anywhere; }
+.fil-suivi pre { margin: 4px 8px 8px; max-height: 240px; font-size: 12px; }
+.ligne-export { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 10px; }
+.ligne-export label { margin: 0; }
+.ligne-export select { width: auto; min-height: 40px; }
+@media (max-width: 560px) {
+  .fil-suivi summary { grid-template-columns: max-content minmax(0, 1fr); }
+  .fil-suivi .genre { display: none; }
 }

@@ -13,6 +13,7 @@ ne sait pas faire :
 | Carnet du mois | PDF créé à la demande dans l'application | aussi par e-mail, le 1er de chaque mois, pour les comptes qui le demandent |
 | Exploitation | — | console web sur `/console/` : flotte, comptes, comptes d'appareil, rapports, journal d'audit chaîné |
 | Assistance | — | demandes des clients depuis l'application, accès au socle ouvert par le propriétaire (24 h, sans son code), diagnostics à distance, frise, alertes proactives |
+| Prototype, bêta-test | — | suivi complet : tout ce qu'un socle suivi échange est gardé en JSON, en direct dans la console, avec statistiques par jour, bilan chiffré et export |
 
 Les socles s'y connectent comme à n'importe quel broker (MQTT TCP ou TLS
 derrière un reverse proxy), ou restent sur un broker amont (HiveMQ) que le
@@ -90,6 +91,8 @@ Variables d'environnement, ou `serveur/.env` :
 | `ORIGINES` | toutes | origines autorisées pour l'API (CORS), séparées par des virgules |
 | `CONTACT_VAPID` | — | contact déclaré aux services de push |
 | `RETENTION_JOURS` | 400 | historique conservé |
+| `SUIVI_JOURS` | 400 | suivi complet d'un socle : durée de conservation |
+| `SUIVI_AUTO` | 1 | `0` : un socle qui passe en suivi rapproché n'est pas suivi d'office ; seule l'équipe lance un suivi |
 | `PREFIXE` | terrarium | racine des sujets |
 | `SMTP_URL` | — | envoi des codes de connexion : `smtps://utilisateur:motdepasse@smtp.fournisseur:465`, ou `smtp://…:587` (STARTTLS exigé). Sans lui, pas de comptes en libre-service |
 | `COURRIEL_DE` | `Terrariums <ne-pas-repondre@hôte SMTP>` | expéditeur des e-mails |
@@ -161,6 +164,8 @@ e-mail, le jeton de session est aussi le mot de passe présenté au broker
   demande à être regardé (défaut, mise à jour en échec, plantage, socle
   disparu depuis plus d'une heure) ; serveur (clients MQTT, pont, e-mail,
   clés d'accès, origines) ; versions de firmware de la flotte.
+- **Suivi** : le suivi complet d'un prototype ou d'un bêta-test (voir « Suivi
+  complet d'un prototype » plus bas).
 - **Socles** : filtres, recherche par identifiant ou propriétaire, fiche
   (santé publiée, zones, **schéma du câblage en direct** — bloc 12 V et
   courant mesuré, convertisseur, ESP32 et son signal, bilames, tapis qui
@@ -201,6 +206,40 @@ utilisateurs/:login/admin {admin}`, `POST utilisateurs/:login/sessions/fermer`,
 utilisateurs/:login/cles/:id`, `DELETE utilisateurs/:login {confirmation:
 login}` ; `GET rapports`, `GET|DELETE rapports/:nom` ; `GET
 audit?limite&cible&compte`, `GET audit/export?cible&compte`.
+
+## Suivi complet d'un prototype
+
+Pour juger un prototype au bout d'un mois : le serveur garde tout ce qu'un
+socle **suivi** échange avec lui — une ligne JSON par événement, un fichier par
+jour — et en tire des statistiques par jour et un bilan de contrôles chiffrés.
+Le mode d'emploi, les contrôles du bilan et le format de l'export sont dans
+[`docs/suivi-prototype.md`](../docs/suivi-prototype.md).
+
+- **Qui est suivi** : un socle que l'équipe désigne (console, rubrique
+  *Suivi*, ou `POST /api/admin/suivi/:id`), et tout socle qui passe en **suivi
+  rapproché** (firmware 3.6, action `suivi` : son propriétaire l'a demandé, il
+  publie alors un relevé complet toutes les 5 secondes) — sauf `SUIVI_AUTO=0`.
+  Un suivi arrêté par l'équipe ne reprend pas de lui-même.
+- **Ce qui est gardé** : chaque message du socle (états, santé, relevés,
+  journal, alertes, réponses), chaque commande reçue (qui, quoi), et ce que le
+  broker voit de sa liaison. **Jamais** un code d'appairage, une signature, une
+  clé de session ou un mot de passe : masqués à l'enregistrement ; une adresse
+  d'alerte est réduite à son serveur.
+- **Console**, rubrique *Suivi* : valeurs du moment, courbes de 15 minutes à
+  30 jours (en direct jusqu'à une heure), compte du jour, bilan, fil des
+  événements, export JSON. Administrateurs et rôle support ; effacer ce qui a
+  été gardé est réservé aux administrateurs.
+- **Garde-fous** : 25 socles suivis à la fois, 64 Mo par socle et par jour,
+  arrêt de l'enregistrement sous 300 Mo libres sur le disque, huit directs
+  ouverts à la fois. À 5 secondes, un socle pèse 8 Mo par jour en clair, une
+  vingtaine de Mo par mois une fois compressé.
+
+Routes (`/api/admin/suivi…`, jeton d'administration ou compte de l'équipe) :
+`GET suivi`, `POST|DELETE suivi/:id` (`?donnees=1` : effacer), `GET suivi/:id`
+(direct), `GET suivi/:id/entrees|serie|jours|bilan|export|flux` avec `de`, `a`
+(millisecondes, secondes, date ISO ou `-30m`, `-24h`, `-7j`), `sujet`, `type`,
+`sauf`, `limite`, `pas`, `format=ndjson`. Lancement, arrêt, export et
+effacement entrent au journal d'audit.
 
 ## Support (V11)
 
@@ -400,6 +439,10 @@ donnees/
   support/reponses.json             réponses types de l'équipe
   evenements/<id>/AAAA-MM.ndjson    ce que chaque socle a vécu (frise, alertes)
   atelier.json                      registre de l'atelier (fiches de montage, lots, Wi-Fi du banc chiffré) ; aucun secret de socle
+  suivi/config.json                 socles en suivi complet (prototype, bêta-test)
+  suivi/<id>/AAAA-MM-JJ.ndjson      tout ce qu'un socle suivi a échangé, une entrée par ligne (.gz après deux jours), sans secret
+  suivi/<id>/AAAA-MM-JJ.minutes.ndjson   moyennes à la minute (courbes longues)
+  suivi/<id>/AAAA-MM-JJ.resume.json statistiques du jour
 ```
 
 Sauvegarde : copier le dossier. Tout est du texte.
@@ -415,7 +458,9 @@ par clé de session contre un socle factice aux règles du firmware, transfert,
 échéance, rôles, frise), carnet du mois par e-mail (mois couvert, résumé,
 texte, envoi du 1er, routes du titulaire), atelier (rôle, registre partagé,
 conflits, Wi-Fi chiffré, broker, rodage surveillé, alertes groupées, socles en
-ligne à reprendre, pré-vérification CORS des écritures) — sur des
+ligne à reprendre, pré-vérification CORS des écritures), suivi complet d'un
+prototype (rien de secret gardé, statistiques du jour, transitions, relecture
+des jours compressés, bilan, plafonds, routes, flux, droits) — sur des
 ports éphémères. Et depuis
 `outils/` : `node test-serveur.js` fait tourner la vraie application (jsdom,
 son propre client MQTT) contre le vrai serveur ; `node test-compte.js`,

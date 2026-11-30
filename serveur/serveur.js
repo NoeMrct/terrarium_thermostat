@@ -20,7 +20,10 @@
        propriétaires (clé de session, le code d'appairage ne quitte pas leur
        téléphone), diagnostics à distance, frise de chaque socle ;
      - atelier : registre du montage partagé par les postes, Wi-Fi du banc
-       (chiffré), rodage surveillé par le serveur, alertes à l'équipe.
+       (chiffré), rodage surveillé par le serveur, alertes à l'équipe ;
+     - suivi complet d'un prototype : tout ce qu'un socle suivi échange est
+       gardé en JSON, avec ses statistiques par jour, le direct et un bilan
+       chiffré (console, onglet Suivi ; docs/suivi-prototype.md).
 
    Configuration par variables d'environnement (ou serveur/.env chargé ici) :
      PORT=8080                 HTTP, API et MQTT sur WebSocket (/mqtt)
@@ -33,6 +36,8 @@
      ORIGINES=https://…,…      origines autorisées pour l'API (défaut : toutes)
      CONTACT_VAPID=mailto:…    contact déclaré aux services de push
      RETENTION_JOURS=400       durée de conservation de l'historique
+     SUIVI_JOURS=400           durée de conservation du suivi complet d'un socle
+     SUIVI_AUTO=0              ne suit pas d'office un socle qui se met en suivi rapproché
      SMTP_URL=smtps://u:m@h    envoi des codes de connexion (smtps:// 465, ou smtp:// avec STARTTLS)
      COURRIEL_DE="Terrariums <ne-pas-repondre@domaine>"   expéditeur des e-mails
      COURRIEL_JOURNAL=1        sans SMTP, écrit les e-mails dans le journal (développement)
@@ -70,6 +75,7 @@ const { Evenements } = require('./lib/evenements');
 const { Carnets } = require('./lib/carnets');
 const { Atelier } = require('./lib/atelier');
 const { Tunnels } = require('./lib/tunnel');
+const { Suivi } = require('./lib/suivi');
 
 const VERSION = require('./package.json').version;
 
@@ -101,6 +107,8 @@ function configuration(surcharge = {}) {
     origines: env.ORIGINES ? env.ORIGINES.split(',').map(s => s.trim()).filter(Boolean) : '*',
     contactVapid: env.CONTACT_VAPID || 'mailto:admin@example.invalid',
     retentionJours: +env.RETENTION_JOURS || 400,
+    suiviJours: +env.SUIVI_JOURS || 400,
+    suiviAuto: env.SUIVI_AUTO !== '0',
     pushActif: env.PUSH !== '0',
     // Un socle qui quitte le broker n'est annoncé qu'après ce délai : un
     // redémarrage ou une box qui se reconnecte ne réveille personne (U34).
@@ -149,7 +157,10 @@ async function demarrerServeur(surcharge = {}) {
     journal: o.journal, lien: lienAtelier(o.origines), delaiAlertesMs: o.delaiAlertesAtelierMs !== undefined ? o.delaiAlertesAtelierMs : 120000, delaiHorsLigneMs });
   broker.atelier = atelier;
   atelier.brancher(broker);
-  const api = new Api({ comptes, broker, historique, notifications, audit, support, evenements, carnets, atelier, options: o });
+  // Suivi complet d'un prototype : tout le trafic d'un socle suivi, en JSON.
+  const suivi = new Suivi(o.donnees, { retentionJours: o.suiviJours, journal: o.journal, auto: o.suiviAuto, maintenant: o.maintenantSuivi,
+    compresser: o.suiviCompresser !== false });
+  const api = new Api({ comptes, broker, historique, notifications, audit, support, evenements, carnets, atelier, suivi, options: o });
 
   const serveurHttp = http.createServer((req, res) => api.traiter(req, res));
   await broker.demarrer({ portTcp: o.portMqtt, serveurHttp, cheminWs: '/mqtt' });
@@ -163,6 +174,14 @@ async function demarrerServeur(surcharge = {}) {
   o.portMqttEcoute = broker.tcp ? portMqtt : null;       // le port réellement ouvert (0 = éphémère en test)
 
   // --- ce que le trafic déclenche ---------------------------------------------------
+  broker.on('trafic', (id, reste, texte, meta) => suivi.surTrafic(id, reste, texte, meta));
+  broker.on('appareil', (id, evenement, details) => suivi.surServeur(id, evenement, details));
+  // Ce que le serveur a dit au propriétaire entre au suivi : on saura, au
+  // bilan, ce qui a sonné chez lui et quand (« envois » : téléphones atteints).
+  if (notifications) {
+    notifications.surNotification = (id, n, envois) => suivi.surServeur(id, 'notification',
+      { genre: n.genre || null, urgent: !!n.urgent, corps: String(n.corps || '').slice(0, 200), envois });
+  }
   broker.on('etat', (id, zone, etat, avant) => {
     historique.noterZone(id, zone, etat);
     if (!notifications) return;
@@ -242,6 +261,7 @@ async function demarrerServeur(surcharge = {}) {
   });
   const purge = setInterval(() => {
     const n = historique.purger(); if (n) o.journal(`historique : ${n} fichier(s) purgé(s)`);
+    const sv = suivi.purger(); if (sv) o.journal(`suivi : ${sv} fichier(s) de plus de ${o.suiviJours} jours effacé(s)`);
     const m = audit.purger(); if (m) o.journal(`journal d'audit : ${m} mois purgé(s)`);
     evenements.purger();
     comptes.purgerSessions();
@@ -261,6 +281,9 @@ async function demarrerServeur(surcharge = {}) {
   // Rodages de l'atelier arrivés à terme : verdict du serveur, chaque minute.
   const tourAtelier = setInterval(() => { try { atelier.tourner(); } catch (e) { o.journal(`atelier : ${e.message}`); } }, o.atelierMs || 60000);
   tourAtelier.unref();
+  // Suivi : résumés du jour écrits, jours passés compressés, chaque minute.
+  const tourSuivi = setInterval(() => { try { suivi.tourner(); } catch (e) { o.journal(`suivi : ${e.message}`); } }, o.suiviMs || 60000);
+  tourSuivi.unref();
 
   o.journal(`Serveur Terrariums ${VERSION} — HTTP ${port} (API /api, console /console/, MQTT /mqtt et /mqtt/tunnel)${portMqtt ? `, MQTT TCP ${portMqtt}` : ''}, données ${o.donnees}${o.amont ? `, pont vers ${o.amont.url}` : ''}${o.app ? ', application servie' : ''}`);
   if (!o.adminJeton) o.journal('ADMIN_JETON absent : console ouverte aux seuls comptes administrateurs (node serveur.js utilisateur admin <login> oui)');
@@ -268,10 +291,11 @@ async function demarrerServeur(surcharge = {}) {
   if (!o.rpId) o.journal('RP_ID et ORIGINES absents : chaque clé d\'accès se lie au domaine de la page qui la crée');
 
   return {
-    port, portMqtt, comptes, broker, historique, notifications, api, audit, support, evenements, carnets, atelier, tunnels,
+    port, portMqtt, comptes, broker, historique, notifications, api, audit, support, evenements, carnets, atelier, tunnels, suivi,
     async arreter() {
-      clearInterval(purge); clearInterval(echeances); clearInterval(tourCarnets); clearInterval(tourAtelier);
+      clearInterval(purge); clearInterval(echeances); clearInterval(tourCarnets); clearInterval(tourAtelier); clearInterval(tourSuivi);
       atelier.arreter();
+      suivi.fermer();
       for (const a of absences.values()) clearTimeout(a.minuteur);
       // Les flux du tunnel d'abord : ouverts, ils retiendraient la fermeture du serveur HTTP.
       tunnels.arreter();

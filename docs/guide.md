@@ -94,6 +94,11 @@ Tu peux retirer un accès à tout moment.
   arrive au même endroit, avec une notification. Si le support te le demande, ouvre-lui l'accès au
   socle pour 24 heures : il pourra le vérifier et le régler à distance, et tu peux fermer l'accès
   à tout moment.
+- **Suivi rapproché** : pour une panne difficile à saisir, ou si tu testes un socle pour nous, le
+  support peut te demander d'activer le **Suivi rapproché**, dans la même rubrique. Pendant 7 ou
+  35 jours, le socle envoie à l'équipe un relevé détaillé toutes les 5 secondes (températures,
+  chauffe, signal Wi-Fi), son journal et ses alertes — jamais ton code ni tes mots de passe. Le
+  chauffage n'y change rien, et tu coupes quand tu veux.
 
 ## 9. Mises à jour
 

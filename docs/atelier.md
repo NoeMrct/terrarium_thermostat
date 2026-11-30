@@ -134,6 +134,14 @@ l'imprimante aussitôt : collez-la sur le socle qui l'affiche, puis débranchez 
 s'applique avant le prochain démarrage : le socle reste joignable jusque-là. Un firmware plus
 ancien ne connaît pas cette commande : l'atelier le dit et l'USB prend le relais.
 
+**Prototype ou bêta-test (firmware 3.6 et plus)** : tant que le socle est en ligne sur le banc,
+préparé ou non, « Activer le suivi rapproché » le fait partir avec un relevé complet toutes les
+5 secondes pendant 45 jours — le trajet, puis un mois chez le testeur. Le serveur garde alors
+tout ce que ce socle échange (console d'administration, rubrique *Suivi* : direct, courbes,
+bilan, export JSON) ; le mode d'emploi est dans [`suivi-prototype.md`](suivi-prototype.md).
+Pour un testeur prévenu, pas pour un client ; « Couper le suivi rapproché » l'annule, et le
+testeur peut le couper lui-même depuis l'application.
+
 **Par l'USB (12 V débranché)** : branchez le socle prêt en USB ; l'étape démarre seule (sinon
 « Par la console (USB) » / « Vérifier et préparer »). Elle relit l'identité sur la console.
 Ainsi, l'étiquette ne peut pas partir sur un autre socle. L'atelier envoie ensuite :

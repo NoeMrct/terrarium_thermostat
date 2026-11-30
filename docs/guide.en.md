@@ -87,6 +87,11 @@ at any time.
 - **Asking for help**: the base's **Service** section. Describe what you see; the answer arrives
   in the same place, with a notification. If support asks you, open access to the base for 24
   hours: they can check and adjust it remotely, and you can close access at any time.
+- **Close monitoring**: for an elusive fault, or if you are testing a base for us, support may ask
+  you to turn on **Close monitoring**, in the same section. For 7 or 35 days, the base sends the
+  team a detailed reading every 5 seconds (temperatures, heating, Wi-Fi signal), its log and its
+  alerts — never your code or your passwords. Heating is unaffected, and you can stop it whenever
+  you like.
 
 ## 9. Updates
 

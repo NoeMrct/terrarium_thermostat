@@ -12,6 +12,7 @@
    du régulateur est dans sim/, et il compile le code embarqué lui-même.
 
      node socle-simule.js --broker mqtt://localhost:1883 --id terraTEST01
+     … --suivi 5        démarre en suivi rapproché (un relevé toutes les 5 s)
    ============================================================================= */
 
 const mqtt = require('mqtt');
@@ -142,6 +143,7 @@ const horodatage = ms => {
 };
 const journal = (t, ms = Date.now()) => {
   socle.journal.push(`${horodatage(ms)} | ${t}`);
+  publierLigneJournal(socle.journal[socle.journal.length - 1]);
   if (socle.journal.length > 200) socle.journal.shift();
 };
 // Quelques jours de vie passée, pour que le journal de l'application ait
@@ -227,6 +229,9 @@ client.on('connect', () => {
     client.subscribe(`${base}/zone${i + 1}/consigne_nuit/set`);
   });
   publier();
+  // --suivi <secondes> : le socle démarre en suivi rapproché (prototype simulé).
+  const periode = parseInt(arg('suivi', '0'), 10);
+  if (periode > 0 && !socle.suivi.periode) { reglerSuivi(Math.min(300, periode), 35); journal('Suivi rapproche active au demarrage (--suivi)'); }
 });
 
 client.on('error', e => { console.error('Erreur MQTT :', e.message); process.exit(1); });
@@ -263,8 +268,50 @@ const sante = () => ({
   ...(socle.maj ? { maj: socle.maj } : {}),
   ...(serviceActif() ? { service: { actif: true, jusqua: socle.service.jusqua } } : {}),
   majAuto: (({ actif, attente, disponible }) => ({ actif, attente, ...(disponible ? { disponible } : {}) }))(majAuto()),
-  ecran: true, ...(socle.expedition ? { expedition: true } : {})
+  ecran: true, ...(socle.expedition ? { expedition: true } : {}),
+  // 3.6 : compteurs depuis le démarrage, heure du socle, suivi rapproché en cours.
+  cpt: { wifiReco: 0, mqttReco: socle.cpt.mqttReco, wifiCoupeS: 0, mqttCoupeS: socle.cpt.mqttCoupeS, sondes: socle.zones.map(() => 0),
+    boucleMaxMs: 9 + Math.round(Math.random() * 6), journalPerdu: 0 },
+  epoch: Math.floor(Date.now() / 1000),
+  ...(suiviActif() ? { suivi: { ...socle.suivi } } : {})
 });
+
+// Suivi rapproché (3.6, action « suivi ») : relevé complet sur <base>/suivi,
+// lignes du journal numérotées sur <base>/journal, alertes sur <base>/alerte.
+socle.suivi = { periode: 0, jours: 0, jusqua: 0 };
+socle.cpt = { mqttReco: 0, mqttCoupeS: 0 };
+socle.numeroJournal = 0;
+let minuteurSuivi = null;
+function suiviActif() {
+  const r = socle.suivi;
+  if (!r || !r.periode) return false;          // aussi : journal de départ, écrit avant ce réglage
+  if (r.jusqua && Date.now() / 1000 >= r.jusqua) { reglerSuivi(0, 0); return false; }
+  return true;
+}
+function reglerSuivi(periode, jours) {
+  socle.suivi = periode ? { periode, jours, jusqua: Math.floor(Date.now() / 1000) + jours * 86400 } : { periode: 0, jours: 0, jusqua: 0 };
+  clearInterval(minuteurSuivi);
+  minuteurSuivi = periode ? setInterval(publierSuivi, periode * 1000) : null;
+  if (periode) publierSuivi();
+}
+function publierSuivi() {
+  if (!suiviActif() || !client.connected) return;
+  const tapis = socle.zones.findIndex(z => z.chauffe);
+  client.publish(`${base}/suivi`, JSON.stringify({
+    t: Math.floor(Date.now() / 1000), up: Math.floor((Date.now() - socle.demarre) / 1000), tapis,
+    zones: socle.zones.map(z => ({
+      temp: +z.temp.toFixed(2), brute: +(z.temp - z.offset).toFixed(2), consigne: +consigne(z).toFixed(2),
+      demande: Math.round(z.demande * 100), charge: Math.round(z.demande * 100), chauffe: z.chauffe ? 1 : 0,
+      defaut: z.defaut || '', integrale: +(z.demande * 0.2).toFixed(3), biais: 0.31
+    })),
+    rssi: -58 - Math.round(Math.random() * 6), heap: 171000 - Math.round(Math.random() * 800), blocMax: 98000,
+    boucleMs: 9 + Math.round(Math.random() * 6)
+  }));
+}
+function publierLigneJournal(ligne) {
+  if (!suiviActif() || !client.connected) return;
+  client.publish(`${base}/journal`, JSON.stringify({ n: ++socle.numeroJournal, m: ligne }));
+}
 
 function publier() {
   client.publish(`${base}/sante`, JSON.stringify(sante()), { retain: true });
@@ -734,6 +781,19 @@ client.on('message', (sujet, charge) => {
     }
     case 'journal':
       return repondre(d.req, true, { texte: socle.journal.join('\n').slice(-5000) });
+    case 'suivi': {
+      if (d.periode !== undefined && d.periode !== null) {
+        const jours = d.jours === undefined || d.jours === null ? 35 : d.jours;
+        if (!Number.isInteger(d.periode) || d.periode < 0 || d.periode > 300 ||
+            (d.periode > 0 && (!Number.isInteger(jours) || jours < 1 || jours > 400))) {
+          return repondre(d.req, false, { erreur: 'suivi : periode 0 (couper) a 300 s, jours 1 a 400' });
+        }
+        reglerSuivi(d.periode, d.periode ? jours : 0);
+        journal(d.periode ? 'Suivi rapproche active via le canal de commande' : 'Suivi rapproche coupe via le canal de commande');
+        client.publish(`${base}/sante`, JSON.stringify(sante()), { retain: true });
+      }
+      return repondre(d.req, true, { suivi: { ...socle.suivi } });
+    }
     case 'sauvegarde':
       return repondre(d.req, true, {
         sauvegarde: {

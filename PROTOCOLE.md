@@ -79,9 +79,12 @@ Avec un préfixe `terrarium` et un identifiant d'appareil `terraA1B2C3` :
 | `terrarium/terraA1B2C3/statut` | socle → app | `en ligne` / `hors ligne` (persistant) |
 | `terrarium/terraA1B2C3/zone1/etat` | socle → app | JSON d'état (persistant), **dès que quelque chose change** — au plus toutes les 2 s — et de toute façon toutes les 60 s ; depuis la 3.5, avec `autotune`, `derive` et `trop_chaud` (`"0"`/`"1"`), et, l'heure connue, `suivante` (consigne de la période suivante, saison et vacances comprises), `suivanteA` (son heure, en minutes depuis minuit), `periode` (`jour` ou `nuit`), `plage` (nom de la plage en cours, plages actives) ; `vacances` (`"1"`) pendant les vacances |
 | `terrarium/terraA1B2C3/zone2/etat` | socle → app | idem |
-| `terrarium/terraA1B2C3/sante` | socle → app | JSON de santé (persistant), toutes les 60 s : `proto`, `version`, `uptime`, `rssi`, `heap`, `heapMin`, `blocMax`, `reset`, `otaEnAttente`, `signatureOta`, `hote` (`terraA1B2C3.local`), `ip`, `maj` (dernière mise à jour tirée : `etape`, `version`, `detail` — absent si aucune), `plantage` (si un coredump existe), `courantA`/`energieWh` (avec INA219), `mqtt` (état de la connexion au broker, en clair) et `webProtege` (l'interface locale demande un mot de passe), depuis la 3.5, `service` pendant un accès support et `majAuto` (mises à jour automatiques : `actif`, `attente`, `disponible`, `securite` — voir « Mises à jour automatiques ») ; depuis la 3.5.1, `ecran` (un écran est branché) et `expedition` (prêt à expédier, après l'action `expedier`, jusqu'au débranchement) |
+| `terrarium/terraA1B2C3/sante` | socle → app | JSON de santé (persistant), toutes les 60 s : `proto`, `version`, `uptime`, `rssi`, `heap`, `heapMin`, `blocMax`, `reset`, `otaEnAttente`, `signatureOta`, `hote` (`terraA1B2C3.local`), `ip`, `maj` (dernière mise à jour tirée : `etape`, `version`, `detail` — absent si aucune), `plantage` (si un coredump existe), `courantA`/`energieWh` (avec INA219), `mqtt` (état de la connexion au broker, en clair) et `webProtege` (l'interface locale demande un mot de passe), depuis la 3.5, `service` pendant un accès support et `majAuto` (mises à jour automatiques : `actif`, `attente`, `disponible`, `securite` — voir « Mises à jour automatiques ») ; depuis la 3.5.1, `ecran` (un écran est branché) et `expedition` (prêt à expédier, après l'action `expedier`, jusqu'au débranchement) ; depuis la 3.6, `cpt` (compteurs depuis le démarrage : reconnexions et secondes sans Wi-Fi ni broker, lectures de sonde invalides, plus long tour de boucle), `epoch` (heure du socle, avec `heureApprox` tant qu'elle ne vient pas du réseau) et `suivi` pendant un suivi rapproché — voir « Suivi rapproché » |
 | `terrarium/terraA1B2C3/rapport` | socle → app | rapport quotidien en texte (persistant), à l'heure choisie, si le rapport est activé — depuis la 3.5 |
 | `terrarium/terraA1B2C3/maj` | socle → app | progression d'une mise à jour tirée (non persistant) : `etat` (`telechargement`, `redemarrage`, `erreur`), `pct`, `detail`, `version` |
+| `terrarium/terraA1B2C3/suivi` | socle → serveur | **suivi rapproché seulement** (3.6) : relevé complet à la cadence choisie, non persistant — voir « Suivi rapproché » |
+| `terrarium/terraA1B2C3/journal` | socle → serveur | **suivi rapproché seulement** (3.6) : chaque ligne du journal dès qu'elle est écrite, `{"n":12,"m":"…"}` (non persistant) |
+| `terrarium/terraA1B2C3/alerte` | socle → serveur | **suivi rapproché seulement** (3.6) : l'alerte telle qu'elle part vers l'adresse d'alerte (`type`, `zone`, `texte`…), non persistant |
 | `terrarium/terraA1B2C3/cmd` | app → socle | requête JSON (l'application l'envoie en QoS 1) |
 | `terrarium/terraA1B2C3/reponse` | socle → app | réponse JSON |
 | `terrarium/serveur` | serveur → app | **serveur Terrariums seulement** : annonce retenue `{"serveur":"terrariums","version":…,"push":…}`, lisible par tout compte, que lui seul écrit. Un socle n'y touche jamais ; un broker nu n'a pas ce sujet, et l'application n'y attend rien |
@@ -96,7 +99,9 @@ d'un socle coincé.
 ### Version du protocole
 
 Le socle annonce `proto` (dans `sante`, dans la réponse `etat` et `version`).
-Cette page décrit la **version 4** (firmware 3.5) : les commandes modifiantes
+Cette page décrit la **version 4** (firmware 3.5 ; le firmware 3.6 y ajoute
+le suivi rapproché, sans changer de version : une application qui l'ignore n'y
+perd rien) : les commandes modifiantes
 voyagent signées, sans le code d'appairage en clair (voir « Commandes
 signées » ci-dessous), et l'application fait à distance ce que seule la page
 locale savait faire (sondes, essai, calibration, rapport, journal, résumés
@@ -222,6 +227,7 @@ est retirée d'elle-même. Le propriétaire la ferme aussi depuis la page locale
 | `reseau` | **oui** | aucun (lecture), ou `urlAlertes`, `urlHeartbeat` (`http(s)://`, 160 car.), `heartbeatMinutes` (1-1440), `formatAlertes` (0 JSON, 1 texte) ; depuis la 3.5, `essai` (`true` : une alerte de test, de type `ESSAI`, part par l'adresse enregistrée ; refusé sans adresse) | La surveillance seulement. Réponse : `ssid`, `ssid2`, `alertes` et `heartbeat` (**l'hôte seul** des adresses, vide si aucune), `heartbeatMinutes`, `formatAlertes`, et `essai: true` quand une alerte de test est partie. Tout identifiant Wi-Fi (`ssid`, `ssid2`, `wifiPass`, `wifiPass2`) est refusé : le Wi-Fi se règle sur la page locale |
 | `service` | **oui** | `op` (`ouvrir`, `prolonger`, `fermer`, `etat`), `cle`, `heures` | Accès support : voir « Accès support » ci-dessus |
 | `expedier` | **oui** (propriétaire seulement, jamais le support) | `id` (l'identifiant du socle, redit), `broker` (`false` : oublier aussi le broker) — depuis la 3.5.1 | Fin d'atelier sans USB : le socle oublie le Wi-Fi du banc et le réseau de secours, vide son historique et, avec `broker: false`, oublie le broker (identifiants compris) ; puis il le montre jusqu'à son débranchement (écran « Pret a expedier » et sa référence, LED en triple éclair, `expedition: true` dans `sante`). Rien ne s'applique avant le prochain démarrage : le socle reste joignable le temps de coller l'étiquette. Réponse `"expedition":{"wifiOublie":true,"brokerOublie":…,"ecran":…}` ; refus : `identifiant de ce socle attendu (id)`, `reserve au proprietaire` |
+| `suivi` | **oui** | aucun (lecture), ou `periode` (1-300 s ; 0 coupe), `jours` (1-400, défaut 35) — depuis la 3.6 | Suivi rapproché d'un prototype ou d'un bêta-test : `"suivi":{"periode","jours","jusqua"}`. Voir « Suivi rapproché » ci-dessous |
 
 Les horaires (`debutJour`, `debutNuit`) sont en minutes depuis minuit :
 `8:00` s'écrit `480`.
@@ -275,6 +281,47 @@ téléchargement (chauffage coupé seulement pour la connexion, la vérification
 finale et le redémarrage), validation après 90 s ou retour arrière (et la version est alors refusée pour
 l'installation automatique). Une installation réussie est annoncée après sa
 validation.
+
+### Suivi rapproché (firmware 3.6)
+
+Pour juger un prototype au bout d'un mois, l'état des zones une fois par minute
+ne suffit pas. En **suivi rapproché**, le socle publie en plus, sur
+`<base>/suivi`, un relevé complet à la cadence demandée — tout ce que la
+régulation sait à cet instant, sans arrondi d'affichage :
+
+```json
+{"t":1796065922,"up":86412,"tapis":0,
+ "zones":[{"temp":31.87,"brute":31.56,"consigne":32.00,"demande":41,"charge":38,"chauffe":1,"defaut":"","integrale":0.118,"biais":0.310},
+          {"temp":26.02,"brute":25.80,"consigne":26.00,"demande":0,"charge":4,"chauffe":0,"defaut":"","integrale":0.000,"biais":0.200}],
+ "rssi":-61,"heap":171204,"blocMax":98304,"boucleMs":12}
+```
+
+`t` est l'heure du socle (0 s'il ne l'a pas), `up` sa durée de marche en
+secondes, `tapis` le tapis alimenté (-1 : aucun), `temp` la température corrigée
+et `brute` la mesure de la sonde, `charge` la part du temps où le tapis est
+alimenté, `boucleMs` le plus long tour de boucle depuis le relevé précédent ;
+`courantA` et `tensionV` s'y ajoutent avec un INA219. Une zone sans mesure donne
+`"temp":null`. Pendant le suivi, chaque ligne du journal part aussi sur
+`<base>/journal` dès qu'elle est écrite (numérotée : un trou dit une ligne
+perdue ; vingt lignes attendent en file si le broker est absent), et chaque
+alerte sur `<base>/alerte`.
+
+```json
+{"req":"s1","action":"suivi","periode":5,"jours":35}
+```
+
+règle un relevé toutes les 5 secondes pendant 35 jours ; `{"periode":0}` coupe ;
+sans paramètre, la commande lit le réglage. Elle demande le code d'appairage
+(ou la clé d'un accès support ouvert). Le réglage est gardé en mémoire : il
+survit à un redémarrage et à une coupure de courant, et s'éteint seul à son
+échéance (`jusqua`, posée à la première heure fiable). La santé l'annonce
+(`"suivi":{…}`) tant qu'il vaut. Sur la console série : `suivi`, `suivi 5 35`,
+`suivi off`.
+
+Un relevé pèse environ 350 octets : à 5 secondes, 6 Mo par jour. Le serveur
+Terrariums enregistre tout ce qu'un socle en suivi rapproché échange (voir
+`docs/suivi-prototype.md`) ; un broker nu se contente de relayer. Ce n'est pas
+un mode pour la flotte : rien ne l'active sans le code du propriétaire.
 
 ### Plages, vacances, préchauffage et saisons (firmware 3.5)
 

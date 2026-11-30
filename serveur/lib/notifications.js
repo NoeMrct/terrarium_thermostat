@@ -25,6 +25,7 @@ class Notifications {
     this.antiSpamMs = options.antiSpamMs || 30 * 60000;
     this.envoyes = 0;
     this.echecs = 0;
+    this.surNotification = null;   // (socle, notification, envois réussis) : pour le suivi d'un prototype
   }
 
   clePublique() { return this.cles.publicKey; }
@@ -61,6 +62,7 @@ class Notifications {
       const perso = { ...notification, titre: String(notification.titre).split('{nom}').join(nom), corps: String(notification.corps || '').split('{nom}').join(nom) };
       n += await this.notifier(comptes, u.login, perso, cleAntiSpam ? `${cleAntiSpam}:${u.login}` : null);
     }
+    if (this.surNotification) { try { this.surNotification(socle, notification, n); } catch (e) { /* le suivi ne retient pas une notification */ } }
     return n;
   }
 }

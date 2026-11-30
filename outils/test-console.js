@@ -10,7 +10,8 @@
    personnelles masquées puis montrées, comptes (création avec mot de passe
    tiré, droits, réinitialisation, export, effacement avec confirmation
    tapée), comptes d'appareil, rapports, journal (chaîne, filtre, export),
-   déconnexion ; puis connexion par compte administrateur (mot de passe, code
+   suivi complet d'un socle (direct, courbes, bilan, fil, export JSON sans
+   secret, arrêt, effacement), déconnexion ; puis connexion par compte administrateur (mot de passe, code
    par e-mail) et refus d'un compte ordinaire. Enfin axe-core sur chaque écran
    et dialogue, en clair et en sombre, et la largeur d'un téléphone.
 
@@ -274,6 +275,107 @@ const JETON = 'admin-console-test';
     v('« Exporter » : le journal filtré en NDJSON', lignesExport > 0, `${lignesExport} ligne(s)`);
     await page.fill('#f-journal', '');
 
+    titre('Suivi complet d\'un socle');
+    await page.click('[data-onglet="suivi"]');
+    await page.waitForSelector('#suivi-vide:not([hidden])', { timeout: 5000 }).catch(() => {});
+    v('la rubrique s\'ouvre : aucun socle suivi', /Aucun socle suivi/.test(await texte('#suivi-vide')) && await visible('#suivi-vide') && !(await visible('#suivi-detail')));
+    await page.click('#v-suivi .barre [data-action="suivi-nouveau"]');
+    await page.fill('#sv-socle', 'pas un socle');
+    await page.click('#form-suivi [type="submit"]');
+    v('un identifiant mal formé est refusé avant d\'appeler le serveur', await attendreTexte('#message', /Identifiant attendu/));
+    await page.click('#form-suivi [data-action="suivi-nouveau"]');
+    // Depuis la fiche du socle : « Suivre ce socle ».
+    await page.click('[data-onglet="socles"]');
+    await page.waitForSelector('#corps-socles button[data-socle="terraA1B2C3"]', { timeout: 5000 }).catch(() => {});
+    await page.click('#corps-socles button[data-socle="terraA1B2C3"]');
+    await page.waitForSelector('#fiche-corps [data-action="suivi-commencer"]', { timeout: 5000 }).catch(() => {});
+    await page.click('#fiche-corps [data-action="suivi-commencer"]');
+    await page.waitForSelector('#suivi-detail:not([hidden]) #sv-titre', { timeout: 5000 }).catch(() => {});
+    v('« Suivre ce socle », depuis sa fiche, ouvre son suivi', await visible('#suivi-detail') && /terraA1B2C3/.test(await texte('#sv-titre')) && !(await visible('#fiche')));
+    v('la liste le montre', /terraA1B2C3/.test(await texte('#corps-suivi')) && !(await visible('#suivi-vide')));
+    v('le direct se branche', await attendreTexte('#sv-tete', /direct(?! coupé)/));
+    v('sans relevé rapproché, la console dit comment l\'obtenir', /n'envoie pas de relevé rapproché/.test(await texte('#sv-conseil')) && /suivi 5 35/.test(await texte('#sv-conseil')));
+    // Le socle passe en suivi rapproché : santé, relevés, journal, alerte.
+    const publierSuivi = (reste, charge, retain = false) => new Promise(r => socle.publish(`terrarium/terraA1B2C3/${reste}`, typeof charge === 'string' ? charge : JSON.stringify(charge), { retain, qos: 1 }, r));
+    await publierSuivi('sante', { proto: 4, version: '3.6.0', uptime: 93800, rssi: -61, heap: 171000, heapMin: 142000, blocMax: 98000, reset: 'mise sous tension',
+      cpt: { wifiReco: 1, mqttReco: 2, wifiCoupeS: 30, mqttCoupeS: 35, sondes: [0, 4], boucleMaxMs: 14, journalPerdu: 0 }, epoch: Math.floor(Date.now() / 1000),
+      suivi: { periode: 5, jours: 35, jusqua: Math.floor(Date.now() / 1000) + 35 * 86400 } }, true);
+    for (let i = 0; i < 4; i++) {
+      await publierSuivi('suivi', { t: Math.floor(Date.now() / 1000), up: 93800 + i, tapis: 0, zones: [
+        { temp: 29.81 + i * 0.02, brute: 29.5, consigne: 30, demande: 62, charge: 60, chauffe: 1, defaut: '', integrale: 0.118, biais: 0.31 },
+        { temp: 25.9, brute: 25.7, consigne: 26, demande: 0, charge: 0, chauffe: 0, defaut: '', integrale: 0, biais: 0.2 }],
+        rssi: -59, heap: 170500, blocMax: 98000, boucleMs: 11 });
+      await attendre(1100);
+    }
+    v('un relevé arrive : les valeurs du moment, au centième', await attendreTexte('#sv-zones', /29,87 °C/), (await texte('#sv-zones')).slice(0, 60));
+    v('avec ce que seul le relevé donne : mesure brute, intégrale, biais', /mesure brute/.test(await texte('#sv-zones')) && /0,118/.test(await texte('#sv-zones')));
+    v('l\'état du socle : signal, mémoire, boucle, reconnexions', /-59 dBm/.test(await texte('#sv-systeme')) && /11 ms/.test(await texte('#sv-systeme')) && /1 · 2/.test(await texte('#sv-systeme')));
+    v('la console sait que le relevé rapproché est actif', await attendreTexte('#sv-conseil', /relevé complet toutes les 5 s/));
+    v('la courbe se trace en direct', await page.waitForSelector('#sv-courbe svg polyline.z1', { timeout: 5000 }).then(() => true, () => false)
+      && /Températures de/.test(await page.getAttribute('#sv-courbe svg', 'aria-label')));
+    await publierSuivi('journal', { n: 1, m: 'Essai du fil en direct' });
+    await publierSuivi('alerte', { type: 'defaut', zone: 2, texte: 'Zone 2 : SONDE, chauffe coupee' });
+    v('une ligne du journal du socle paraît dans le fil', await attendreTexte('#sv-fil', /Essai du fil en direct/));
+    v('une alerte aussi, marquée', await attendreTexte('#sv-fil', /SONDE, chauffe coupee/) && (await page.$$('#sv-fil li[data-ton="ko"]')).length === 1);
+    // Une commande du propriétaire, avec un secret dans ses paramètres.
+    const appli = mqtt.connect(`mqtt://127.0.0.1:${s.portMqtt}`, { username: 'noe@exemple.fr', password: 'mot-de-passe-noe', reconnectPeriod: 0 });
+    await new Promise((res, rej) => { appli.on('connect', res); appli.on('error', rej); });
+    const commande = JSON.stringify({ req: 'c1', action: 'reseau', ts: Math.floor(Date.now() / 1000), ssid: 'Maison', wifiPass: 'SECRET-DU-WIFI' });
+    await new Promise(r => appli.publish('terrarium/terraA1B2C3/cmd', JSON.stringify({ c: commande, sig: 'SIGNATURE-A-TAIRE' }), { qos: 1 }, r));
+    appli.end(true);
+    v('une commande paraît : qui (masqué), quoi, sans son secret', await attendreTexte('#sv-fil', /commande de no…@exemple\.fr \(signée\) : reseau/) && !/SECRET-DU-WIFI|SIGNATURE-A-TAIRE/.test(await texte('#sv-fil')),
+      (await texte('#sv-fil')).slice(0, 90));
+    v('les relevés ne noient pas le fil des événements', !/relevé :/.test(await texte('#sv-fil')));
+    await page.click('[data-fil-suivi="mesures"]');
+    v('le filtre « Mesures » les montre', await attendreTexte('#sv-fil', /relevé : z1 29,8/));
+    await page.click('[data-fil-suivi="evenements"]');
+    await page.click('[data-periode-suivi="24h"]');
+    v('la période des courbes se choisit', await page.waitForFunction(() => document.querySelector('[data-periode-suivi="24h"]').getAttribute('aria-pressed') === 'true', null, { timeout: 3000 }).then(() => true, () => false));
+    await page.click('[data-periode-suivi="1h"]');
+    v('le compte du jour : tenue par zone, liaison, messages', /Zone 1/.test(await texte('#sv-jour')) && /messages gardés/.test(await texte('#sv-jour')));
+    await page.click('[data-bilan-suivi="24h"]');
+    v('le bilan : un verdict et ses contrôles chiffrés', await attendreTexte('#sv-bilan', /Verdict : /) && (await page.$$('#sv-bilan .bilan-suivi tbody tr')).length >= 15,
+      `${(await page.$$('#sv-bilan .bilan-suivi tbody tr')).length} contrôles`);
+    // Export : tout, en JSON, sans secret.
+    const [dlSuivi] = await Promise.all([page.waitForEvent('download', { timeout: 8000 }).catch(() => null), page.click('[data-action="suivi-exporter"]')]);
+    let exportSuivi = null, brutSuivi = '';
+    if (dlSuivi) { brutSuivi = fs.readFileSync(await dlSuivi.path(), 'utf8'); try { exportSuivi = JSON.parse(brutSuivi); } catch (e) { /* vérifié dessous */ } }
+    v('« Télécharger » : un document JSON, nommé d\'après le socle', !!exportSuivi && /^suivi-terraA1B2C3-.*\.json$/.test(dlSuivi.suggestedFilename()), dlSuivi ? dlSuivi.suggestedFilename() : 'pas de téléchargement');
+    v('avec chaque entrée gardée, les statistiques par jour et le bilan', !!exportSuivi && exportSuivi.format === 'terrarium-suivi/1' && exportSuivi.nombre === exportSuivi.entrees.length
+      && exportSuivi.entrees.some(e => e.sujet === 'suivi') && exportSuivi.entrees.some(e => e.type === 'commande') && exportSuivi.jours.length === 1 && Array.isArray(exportSuivi.bilan.controles),
+      exportSuivi ? `${exportSuivi.nombre} entrées` : '');
+    v('et aucun secret', !!brutSuivi && !/SECRET-DU-WIFI|SIGNATURE-A-TAIRE/.test(brutSuivi) && /"wifiPass":"«masqué»"/.test(brutSuivi));
+    await page.check('#sv-ex-leger');
+    await page.selectOption('#sv-ex-format', 'ndjson');
+    const [dlLeger] = await Promise.all([page.waitForEvent('download', { timeout: 8000 }).catch(() => null), page.click('[data-action="suivi-exporter"]')]);
+    const lignesLeger = dlLeger ? fs.readFileSync(await dlLeger.path(), 'utf8').trim().split('\n').map(l => JSON.parse(l)) : [];
+    v('export allégé en NDJSON : sans les relevés rapprochés', lignesLeger.length > 0 && !lignesLeger.some(e => e.sujet === 'suivi') && /\.ndjson$/.test(dlLeger.suggestedFilename()), `${lignesLeger.length} ligne(s)`);
+    const [dlBilan] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }).catch(() => null), page.click('[data-action="suivi-bilan-json"]')]);
+    v('« Le bilan seul » se télécharge aussi', !!dlBilan && JSON.parse(fs.readFileSync(await dlBilan.path(), 'utf8')).socle === 'terraA1B2C3');
+    // Le tableau de bord le compte ; la fiche du socle y renvoie.
+    await page.click('[data-onglet="tableau"]');
+    v('le tableau de bord compte le socle suivi', await attendreTexte('#tuiles', /1\s*socle en suivi complet/));
+    await page.click('#tuiles [data-aller="suivi"]');
+    v('et sa tuile ramène au suivi, direct rebranché', await page.waitForSelector('#suivi-detail:not([hidden])', { timeout: 4000 }).then(() => true, () => false) && await attendreTexte('#sv-tete', /direct(?! coupé)/));
+    // Arrêter, reprendre, effacer.
+    await page.click('#sv-gestion [data-action="suivi-arreter"]');
+    await confirmerDialogue();
+    v('« Arrêter » : plus rien n\'est gardé, le passé reste lisible', await attendreTexte('#corps-suivi', /suivi arrêté/) && await attendreTexte('#sv-conseil', /Ce suivi est arrêté/));
+    await publierSuivi('journal', { n: 2, m: 'Ligne apres arret' });
+    await attendre(300);
+    v('arrêté, le serveur ne garde plus rien', !/Ligne apres arret/.test(JSON.stringify(await api('GET', '/api/admin/suivi/terraA1B2C3/entrees?de=-5m&sujet=journal'))));
+    await page.click('#sv-gestion [data-action="suivi-reprendre"]');
+    v('« Reprendre »', await attendreTexte('#corps-suivi', /en ligne|pas encore vu/) && !/suivi arrêté/.test(await texte('#corps-suivi')));
+    await page.click('#sv-gestion [data-action="suivi-effacer"]');
+    await page.waitForSelector('#confirmer[open]', { timeout: 3000 });
+    v('« Effacer » demande de taper l\'identifiant', await page.isDisabled('#confirmer-ok'));
+    await confirmerDialogue('terraA1B2C3');
+    await page.waitForSelector('#suivi-vide:not([hidden])', { timeout: 5000 }).catch(() => {});
+    v('effacé : la liste est vide, la page du socle fermée', await visible('#suivi-vide') && !(await visible('#suivi-detail')));
+    v('et rien ne reste sur le disque', !fs.existsSync(path.join(donnees, 'suivi', 'terraA1B2C3')));
+    const actionsSuivi = (await api('GET', '/api/admin/audit?limite=40')).entrees.map(e => e.action);
+    v('chaque geste est au journal d\'audit', ['suivi.debut', 'suivi.export', 'suivi.fin', 'suivi.effacement'].every(a => actionsSuivi.includes(a)), actionsSuivi.filter(a => /^suivi/.test(a)).join(' '));
+
     titre('Déconnexion, puis comptes administrateurs');
     await page.click('#btn-sortir');
     v('« Se déconnecter » : retour à la connexion, session oubliée', await visible('#connexion') && !(await visible('#espace'))
@@ -319,6 +421,12 @@ const JETON = 'admin-console-test';
     v('la fiche d\'un socle, sans rattacher ni compte d\'appareil', !(await page.$('#fiche-corps [data-form="rattacher"]')) && !/Compte d'appareil \(MQTT\)/.test(ficheSupport) && /Accès support/.test(ficheSupport),
       `${!!(await page.$('#fiche-corps [data-form="rattacher"]'))} ${/Compte d'appareil/.test(ficheSupport)} ${/Accès support/.test(ficheSupport)}`);
     await page.click('[data-action="fermer-fiche"]');
+    await api('POST', '/api/admin/suivi/terraA1B2C3', { note: 'prototype' });
+    await page.click('[data-onglet="suivi"]');
+    await page.waitForSelector('#corps-suivi [data-suivi="terraA1B2C3"]', { timeout: 5000 }).catch(() => {});
+    await page.click('#corps-suivi [data-suivi="terraA1B2C3"]');
+    await page.waitForSelector('#sv-gestion [data-action="suivi-arreter"]', { timeout: 5000 }).catch(() => {});
+    v('le support lit le suivi et peut l\'arrêter, pas l\'effacer', await visible('#sv-gestion [data-action="suivi-arreter"]') && !(await page.$('#sv-gestion [data-action="suivi-effacer"]')));
     const refus = await page.evaluate(async () => (await fetch('/api/admin/utilisateurs', { headers: { Authorization: 'Bearer ' + JSON.parse(sessionStorage.getItem('terrarium.console.session')).jeton } })).status);
     v('l\'API refuse aussi (403), la session reste', refus === 403 && await visible('#espace'));
     await page.click('#btn-sortir');
@@ -368,6 +476,16 @@ const JETON = 'admin-console-test';
           await p2.click(`[data-onglet="${o}"]`);
           await p2.waitForTimeout(400);
           await analyser(o);
+        }
+        await p2.click('[data-onglet="suivi"]');
+        await p2.waitForSelector('#corps-suivi [data-suivi="terraA1B2C3"]');
+        await p2.click('#corps-suivi [data-suivi="terraA1B2C3"]');
+        await p2.waitForSelector('#sv-bilan .bilan-suivi');
+        await p2.waitForTimeout(400);
+        await analyser('suivi d\'un socle');
+        if (viewport.width < 500) {
+          const debordSuivi = await p2.evaluate(() => document.scrollingElement.scrollWidth - window.innerWidth);
+          v('390 px : le suivi ne déborde pas (courbe et tableaux défilent seuls)', debordSuivi <= 0, `${debordSuivi} px`);
         }
         await p2.click('[data-onglet="socles"]');
         await p2.waitForSelector('#corps-socles button[data-socle]');

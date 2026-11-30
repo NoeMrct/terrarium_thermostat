@@ -51,8 +51,9 @@ function fichierConsole(nom) {
 }
 
 class Api {
-  constructor({ comptes, broker, historique, notifications, audit, support, evenements, carnets, atelier, options }) {
+  constructor({ comptes, broker, historique, notifications, audit, support, evenements, carnets, atelier, suivi, options }) {
     this.comptes = comptes; this.broker = broker; this.historique = historique; this.notifications = notifications;
+    this.suivi = suivi || null;              // suivi complet d'un prototype (lib/suivi.js)
     this.atelier = atelier || null;          // registre partagé de l'atelier (lib/atelier.js)
     this.carnets = carnets || null;         // carnet du mois par e-mail (F16)
     this.audit = audit || { noter() {}, lire: () => [], verifier: () => ({ ok: true, n: 0 }) };
@@ -187,14 +188,15 @@ class Api {
     this.tentatives.get(ip).push(Date.now());
   }
 
-  // Un compte effacé (par lui-même ou par l'administration) : l'historique et
-  // les événements des socles qui n'ont plus de propriétaire partent, ses
+  // Un compte effacé (par lui-même ou par l'administration) : l'historique, les
+  // événements et le suivi complet des socles qui n'ont plus de propriétaire partent, ses
   // demandes au support et ses rapports de diagnostic aussi, et un accès
   // support ouvert sur ces socles se ferme.
   async apresEffacement(login, orphelins) {
     for (const id of orphelins) {
       this.historique.supprimer(id);
       if (this.evenements) this.evenements.supprimer(id);
+      if (this.suivi) this.suivi.supprimer(id);          // le suivi complet d'un prototype part avec le reste
       if (this.support && this.support.acces.has(id)) await this.routesSupport.fermer(id, 'serveur', 'compte du propriétaire effacé');
     }
     if (this.support) this.support.oublierCompte(login);

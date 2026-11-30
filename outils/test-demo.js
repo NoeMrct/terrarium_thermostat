@@ -155,8 +155,9 @@ const attendre = ms => new Promise(r => setTimeout(r, ms));
   await attendre(1600);
   const det = () => $('#detail').innerHTML;
   // Un client ne voit que l'assistance (ici sans serveur : elle l'explique).
-  v('Service, côté client : l\'assistance seule', $('#detail').querySelectorAll('[data-sv-carte]').length === 1
-    && !!$('#detail [data-sv-carte="support"]') && !det().includes('28FF4C1D61160301'));
+  // Le suivi rapproché (firmware 3.6) ne se propose qu'avec un serveur pour le lire : sa carte reste cachée.
+  v('Service, côté client : l\'assistance seule', [...$('#detail').querySelectorAll('[data-sv-carte]')].filter(x => !x.hidden).length === 1
+    && !!$('#detail [data-sv-carte="support"]') && !$('#detail [data-sv="suiviActiver"]') && !det().includes('28FF4C1D61160301'));
   App._equipe(true);
   await attendre(1600);
   v('l\'onglet Service se charge avec les sondes', det().includes('Sondes') && det().includes('28FF4C1D61160301'));

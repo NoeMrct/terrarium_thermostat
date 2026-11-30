@@ -150,8 +150,10 @@ function creerApp(adressePage) {
     verifier('Appareil sans santé du socle pour un client', !$('#detail [data-r="sante"]'));
     App.panneau('service');
     const assistanceSeule = await jusqua(() => !!$('#detail [data-sv-carte="support"]'), 8000);
-    verifier('Service : l\'assistance seule', assistanceSeule && $('#detail').querySelectorAll('[data-sv-carte]').length === 1,
-      texte('#detail').replace(/\s+/g, ' ').slice(0, 80));
+    // L'assistance, et le suivi rapproché que lui seul peut activer (firmware 3.6) : aucun outil de l'équipe.
+    const cartesClient = [...$('#detail').querySelectorAll('[data-sv-carte]')].map(c => c.dataset.svCarte);
+    verifier('Service : l\'assistance seule', assistanceSeule && cartesClient.every(c => c === 'support' || c === 'suivi') && !$('#detail [data-sv-carte="sondes"]'),
+      cartesClient.join(', '));
 
     socles.forEach(c => c.end(true));
   } catch (e) {

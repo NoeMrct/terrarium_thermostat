@@ -3711,7 +3711,7 @@ const App = (() => {
   const outilsService = {
     langue: () => langue, esc, icone, peindre, commander, message, confirmer, telecharger, lireFichier,
     serveur: { actif: () => serveur.actif(), appel: (methode, chemin, corps) => serveur.appel(methode, chemin, corps) },
-    equipe: () => estEquipe(),
+    equipe: () => estEquipe(), lectureSeule: id => lectureSeule(socle(id)),
     socleOuvert: () => socleOuvert, etat: id => etats[id], racine: () => $('#detail [data-r="panneau"]'),
     generauxRelus: (id, g) => { generaux[id] = g; invalider(); },
     ouvert: () => vueCourante === 'socle' && panneauActif === 'service'

@@ -7,6 +7,9 @@ affiche le commit dont elle est issue.
 
 ## [Non publié]
 
+Firmware 3.6.0 (`FW_VERSION`), protocole 4 inchangé : une application ou un
+serveur d'avant ignorent ce qu'il ajoute.
+
 ### Ajouté
 - **Serveur, plusieurs noms** : `installer.sh` accepte `--alias` (autres noms servis comme le
   domaine, en HTTPS et en MQTT 8883, sous un seul certificat), `--origines` (origines autorisées en
@@ -33,6 +36,30 @@ affiche le commit dont elle est issue.
   reprise d'un socle expédié entre au journal d'audit (`atelier.reprendre`).
 - `outils/test-atelier-serveur.js` (CI) : la page Atelier dans un vrai Chromium, servie d'une
   autre origine que le serveur comme en production, face au vrai serveur et à un socle simulé.
+- **Suivi complet d'un prototype** (`docs/suivi-prototype.md`) : pour juger un socle au bout d'un
+  mois, tout ce qu'il échange avec le serveur est gardé en JSON — relevés, états, santé, journal,
+  alertes, commandes reçues, liaison —, lisible en direct, résumé chaque jour, jugé par un bilan.
+  - *Firmware 3.6.0*, **suivi rapproché** (action `suivi`, console série `suivi 5 35`) : un relevé
+    complet toutes les 1 à 300 secondes sur `<base>/suivi` (températures au centième, mesure
+    brute, consigne, demande, charge, intégrale, biais, signal, mémoire, tour de boucle), chaque
+    ligne du journal sur `<base>/journal`, chaque alerte sur `<base>/alerte`. Réglage gardé en
+    mémoire, échéance de 1 à 400 jours, code d'appairage exigé. La santé gagne `cpt`
+    (reconnexions et secondes sans Wi-Fi ni broker, lectures de sonde invalides, plus long tour
+    de boucle), `epoch` et `suivi`.
+  - *Serveur* (`lib/suivi.js`) : enregistrement d'un socle suivi (une entrée par ligne, un
+    fichier par jour, compressé après deux jours ; aucun code, signature ni mot de passe gardé),
+    statistiques par jour (tenue de la consigne hors transitions, dépassement, chauffe, présence,
+    redémarrages, compteurs), moyennes à la minute, bilan de contrôles chiffrés avec leurs
+    seuils, export JSON de la période, flux d'événements. Routes `/api/admin/suivi…`,
+    administrateurs et rôle support, chaque geste au journal d'audit. Un socle qui passe en suivi
+    rapproché est suivi d'office (`SUIVI_AUTO=0` pour l'empêcher).
+  - *Console*, rubrique **Suivi** : valeurs du moment, courbes de 15 minutes à 30 jours (en
+    direct jusqu'à une heure) avec les rubans de chauffe, compte du jour, bilan, fil des
+    événements, export. Depuis la fiche d'un socle : « Suivre ce socle ».
+  - *Atelier*, étape 5 : « Activer le suivi rapproché » (5 secondes, 45 jours) pour un prototype
+    encore en ligne sur le banc.
+  - *Application*, onglet Service : carte « Suivi rapproché », que le propriétaire active pour 7
+    ou 35 jours et coupe quand il veut (dépannage difficile, bêta-test).
 - **Atelier, barres de progression partout** : installation du firmware (phase, part écrite,
   octets et temps restant), vérifications de la console (durée habituelle de chacune), arrivée du
   socle sur le banc, identification d'une sonde (ce que la sonde serrée a pris, sur 1 °C), essai
@@ -91,6 +118,12 @@ affiche le commit dont elle est issue.
   tort (« 502 », deux échecs) tant que le conteneur tout juste recréé n'écoutait pas encore.
   Il attend désormais le serveur, 90 secondes au plus, avant de juger : les deux commandes
   peuvent s'enchaîner.
+- **Firmware, durée de marche** : `uptime` (santé, état, écran, métriques) ne repasse plus à zéro
+  au bout de 49,7 jours — ce que le serveur et l'atelier prenaient pour un redémarrage.
+- **Firmware, verdict d'un essai de chauffe raté** : il nomme la borne telle qu'elle est marquée
+  sur la carte (« borne RX2, GPIO16 », « borne TX2, GPIO17 ») au lieu de « D16 » et « D17 » ; le
+  schéma du câblage de la console aussi.
+- **Console** : les textes discrets des tableaux gardent leur contraste sur une ligne survolée.
 - **Atelier** : après une installation du firmware ratée, la fiche restait sans bouton
   (« Identité du socle » restait en cours) ; elle rend la main avec « Reprendre la console ».
 

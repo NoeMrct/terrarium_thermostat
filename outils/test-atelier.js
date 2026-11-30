@@ -263,6 +263,15 @@ class SocleBanc {
         if (d.id !== this.id) return this.repondre(d.req, false, { erreur: 'expedier : identifiant de ce socle attendu (id)' });
         this.expedition = { broker: d.broker === false };
         return this.repondre(d.req, true, { expedition: { wifiOublie: true, brokerOublie: d.broker === false, ecran: true } });
+      // Firmware 3.6 : suivi rapproché d'un prototype (comme protocole.cpp).
+      case 'suivi':
+        if (!this.connaitSuivi) return this.repondre(d.req, false, { erreur: 'action inconnue' });
+        if (d.periode !== undefined) {
+          if (!Number.isInteger(d.periode) || d.periode < 0 || d.periode > 300) return this.repondre(d.req, false, { erreur: 'suivi : periode 0 (couper) a 300 s, jours 1 a 400' });
+          this.suivi = d.periode ? { periode: d.periode, jours: d.jours || 35, jusqua: Math.floor(Date.now() / 1000) + (d.jours || 35) * 86400 } : { periode: 0, jours: 0, jusqua: 0 };
+          this.suiviRegle = (this.suiviRegle || 0) + 1;
+        }
+        return this.repondre(d.req, true, { suivi: this.suivi || { periode: 0, jours: 0, jusqua: 0 } });
       default: return this.repondre(d.req, false, { erreur: 'action inconnue' });
     }
   }
@@ -963,6 +972,39 @@ async function connecter(a, email) {
   await xa.cliquer('#fiche [data-action="preparer-reseau"]');
   verifier('action inconnue : le message renvoie vers l\'USB, les deux chemins restent', await jusqua(() => xa.A.registre().socles[c31.id].echec && /USB/.test(xa.A.registre().socles[c31.id].echec.texte), 4000)
     && await jusqua(() => !!xa.$('#fiche [data-action="preparer"]')));
+
+  titre('18 bis. Suivi rapproché d\'un prototype (firmware 3.6)');
+  const c36 = new ConsoleSocle({ id: 'terraD3D4D5', code: 'LLLLLLMMMMMMNNNNNNPPPPPP', firmware: '3.6.0' });
+  xa.brancher(c36);
+  await xa.cliquer('[data-action="nouveau"]');
+  const r36 = () => xa.A.registre().socles[c36.id];
+  await jusqua(() => r36() && r36().etape === 2, 8000);
+  xa.etat.port.debrancher();
+  const banc36 = new SocleBanc(brokerR, { id: c36.id, code: c36.code, version: '3.6.0' });
+  banc36.connaitSuivi = true;
+  banc36.enLigne();
+  Object.assign(r36(), { etape: 5, etat: 'pret', rodage: { debut: 1, fin: 2, incidents: [], verdict: { ok: true, texte: 'essai', t: Date.now() } } });
+  xa.A.choisir(c36.id);
+  verifier('firmware 3.6, en ligne sur le banc : le suivi rapproché est proposé à l\'étape de l\'étiquette', await jusqua(() => xa.A.vif(c36.id).enLigne && !!xa.$('#fiche [data-action="suivi-activer"]'), 4000)
+    && /Prototype ou bêta-test/.test(xa.texte('#fiche')) && /testeur prévenu/.test(xa.texte('#fiche')));
+  xa.A.choisir(c31.id);
+  await attendre(80);
+  verifier('pas avant la 3.6', !xa.$('#fiche [data-action="suivi-activer"]') && !/Prototype ou bêta-test/.test(xa.texte('#fiche')));
+  xa.A.choisir(c36.id);
+  await jusqua(() => !!xa.$('#fiche [data-action="suivi-activer"]'), 3000);
+  await xa.cliquer('#fiche [data-action="suivi-activer"]');
+  verifier('commande signée « suivi » : un relevé toutes les 5 s, 45 jours (le trajet, puis un mois)', await jusqua(() => banc36.suivi && banc36.suivi.periode === 5, 4000)
+    && banc36.suivi.jours === 45 && banc36.refus === 0);
+  verifier('la fiche le dit, le note à son journal et propose de le couper', await jusqua(() => !!xa.$('#fiche [data-action="suivi-couper"]'), 3000)
+    && /Suivi rapproché actif : un relevé complet toutes les 5 s jusqu'au/.test(xa.texte('#fiche')) && r36().suivi.periode === 5
+    && r36().journal.some(l => /Suivi rapproché activé : un relevé toutes les 5 s pendant 45 jours/.test(l.texte)), JSON.stringify(r36().suivi));
+  // Préparé pour l'expédition, le socle reste joignable jusqu'à son débranchement : le suivi se règle encore.
+  await xa.cliquer('#fiche [data-action="preparer-reseau"]');
+  await jusqua(() => r36().expedition && r36().expedition.parReseau, 4000);
+  verifier('préparé pour l\'expédition, le suivi reste affiché et réglable', await jusqua(() => !!xa.$('#fiche [data-action="suivi-couper"]') && !!xa.$('#fiche [data-action="expedier"]'), 3000));
+  await xa.cliquer('#fiche [data-action="suivi-couper"]');
+  verifier('« Couper » : le socle n\'envoie plus de relevé, la fiche repropose', await jusqua(() => banc36.suivi && banc36.suivi.periode === 0 && !!xa.$('#fiche [data-action="suivi-activer"]'), 4000)
+    && r36().suivi === null && banc36.suiviRegle === 2);
 
   titre('19. Barres de progression ; fiche stable pendant les mesures');
   // Les seuils dont l'atelier mesure l'avancement sont ceux du firmware.

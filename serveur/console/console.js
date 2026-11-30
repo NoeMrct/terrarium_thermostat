@@ -1,7 +1,8 @@
 /* =============================================================================
    Console d'administration du serveur Terrariums (/console/).
    -----------------------------------------------------------------------------
-   Pour l'exploitant : l'état de la flotte (ce que les socles publient), les
+   Pour l'exploitant : l'état de la flotte (ce que les socles publient), le
+   suivi complet d'un prototype (direct, courbes, bilan, export JSON), les
    comptes et leurs droits, les comptes d'appareil (mots de passe MQTT), les
    rapports de diagnostic envoyés par les propriétaires, et le journal d'audit
    chaîné où chaque geste fait ici est noté.
@@ -37,6 +38,9 @@
     tableau: null, socles: [], comptes: [], appareils: [], rapports: [], journal: null,
     demandes: [], accesOuverts: [], equipe: null, sortie: {},
     reponses: [], variables: {}, // réponses types, et ce que la demande ouverte permet d'y remplir
+    // Suivi complet : la liste, puis pour le socle ouvert le direct, la série, le bilan, le fil.
+    suivi: { liste: [], id: null, direct: null, socle: null, periode: '1h', serie: null, bilan: null, bilanPeriode: '30j', jours: [], fil: [],
+      filtre: 'evenements', pause: false, flux: null, branche: false, charge: 0 },
     fiche: null,              // { type: 'socle' | 'compte', id }
     lecture: null,            // nom du rapport ouvert
     emailEnCours: null,
@@ -264,6 +268,7 @@
     for (const id of ['#corps-socles', '#corps-comptes', '#corps-appareils', '#corps-rapports', '#liste-journal', '#tuiles', '#a-regarder', '#infos-serveur', '#versions', '#fiche-corps', '#lecture-texte']) vider($(id));
     etat.tableau = null; etat.socles = []; etat.comptes = []; etat.appareils = []; etat.rapports = []; etat.journal = null;
     etat.demandes = []; etat.accesOuverts = []; etat.equipe = null; etat.sortie = {};
+    fermerSuivi(); etat.suivi.liste = []; vider($('#corps-suivi'));
     vider($('#corps-demandes')); vider($('#acces-ouverts'));
     for (const b of $$('.rubriques-console [data-onglet]')) b.hidden = false;
     delete document.body.dataset.role;
@@ -283,12 +288,14 @@
 
   // ------------------------------------------------------------------ navigation
   function onglet(nom, focus = true) {
+    if (etat.onglet === 'suivi' && nom !== 'suivi') debrancherFlux();   // le direct ne tourne que sous les yeux
+    const retour = nom === 'suivi' && etat.onglet !== 'suivi';
     etat.onglet = nom;
     for (const b of $$('.rubriques-console [data-onglet]')) {
       if (b.dataset.onglet === nom) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     }
     for (const v of $$('.vue-console')) v.hidden = v.id !== `v-${nom}`;
-    charger(nom).catch(echec);
+    charger(nom).then(() => { if (retour && etat.suivi.id && !etat.suivi.flux) brancherFlux(etat.suivi.id); }).catch(echec);
     if (focus) { const t = $(`#v-${nom} h2`); if (t) { t.setAttribute('tabindex', '-1'); t.focus(); } }
   }
 
@@ -303,6 +310,7 @@
     else if (nom === 'appareils') { etat.appareils = (await admin('GET', '/api/admin/appareils')).appareils; vueAppareils(); }
     else if (nom === 'rapports') { etat.rapports = (await admin('GET', '/api/admin/rapports')).rapports; vueRapports(); }
     else if (nom === 'journal') { await chargerJournal(); }
+    else if (nom === 'suivi') { await chargerSuivi(); }
   }
 
   // Le tableau de bord et la liste des socles suivent la flotte d'eux-mêmes,
@@ -312,7 +320,7 @@
     etat.minuteur = setTimeout(async () => {
       if (etat.session && document.visibilityState === 'visible') {
         try {
-          if (['tableau', 'socles', 'support'].includes(etat.onglet)) await charger(etat.onglet);
+          if (['tableau', 'socles', 'support', 'suivi'].includes(etat.onglet)) await charger(etat.onglet);
           if (etat.fiche && etat.fiche.type === 'socle' && $('#fiche').open && !ficheOccupee()) await ficheSocle(etat.fiche.id, false);
         } catch (e) { /* une coupure passagère : on réessaie au tour suivant */ }
       }
@@ -336,6 +344,7 @@
     else if (etat.onglet === 'appareils') vueAppareils();
     else if (etat.onglet === 'rapports') vueRapports();
     else if (etat.onglet === 'journal' && etat.journal) vueJournal();
+    else if (etat.onglet === 'suivi') { vueSuivi(); if (etat.suivi.direct) { majTete(); majFil(); } }
     if (etat.fiche && $('#fiche').open) rouvrirFiche().catch(echec);
     if (etat.session) remplir($('#etat-serveur'), etat.session.type === 'jeton' ? 'Jeton d\'administration' : pii(etat.session.qui));
   }
@@ -377,6 +386,7 @@
       tuile(nombre(sup.acces), 'accès support ouverts', 'support:ouvertes'),
       sup.relancesDues ? tuile(nombre(sup.relancesDues), `relance${sup.relancesDues > 1 ? 's' : ''} à faire`, 'support:toutes', 'warn') : null,
       tuile(nombre(t.socles.sansProprietaire), 'sans propriétaire', 'socles:orphelin'),
+      t.suivi && t.suivi.socles ? tuile(nombre(t.suivi.socles), `socle${t.suivi.socles > 1 ? 's' : ''} en suivi complet`, 'suivi') : null,
       estSupport() ? null : tuile(nombre(t.comptes.total), `comptes (${nombre(t.comptes.email)} par e-mail)`, 'comptes:tous'),
       tuile(nombre(t.rapports.semaine), 'rapports sur 7 jours', 'rapports'),
       tuile(t.audit.ok ? nombre(t.audit.n) : 'rupture', t.audit.ok ? 'lignes au journal, chaîne intègre' : 'journal d\'audit', 'journal', t.audit.ok ? null : 'ko'));
@@ -534,6 +544,623 @@
         : texteDetails(Object.fromEntries(Object.entries(e.details).filter(([k]) => !['t', 'type'].includes(k)))) }) : null)));
   }
 
+  // ------------------------------------------------------------------ suivi complet
+  // Un prototype (ou un bêta-test) suivi de près : tout ce qu'il échange avec
+  // le serveur, en direct et sur la durée — valeurs du moment, courbes,
+  // statistiques par jour, bilan chiffré, fil des événements, export JSON.
+  const PERIODES_SUIVI = { '15m': ['15 min', 900], '1h': ['1 h', 3600], '6h': ['6 h', 21600], '24h': ['24 h', 86400], '7j': ['7 jours', 604800], '30j': ['30 jours', 2592000] };
+  const PERIODES_BILAN = { '24h': '24 h', '7j': '7 jours', '30j': '30 jours', tout: 'Tout' };
+  const DIRECT_MAX_S = 3600;        // jusqu'à une heure, la courbe avance avec les relevés reçus
+  const FIL_MAX = 300;
+  const SUJETS_MESURES = ['suivi', 'zone1/etat', 'zone2/etat', 'sante'];     // périodiques : hors du fil des événements
+  const FILTRES_FIL = { evenements: 'Événements', journal: 'Journal', alertes: 'Alertes', commandes: 'Commandes', liaison: 'Liaison', mesures: 'Mesures', tout: 'Tout' };
+  const PUISSANCE_TAPIS_W = 20;
+
+  const pourcent = (num, den) => (den > 0 ? `${(100 * num / den).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %` : '—');
+  const heures = ms => (ms >= 3600000 ? `${(ms / 3600000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} h` : `${Math.round(ms / 60000)} min`);
+  const dec = (v, n = 2) => (v === null || v === undefined || !isFinite(Number(v)) ? '—' : Number(v).toLocaleString('fr-FR', { minimumFractionDigits: n, maximumFractionDigits: n }));
+  // L'heure d'une entrée du fil ; avec le jour quand elle n'est pas d'aujourd'hui.
+  const heure = ms => (new Date(ms).toDateString() === new Date().toDateString()
+    ? new Date(ms).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    : new Date(ms).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }));
+  const vraiDrapeau = v => v === true || v === 1 || v === '1';
+
+  function fermerSuivi() {
+    debrancherFlux();
+    const sv = etat.suivi;
+    sv.id = null; sv.direct = null; sv.serie = null; sv.bilan = null; sv.jours = []; sv.fil = []; sv.socle = null;
+    const d = $('#suivi-detail');
+    vider(d).hidden = true;
+  }
+
+  async function chargerSuivi() {
+    const sv = etat.suivi;
+    sv.liste = (await admin('GET', '/api/admin/suivi')).socles;
+    if (sv.id && !sv.liste.some(x => x.id === sv.id)) fermerSuivi();
+    vueSuivi();
+    if (sv.id) await chargerDetailSuivi(false);
+  }
+
+  function vueSuivi() {
+    const sv = etat.suivi;
+    remplir($('#corps-suivi'), sv.liste.map(x => h('tr', { 'aria-current': x.id === sv.id ? 'true' : null },
+      h('th', { scope: 'row' }, h('button', { type: 'button', class: 'lien id-socle', 'data-suivi': x.id, texte: x.id })),
+      h('td', {}, x.arrete ? badge('suivi arrêté', 'neutre') : x.presence === 'en ligne' ? badge('en ligne', 'ok') : x.presence === 'hors ligne' ? badge('hors ligne', 'warn') : badge('pas encore vu', 'neutre')),
+      h('td', { class: 'num' }, depuis(x.vu)),
+      h('td', {}, x.arrete ? '—' : x.releve ? `toutes les ${x.periode} s` : h('span', { class: 'discret', texte: 'états seulement' })),
+      h('td', { class: 'num' }, x.depuis ? [date(x.depuis), h('span', { class: 'discret', texte: x.source === 'socle' ? ' · par le socle' : x.par ? ` · ${quiAffiche(x.par)}` : '' })] : '—'),
+      h('td', { class: 'num' }, nombre(x.jours)),
+      h('td', { class: 'num' }, octets(x.octets || 0)),
+      h('td', {}, x.note || ''))));
+    $('#suivi-vide').hidden = sv.liste.length > 0;
+  }
+
+  async function ouvrirSuivi(id) {
+    const sv = etat.suivi;
+    if (sv.id !== id) { fermerSuivi(); sv.id = id; sv.fil = []; sv.charge = 0; }
+    vueSuivi();
+    await chargerDetailSuivi(true);
+    brancherFlux(id);
+    const t = $('#sv-titre');
+    if (t) { t.setAttribute('tabindex', '-1'); t.focus(); }
+  }
+
+  const bornesSerie = () => { const a = Math.floor(Date.now() / 1000); return { de: a - PERIODES_SUIVI[etat.suivi.periode][1], a }; };
+  const serieEnDirect = () => PERIODES_SUIVI[etat.suivi.periode][1] <= DIRECT_MAX_S;
+
+  async function chargerSerie() {
+    const sv = etat.suivi, id = sv.id;
+    const { de, a } = bornesSerie();
+    // En direct : au pas du relevé du socle ; sinon le serveur choisit (600 points environ).
+    const periode = sv.direct && sv.direct.sante && sv.direct.sante.suivi ? sv.direct.sante.suivi.periode : 0;
+    const pas = serieEnDirect() ? `&pas=${Math.max(2, Math.min(60, periode || 5))}` : '';
+    const r = await admin('GET', `/api/admin/suivi/${id}/serie?de=${de}&a=${a}${pas}`);
+    if (sv.id !== id) return;
+    sv.serie = r;
+    majCourbe();
+  }
+
+  const debutBilan = () => ({ '24h': '-24h', '7j': '-7j', '30j': '-30j', tout: '0' })[etat.suivi.bilanPeriode];
+
+  async function chargerBilan() {
+    const sv = etat.suivi, id = sv.id;
+    const [b, j] = await Promise.all([admin('GET', `/api/admin/suivi/${id}/bilan?de=${debutBilan()}`), admin('GET', `/api/admin/suivi/${id}/jours?de=${debutBilan()}`)]);
+    if (sv.id !== id) return;
+    sv.bilan = b; sv.jours = j.jours;
+    majBilan();
+  }
+
+  async function chargerFil() {
+    const sv = etat.suivi, id = sv.id;
+    const mesures = sv.filtre === 'mesures' || sv.filtre === 'tout';
+    const r = await admin('GET', `/api/admin/suivi/${id}/entrees?${mesures ? 'de=-15m' : `de=-24h&sauf=${encodeURIComponent(SUJETS_MESURES.join(','))}`}&limite=${FIL_MAX}`);
+    if (sv.id !== id) return;
+    sv.fil = r.entrees.reverse();
+    majFil();
+  }
+
+  // Tout ce qui se lit du serveur pour le socle ouvert. `complet` : à l'ouverture ;
+  // sinon le rafraîchissement périodique (le direct, lui, arrive par le flux).
+  async function chargerDetailSuivi(complet) {
+    const sv = etat.suivi, id = sv.id;
+    const maintenant = Date.now();
+    const [direct, socle] = await Promise.all([admin('GET', `/api/admin/suivi/${id}`), complet ? admin('GET', `/api/admin/socles/${id}`).catch(() => null) : sv.socle]);
+    if (sv.id !== id) return;
+    sv.direct = direct; sv.socle = socle;
+    if (complet) squeletteSuivi();
+    majTete(); majTuiles(); majJour();
+    if (complet || maintenant - sv.charge > 60000) {
+      sv.charge = maintenant;
+      await Promise.all([complet || !serieEnDirect() ? chargerSerie() : null, chargerBilan(), complet ? chargerFil() : null]);
+    }
+  }
+
+  // --- le flux : chaque entrée dès que le serveur la garde ---
+  function debrancherFlux() {
+    const sv = etat.suivi;
+    if (sv.flux) sv.flux.abort();
+    sv.flux = null; sv.branche = false;
+  }
+
+  async function brancherFlux(id) {
+    debrancherFlux();
+    const sv = etat.suivi, controle = new AbortController();
+    sv.flux = controle;
+    let essais = 0;
+    const actif = () => !!etat.session && sv.id === id && sv.flux === controle && etat.onglet === 'suivi';
+    while (actif()) {
+      try {
+        const r = await fetch(`/api/admin/suivi/${id}/flux`, { headers: { Authorization: `Bearer ${etat.session.jeton}` }, cache: 'no-store', signal: controle.signal });
+        if (!r.ok || !r.body) throw new ErreurApi(`flux refusé (${r.status})`, r.status);
+        sv.branche = true; essais = 0; majTete();
+        const lecteur = r.body.getReader(), decodeur = new TextDecoder();
+        let tampon = '';
+        for (;;) {
+          const { value, done } = await lecteur.read();
+          if (done) break;
+          tampon += decodeur.decode(value, { stream: true });
+          let i = tampon.indexOf('\n\n');
+          while (i >= 0) {
+            surBlocFlux(tampon.slice(0, i));
+            tampon = tampon.slice(i + 2);
+            i = tampon.indexOf('\n\n');
+          }
+        }
+      } catch (e) { /* coupure, ou débranché exprès : la boucle tranche */ }
+      if (!actif()) return;
+      sv.branche = false; majTete();
+      essais++;
+      await new Promise(res => setTimeout(res, Math.min(30000, 1000 * 2 ** Math.min(essais, 5))));
+    }
+  }
+
+  function surBlocFlux(bloc) {
+    let evenement = 'message', donnees = '';
+    for (const l of bloc.split('\n')) {
+      if (l.startsWith('event:')) evenement = l.slice(6).trim();
+      else if (l.startsWith('data:')) donnees += l.slice(5).trim();
+    }
+    if (!donnees) return;
+    let d;
+    try { d = JSON.parse(donnees); } catch (e) { return; }
+    if (evenement === 'direct') { etat.suivi.direct = d; demanderRendu('tuiles'); demanderRendu('tete'); return; }
+    surEntreeSuivi(d);
+  }
+
+  // Une entrée du flux : les valeurs du moment, la courbe en direct, le fil.
+  function surEntreeSuivi(e) {
+    const sv = etat.suivi, d = sv.direct;
+    if (!d) return;
+    const v = e.v;
+    if (e.type === 'socle') {
+      d.vu = e.t;
+      if (e.sujet === 'statut') { d.statut = v; if (v === 'en ligne' || v === 'hors ligne') d.presence = v; }
+      else {
+        d.presence = 'en ligne';
+        if (e.sujet === 'sante' && v && typeof v === 'object') d.sante = v;
+        else if (e.sujet === 'suivi' && v && typeof v === 'object') d.releve = v;
+        else {
+          const m = /^zone(\d+)\/etat$/.exec(e.sujet);
+          if (m && v && typeof v === 'object') { d.etats = d.etats || []; d.etats[+m[1] - 1] = v; }
+        }
+      }
+      const p = pointDe(e);
+      if (p && sv.serie && serieEnDirect()) {
+        sv.serie.points.push(p);
+        const limite = Math.floor(Date.now() / 1000) - PERIODES_SUIVI[sv.periode][1];
+        while (sv.serie.points.length && sv.serie.points[0][0] < limite) sv.serie.points.shift();
+        demanderRendu('courbe');
+      }
+      demanderRendu('tuiles');
+    } else if (e.type === 'serveur') {
+      if (e.evenement === 'connexion') d.presence = 'en ligne';
+      else if (e.evenement === 'deconnexion') d.presence = 'hors ligne';
+    }
+    demanderRendu('tete');
+    if (sv.pause) return;
+    sv.fil.unshift(e);
+    if (sv.fil.length > FIL_MAX * 2) sv.fil.length = FIL_MAX * 2;
+    if (dansFiltre(e)) demanderRendu('fil');
+  }
+
+  // Un point de courbe tiré d'une entrée (les colonnes de la série du serveur).
+  function pointDe(e) {
+    const v = e.v, t = Math.round(e.t / 1000), nul = x => (typeof x === 'number' && isFinite(x) ? x : null);
+    if (!v || typeof v !== 'object') return null;
+    if (e.sujet === 'suivi' && Array.isArray(v.zones)) {
+      const z = i => (v.zones[i] ? [nul(v.zones[i].temp), nul(v.zones[i].consigne), vraiDrapeau(v.zones[i].chauffe) ? 100 : 0, nul(v.zones[i].demande)] : [null, null, null, null]);
+      return [t, ...z(0), ...z(1), v.rssi < 0 ? v.rssi : null, nul(v.heap)];
+    }
+    if (e.sujet === 'sante') return [t, null, null, null, null, null, null, null, null, v.rssi < 0 ? v.rssi : null, nul(v.heap)];
+    const m = /^zone([12])\/etat$/.exec(e.sujet);
+    if (!m) return null;
+    const sansMesure = vraiDrapeau(v.defaut) && Number(v.temp) === 0;
+    const z = [sansMesure ? null : nul(Number(v.temp)), nul(Number(v.consigne)), vraiDrapeau(v.chauffe) ? 100 : 0, nul(Number(v.demande))];
+    return m[1] === '1' ? [t, ...z, null, null, null, null, null, null] : [t, null, null, null, null, ...z, null, null];
+  }
+
+  // Les rendus se regroupent : au plus un par image, la courbe au plus une fois par seconde.
+  const aRendre = new Set();
+  let renduPrevu = false, derniereCourbe = 0;
+  function demanderRendu(quoi) {
+    aRendre.add(quoi);
+    if (renduPrevu) return;
+    renduPrevu = true;
+    requestAnimationFrame(() => {
+      renduPrevu = false;
+      const lot = [...aRendre];
+      aRendre.clear();
+      for (const q of lot) {
+        if (q === 'courbe') {
+          if (Date.now() - derniereCourbe < 1000) { setTimeout(() => demanderRendu('courbe'), 1000); continue; }
+          derniereCourbe = Date.now();
+        }
+        ({ tete: majTete, tuiles: majTuiles, courbe: majCourbe, fil: majFil })[q]();
+      }
+    });
+  }
+
+  // Un tableau large défile dans son cadre : le cadre se nomme et se prend au clavier.
+  const defilant = (nom, ...contenu) => h('div', { class: 'table-defile', tabindex: '0', role: 'region', 'aria-label': nom }, ...contenu);
+
+  // --- la page du socle suivi ---
+  const puces = (attribut, nom, choix, courant) => h('div', { class: 'filtres', role: 'group', 'aria-label': nom },
+    Object.entries(choix).map(([k, libelle]) => h('button', { type: 'button', [`data-${attribut}`]: k, 'aria-pressed': String(k === courant), texte: Array.isArray(libelle) ? libelle[0] : libelle })));
+
+  function squeletteSuivi() {
+    const sv = etat.suivi, d = $('#suivi-detail');
+    remplir(d,
+      h('div', { class: 'barre' },
+        h('h3', { id: 'sv-titre' }, 'Suivi de ', h('span', { class: 'id-socle', texte: sv.id })),
+        h('span', { id: 'sv-tete', class: 'badges', role: 'status' }),
+        h('button', { type: 'button', class: 'btn btn-fantome btn-petit', 'data-action': 'suivi-fermer', texte: 'Fermer' })),
+      h('p', { id: 'sv-conseil', class: 'aide' }),
+      h('section', { class: 'carte', 'aria-labelledby': 'sv-t-direct' },
+        h('h4', { id: 'sv-t-direct', texte: 'En ce moment' }),
+        h('div', { id: 'sv-zones', class: 'zones-suivi' }),
+        h('div', { id: 'sv-systeme', class: 'stat' })),
+      h('section', { class: 'carte', 'aria-labelledby': 'sv-t-courbe' },
+        h('div', { class: 'barre' }, h('h4', { id: 'sv-t-courbe', texte: 'Courbes' }), puces('periode-suivi', 'Période des courbes', PERIODES_SUIVI, sv.periode)),
+        h('div', { id: 'sv-courbe', tabindex: '0', role: 'region', 'aria-label': 'Courbes des températures' }),
+        h('p', { class: 'legende-suivi' },
+          h('span', { class: 'l-z1', texte: 'zone 1' }), h('span', { class: 'l-c1', texte: 'sa consigne' }),
+          h('span', { class: 'l-z2', texte: 'zone 2' }), h('span', { class: 'l-c2', texte: 'sa consigne' }),
+          h('span', { class: 'l-h', texte: 'rubans : tapis alimenté' })),
+        h('div', { id: 'sv-mini', class: 'mini-courbes' })),
+      h('section', { class: 'carte', 'aria-labelledby': 'sv-t-jour' },
+        h('h4', { id: 'sv-t-jour', texte: 'Aujourd\'hui' }),
+        h('div', { id: 'sv-jour' })),
+      h('section', { class: 'carte', 'aria-labelledby': 'sv-t-bilan' },
+        h('div', { class: 'barre' }, h('h4', { id: 'sv-t-bilan', texte: 'Bilan' }), puces('bilan-suivi', 'Période du bilan', PERIODES_BILAN, sv.bilanPeriode)),
+        h('div', { id: 'sv-bilan' })),
+      h('section', { class: 'carte', 'aria-labelledby': 'sv-t-fil' },
+        h('div', { class: 'barre' }, h('h4', { id: 'sv-t-fil', texte: 'Fil' }), puces('fil-suivi', 'Filtrer le fil', FILTRES_FIL, sv.filtre),
+          h('button', { type: 'button', class: 'btn btn-secondaire btn-petit', 'data-action': 'suivi-pause', 'aria-pressed': String(sv.pause), texte: sv.pause ? 'Reprendre' : 'Figer' })),
+        h('ol', { id: 'sv-fil', class: 'fil-suivi' }),
+        h('p', { id: 'sv-fil-vide', class: 'aide vide', hidden: true, texte: 'Rien dans ce filtre pour l\'instant.' })),
+      h('section', { class: 'carte', 'aria-labelledby': 'sv-t-export' },
+        h('h4', { id: 'sv-t-export', texte: 'Tout récupérer en JSON' }),
+        h('p', { class: 'aide', id: 'sv-export-aide', texte: 'Chaque message gardé, dans l\'ordre, avec les statistiques par jour et le bilan de la période. Sans secret : codes, signatures, mots de passe et adresses d\'alerte sont masqués à l\'enregistrement. Un mois de relevés toutes les 5 secondes pèse environ 200 Mo.' }),
+        h('div', { class: 'ligne-export' },
+          h('label', { for: 'sv-ex-periode', texte: 'Période' }),
+          h('select', { id: 'sv-ex-periode' }, [['0', 'Tout'], ['-30j', '30 jours'], ['-7j', '7 jours'], ['-24h', '24 heures'], ['-1h', '1 heure']].map(([val, t]) => h('option', { value: val, texte: t }))),
+          h('label', { for: 'sv-ex-format', texte: 'Format' }),
+          h('select', { id: 'sv-ex-format' }, h('option', { value: 'json', texte: 'JSON (un document)' }), h('option', { value: 'ndjson', texte: 'NDJSON (une entrée par ligne)' })),
+          h('label', { class: 'case' }, h('input', { type: 'checkbox', id: 'sv-ex-leger' }), ' sans les relevés rapprochés (plus léger)')),
+        h('div', { class: 'boutons' },
+          h('button', { type: 'button', class: 'btn btn-petit', 'data-action': 'suivi-exporter', texte: 'Télécharger' }),
+          h('button', { type: 'button', class: 'btn btn-secondaire btn-petit', 'data-action': 'suivi-bilan-json', texte: 'Le bilan seul (JSON)' }))),
+      h('section', { class: 'carte', 'aria-labelledby': 'sv-t-gestion' },
+        h('h4', { id: 'sv-t-gestion', texte: 'Ce suivi' }),
+        h('div', { id: 'sv-gestion' })));
+    d.hidden = false;
+  }
+
+  function majTete() {
+    const sv = etat.suivi, d = sv.direct, el = $('#sv-tete');
+    if (!el || !d) return;
+    remplir(el,
+      d.arrete ? badge('suivi arrêté', 'neutre') : d.presence === 'en ligne' ? badge('en ligne', 'ok') : d.presence === 'hors ligne' ? badge('hors ligne', 'warn') : badge('pas encore vu', 'neutre'),
+      d.arrete ? null : sv.branche ? badge('direct', 'ok') : badge('direct coupé, reprise…', 'warn'),
+      d.vu ? h('span', { class: 'discret', texte: `dernier message ${depuis(new Date(d.vu).toISOString())}` }) : null);
+    // Sans relevé rapproché, seuls les états (un par minute au moins) arrivent : le dire, et comment l'obtenir.
+    const releve = d.sante && d.sante.suivi && d.sante.suivi.periode;
+    const acces = sv.socle && sv.socle.acces && sv.socle.acces.actif;
+    const conseil = $('#sv-conseil');
+    if (d.arrete) remplir(conseil, 'Ce suivi est arrêté : plus rien n\'est gardé, ce qui l\'a été reste lisible et exportable.');
+    else if (releve) {
+      remplir(conseil, `Le socle envoie un relevé complet toutes les ${d.sante.suivi.periode} s`,
+        d.sante.suivi.jusqua ? `, jusqu'au ${date(new Date(d.sante.suivi.jusqua * 1000).toISOString())}.` : '.');
+    } else {
+      remplir(conseil, 'Le socle n\'envoie pas de relevé rapproché : seuls ses états (un par minute au moins), sa santé et ses échanges sont gardés. Pour un relevé toutes les 5 secondes et son journal en direct : page Atelier, application du propriétaire (réglages du socle, « Suivi rapproché »), ou ',
+        h('code', { texte: 'suivi 5 35' }), ' sur sa console série. ',
+        acces ? h('button', { type: 'button', class: 'btn btn-secondaire btn-petit', 'data-action': 'suivi-rapproche', 'data-id': sv.id, texte: 'L\'activer maintenant (accès support ouvert)' }) : null);
+    }
+    const g = $('#sv-gestion');
+    if (!g) return;
+    remplir(g,
+      h('p', { class: 'aide' }, d.arrete ? 'Arrêté.' : `Lancé le ${date(d.depuis)} ${d.source === 'socle' ? 'par le socle lui-même (suivi rapproché activé)' : d.par ? `par ${quiAffiche(d.par)}` : ''}${d.note ? ` — ${d.note}` : ''}.`),
+      h('div', { class: 'boutons' },
+        h('button', { type: 'button', class: 'btn btn-secondaire btn-petit', 'data-action': 'suivi-fiche', 'data-id': sv.id, texte: 'Fiche du socle' }),
+        d.arrete ? h('button', { type: 'button', class: 'btn btn-secondaire btn-petit', 'data-action': 'suivi-reprendre', 'data-id': sv.id, texte: 'Reprendre le suivi' })
+          : h('button', { type: 'button', class: 'btn btn-secondaire btn-petit', 'data-action': 'suivi-arreter', 'data-id': sv.id, texte: 'Arrêter le suivi' }),
+        estSupport() ? null : h('button', { type: 'button', class: 'btn btn-danger btn-petit', 'data-action': 'suivi-effacer', 'data-id': sv.id, texte: 'Effacer ce qui a été gardé' })));
+  }
+
+  // Les valeurs du moment : le relevé rapproché quand il y en a un, sinon l'état des zones.
+  function majTuiles() {
+    const sv = etat.suivi, d = sv.direct, zones = $('#sv-zones');
+    if (!zones || !d) return;
+    const rel = d.releve || null, sa = d.sante || {};
+    const zone = i => {
+      const r = rel && rel.zones && rel.zones[i], e = (d.etats || [])[i];
+      if (!r && !e) return null;
+      const temp = r ? r.temp : (vraiDrapeau(e.defaut) && Number(e.temp) === 0 ? null : Number(e.temp));
+      const consigne = r ? r.consigne : Number(e.consigne);
+      const defaut = r ? r.defaut : (vraiDrapeau(e.defaut) ? (e.defaut_libelle || 'défaut') : '');
+      const chauffe = r ? vraiDrapeau(r.chauffe) : vraiDrapeau(e.chauffe);
+      const ecart = temp !== null && temp !== undefined && isFinite(consigne) ? temp - consigne : null;
+      return h('div', { class: `zone-suivi z${i + 1}` },
+        h('h5', {}, (e && e.nom) || `Zone ${i + 1}`, ' ', defaut ? badge(defaut, 'ko') : chauffe ? badge('chauffe', 'warn') : badge('au repos', 'neutre'),
+          e && vraiDrapeau(e.derive) ? badge('dérive', 'warn') : null, e && vraiDrapeau(e.trop_chaud) ? badge('trop chaud', 'ko') : null),
+        h('p', { class: 'valeur-zone' }, h('b', { texte: temp === null || temp === undefined ? '—' : `${dec(temp)} °C` }),
+          h('span', { texte: ` pour ${dec(consigne)} °C` }), ecart === null ? null : h('span', { class: Math.abs(ecart) > 1 ? 'ko' : 'discret', texte: ` (${ecart >= 0 ? '+' : '−'}${dec(Math.abs(ecart))})` })),
+        stat([
+          ['demande', (r ? r.demande : e.demande) !== undefined ? `${r ? r.demande : e.demande} %` : '—'],
+          ['charge (temps alimenté)', (r ? r.charge : e.charge) !== undefined ? `${r ? r.charge : e.charge} %` : '—'],
+          r ? ['mesure brute', `${dec(r.brute)} °C`] : null,
+          r ? ['intégrale', dec(r.integrale, 3)] : null,
+          r ? ['biais appris', dec(r.biais, 3)] : null,
+          e && e.jour !== undefined ? ['jour / nuit', `${dec(e.jour, 1)} / ${dec(e.nuit, 1)} °C`] : null
+        ]));
+    };
+    remplir(zones, [0, 1].map(zone).filter(Boolean));
+    if (!zones.firstChild) zones.append(h('p', { class: 'aide', texte: 'Aucune mesure reçue depuis le démarrage du serveur.' }));
+    const cpt = sa.cpt || {};
+    remplir($('#sv-systeme'), [
+      ['signal Wi-Fi', (rel && rel.rssi < 0 ? rel.rssi : sa.rssi) !== undefined ? `${rel && rel.rssi < 0 ? rel.rssi : sa.rssi} dBm` : '—'],
+      ['mémoire libre', (rel ? rel.heap : sa.heap) ? `${Math.round((rel ? rel.heap : sa.heap) / 1024)} Ko` : '—'],
+      ['plus grand bloc', (rel ? rel.blocMax : sa.blocMax) ? `${Math.round((rel ? rel.blocMax : sa.blocMax) / 1024)} Ko` : '—'],
+      ['mémoire au plus bas', sa.heapMin ? `${Math.round(sa.heapMin / 1024)} Ko` : '—'],
+      ['plus long tour de boucle', rel && rel.boucleMs !== undefined ? `${rel.boucleMs} ms` : cpt.boucleMaxMs !== undefined ? `${cpt.boucleMaxMs} ms` : '—'],
+      rel && rel.courantA !== undefined ? ['courant · tension', `${dec(rel.courantA)} A · ${dec(rel.tensionV, 1)} V`] : null,
+      ['en marche depuis', duree(rel ? rel.up : sa.uptime)],
+      ['firmware', sa.version ? `${sa.version}${sa.proto ? ` · p${sa.proto}` : ''}` : '—'],
+      ['dernier redémarrage', sa.reset || '—'],
+      ['reconnexions Wi-Fi · MQTT', cpt.wifiReco !== undefined ? `${cpt.wifiReco} · ${cpt.mqttReco}` : '—'],
+      ['lectures de sonde invalides', Array.isArray(cpt.sondes) ? cpt.sondes.join(' · ') : '—'],
+      sa.plantage ? ['plantage relevé', String(sa.plantage).slice(0, 60)] : null
+    ].filter(Boolean).map(([l, val]) => h('div', {}, h('b', { texte: val }), h('span', { texte: l }))));
+  }
+
+  const etiquetteTemps = (tS, etendueS) => (etendueS <= 2 * 86400
+    ? new Date(tS * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+    : new Date(tS * 1000).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) + (etendueS <= 8 * 86400 ? ` ${new Date(tS * 1000).getHours()} h` : ''));
+
+  // Températures et consignes des deux zones, et sous la courbe un ruban par
+  // zone là où son tapis était alimenté. Une ligne se coupe là où le socle s'est tu.
+  function courbeSuivi(serie, deS, aS) {
+    const L = 960, H = 300, mg = 40, md = 8, mh = 10, mb = 48;
+    const svg = s('svg', { class: 'courbe-suivi', viewBox: `0 0 ${L} ${H}`, role: 'img' });
+    const pts = serie ? serie.points : [];
+    const valeurs = pts.flatMap(p => [p[1], p[2], p[5], p[6]]).filter(val => val !== null && val !== undefined);
+    if (pts.length < 2 || !valeurs.length) {
+      svg.setAttribute('aria-label', 'Pas encore de mesures sur cette période');
+      svg.append(s('text', { class: 'axe', x: L / 2, y: H / 2, 'text-anchor': 'middle' }, 'Pas encore de mesures sur cette période'));
+      return svg;
+    }
+    const min = Math.floor(Math.min(...valeurs) - 0.5);
+    let max = Math.ceil(Math.max(...valeurs) + 0.5);
+    if (max - min < 2) max = min + 2;
+    const x = t => mg + (L - mg - md) * (t - deS) / Math.max(1, aS - deS);
+    const y = val => mh + (H - mh - mb) * (max - val) / (max - min);
+    const pasY = max - min <= 6 ? 1 : max - min <= 14 ? 2 : 5;
+    for (let val = Math.ceil(min / pasY) * pasY; val <= max; val += pasY) {
+      svg.append(s('line', { class: 'grille', x1: mg, x2: L - md, y1: y(val).toFixed(1), y2: y(val).toFixed(1) }),
+        s('text', { class: 'axe', x: mg - 6, y: (y(val) + 4).toFixed(1), 'text-anchor': 'end' }, `${val}°`));
+    }
+    for (let i = 0; i <= 6; i++) {
+      const t = deS + (aS - deS) * i / 6;
+      svg.append(s('text', { class: 'axe', x: x(t).toFixed(1), y: H - 6, 'text-anchor': i === 0 ? 'start' : i === 6 ? 'end' : 'middle' }, etiquetteTemps(t, aS - deS)));
+    }
+    const trou = Math.max(180, 3 * (serie.pasS || 60));
+    const ligne = (col, cls) => {
+      let segment = [], precedent = null;
+      const finir = () => { if (segment.length > 1) svg.append(s('polyline', { class: cls, points: segment.join(' ') })); segment = []; };
+      for (const p of pts) {
+        const val = p[col];
+        if (val === null || val === undefined || p[0] < deS) continue;
+        if (precedent !== null && p[0] - precedent > trou) finir();
+        segment.push(`${x(p[0]).toFixed(1)},${y(val).toFixed(1)}`);
+        precedent = p[0];
+      }
+      finir();
+    };
+    ligne(2, 'c1'); ligne(6, 'c2'); ligne(1, 'z1'); ligne(5, 'z2');
+    // Rubans de chauffe : les points voisins de même valeur font un seul rectangle.
+    const ruban = (col, cls, yy) => {
+      const mesures = pts.filter(p => p[col] !== null && p[col] !== undefined && p[0] >= deS);
+      let i = 0;
+      while (i < mesures.length) {
+        const val = mesures[i][col];
+        let j = i;
+        while (j + 1 < mesures.length && mesures[j + 1][col] === val && mesures[j + 1][0] - mesures[j][0] <= trou) j++;
+        const fin = j + 1 < mesures.length && mesures[j + 1][0] - mesures[j][0] <= trou ? mesures[j + 1][0] : mesures[j][0] + (serie.pasS || 5);
+        if (val > 0) svg.append(s('rect', { class: cls, x: x(mesures[i][0]).toFixed(1), y: yy, width: Math.max(1, x(Math.min(fin, aS)) - x(mesures[i][0])).toFixed(1), height: 6, opacity: (0.3 + 0.7 * val / 100).toFixed(2) }));
+        i = j + 1;
+      }
+    };
+    ruban(3, 'h1', H - mb + 8); ruban(7, 'h2', H - mb + 17);
+    const derniere = col => { for (let i = pts.length - 1; i >= 0; i--) if (pts[i][col] !== null && pts[i][col] !== undefined) return pts[i][col]; return null; };
+    svg.setAttribute('aria-label', `Températures de ${dec(Math.min(...valeurs), 1)} à ${dec(Math.max(...valeurs), 1)} °C sur la période ; dernières mesures : zone 1 ${dec(derniere(1), 1)} °C pour ${dec(derniere(2), 1)}, zone 2 ${dec(derniere(5), 1)} °C pour ${dec(derniere(6), 1)}.`);
+    return svg;
+  }
+
+  // Une petite courbe d'une seule grandeur (signal, mémoire), avec ses bornes.
+  function miniCourbe(serie, col, libelle, format, deS, aS) {
+    const L = 460, H = 56, m = 3;
+    const pts = (serie ? serie.points : []).filter(p => p[col] !== null && p[col] !== undefined && p[0] >= deS);
+    const svg = s('svg', { class: 'mini-courbe', viewBox: `0 0 ${L} ${H}`, preserveAspectRatio: 'none', role: 'img' });
+    const bloc = h('div', {}, h('p', { class: 'discret' }, libelle), svg);
+    if (pts.length < 2) { svg.setAttribute('aria-label', `${libelle} : pas encore de mesures`); return bloc; }
+    const vals = pts.map(p => p[col]);
+    let min = Math.min(...vals), max = Math.max(...vals);
+    if (max === min) { min -= 1; max += 1; }
+    const x = t => m + (L - 2 * m) * (t - deS) / Math.max(1, aS - deS);
+    const y = val => m + (H - 2 * m) * (max - val) / (max - min);
+    svg.append(s('polyline', { class: 'trait', points: pts.map(p => `${x(p[0]).toFixed(1)},${y(p[col]).toFixed(1)}`).join(' ') }));
+    svg.setAttribute('aria-label', `${libelle} : de ${format(Math.min(...vals))} à ${format(Math.max(...vals))}`);
+    bloc.firstChild.append(` — de ${format(Math.min(...vals))} à ${format(Math.max(...vals))}, à l'instant ${format(vals[vals.length - 1])}`);
+    return bloc;
+  }
+
+  function majCourbe() {
+    const sv = etat.suivi, el = $('#sv-courbe');
+    if (!el) return;
+    const { de, a } = bornesSerie();
+    remplir(el, courbeSuivi(sv.serie, de, a));
+    remplir($('#sv-mini'),
+      miniCourbe(sv.serie, 9, 'Signal Wi-Fi', val => `${Math.round(val)} dBm`, de, a),
+      miniCourbe(sv.serie, 10, 'Mémoire libre', val => `${Math.round(val / 1024)} Ko`, de, a));
+  }
+
+  // Le compte du jour (UTC), tel que le serveur le tient.
+  function majJour() {
+    const sv = etat.suivi, el = $('#sv-jour'), r = sv.direct && sv.direct.aujourdhui;
+    if (!el) return;
+    if (!r) { remplir(el, h('p', { class: 'aide', texte: 'Rien reçu aujourd\'hui.' })); return; }
+    const moyenne = st => (st && st.n ? st.somme / st.n : null);
+    const messages = Object.values(r.messages || {}).reduce((x, n) => x + n, 0);
+    const presence = (r.enLigneMs || 0) + (r.horsLigneMs || 0);
+    remplir(el,
+      defilant('Tenue de la consigne aujourd\'hui', h('table', { class: 'table-console' },
+        h('caption', { class: 'sr-only', texte: 'Tenue de la consigne aujourd\'hui, par zone' }),
+        h('thead', {}, h('tr', {}, ['Zone', 'Mini', 'Moyenne', 'Maxi', 'À ±0,5 °C', 'À ±1 °C', 'Dépassement', 'Manque', 'Pièce plus chaude', 'En chauffe', 'Énergie', 'Défauts'].map(t => h('th', { scope: 'col', texte: t })))),
+        h('tbody', {}, (r.zones || []).map((z, i) => h('tr', {},
+          h('th', { scope: 'row', texte: `Zone ${i + 1}` }),
+          h('td', { class: 'num' }, z.temp && z.temp.n ? `${dec(z.temp.min, 1)}°` : '—'),
+          h('td', { class: 'num' }, z.temp && z.temp.n ? `${dec(moyenne(z.temp), 1)}°` : '—'),
+          h('td', { class: 'num' }, z.temp && z.temp.n ? `${dec(z.temp.max, 1)}°` : '—'),
+          h('td', { class: 'num' }, pourcent(z.bande05Ms, z.stableMs)),
+          h('td', { class: 'num' }, pourcent(z.bande1Ms, z.stableMs)),
+          h('td', { class: 'num' }, z.depassementMax === null || z.depassementMax === undefined ? '—' : `+${dec(z.depassementMax)}°`),
+          h('td', { class: 'num' }, z.manqueMax === null || z.manqueMax === undefined ? '—' : `−${dec(z.manqueMax)}°`),
+          h('td', { class: 'num' }, z.ambianteMs ? `${heures(z.ambianteMs)} (+${dec(z.ambianteMax)}°)` : '—'),
+          h('td', { class: 'num' }, `${heures(z.chauffeMs || 0)} (${pourcent(z.chauffeMs, z.dureeMs)})`),
+          h('td', { class: 'num' }, `${Math.round((z.chauffeMs || 0) / 3600000 * PUISSANCE_TAPIS_W)} Wh`),
+          h('td', { class: 'num' }, (z.defauts || []).length ? badge(String(z.defauts.length), 'ko') : '0')))))),
+      stat([
+        ['en ligne', presence ? `${heures(r.enLigneMs || 0)} (${pourcent(r.enLigneMs, presence)})` : '—'],
+        ['déconnexions', nombre(r.deconnexions)],
+        ['redémarrages', nombre((r.redemarrages || []).length)],
+        ['reconnexions Wi-Fi · MQTT', `${nombre(r.compteurs.wifiReco)} · ${nombre(r.compteurs.mqttReco)}`],
+        ['lectures invalides', (r.compteurs.lecturesInvalides || []).join(' · ')],
+        ['plus long tour de boucle', r.boucleMaxMs === null || r.boucleMaxMs === undefined ? '—' : `${r.boucleMaxMs} ms`],
+        ['mémoire au plus bas', r.heapMin ? `${Math.round(r.heapMin / 1024)} Ko` : '—'],
+        ['alertes du socle', nombre((r.alertes || []).length)],
+        ['commandes reçues', `${nombre(r.commandes.total)}${r.commandes.refusees ? ` (${r.commandes.refusees} refusée${r.commandes.refusees > 1 ? 's' : ''})` : ''}`],
+        ['messages gardés', `${nombre(messages)} · ${octets(r.octets || 0)}`]
+      ]),
+      h('p', { class: 'aide', texte: 'Le jour va de minuit à minuit en temps universel. La tenue se mesure hors des transitions (mise en route, changement de consigne, retour après une absence ou un défaut), et hors du temps où la zone est plus chaude que sa consigne sans que son tapis ait chauffé : la pièce, le soleil.' }));
+  }
+
+  function majBilan() {
+    const sv = etat.suivi, el = $('#sv-bilan'), b = sv.bilan;
+    if (!el) return;
+    if (!b) { vider(el); return; }
+    const ton = { bon: 'ok', 'à revoir': 'ko', incomplet: 'warn', 'aucune donnée': 'neutre' }[b.verdict] || 'neutre';
+    const instant = t => date(new Date(t).toISOString());
+    const liste = (titre_, elements, rendre) => (elements && elements.length ? h('details', {}, h('summary', { texte: `${titre_} (${elements.length})` }),
+      h('ul', { class: 'liste-simple' }, elements.slice(-100).reverse().map(x => h('li', {}, rendre(x))))) : null);
+    remplir(el,
+      h('p', {}, badge(`Verdict : ${b.verdict}`, ton), ' ',
+        h('span', { class: 'discret', texte: b.jours ? `${b.jours} jour${b.jours > 1 ? 's' : ''} de données, du ${b.de} au ${b.a}${b.echecs ? ` · ${b.echecs} contrôle${b.echecs > 1 ? 's' : ''} hors seuil` : ''}` : 'rien sur cette période' })),
+      b.jours ? defilant('Contrôles du bilan', h('table', { class: 'table-console bilan-suivi' },
+        h('caption', { class: 'sr-only', texte: 'Contrôles du bilan' }),
+        h('thead', {}, h('tr', {}, ['Contrôle', 'Mesuré', 'Attendu', 'Verdict', 'Détail'].map(t => h('th', { scope: 'col', texte: t })))),
+        h('tbody', {}, b.controles.map(c => h('tr', { 'data-verdict': c.ok === true ? 'ok' : c.ok === false ? 'ko' : 'info' },
+          h('th', { scope: 'row', texte: c.libelle }),
+          h('td', { class: 'num' }, c.valeur === null || c.valeur === undefined ? '—' : `${Number(c.valeur).toLocaleString('fr-FR')}${c.unite ? ` ${c.unite}` : ''}`),
+          h('td', { class: 'num' }, c.seuil === '—' ? h('span', { class: 'discret', texte: 'pour information' }) : c.seuil),
+          h('td', {}, c.ok === true ? badge('bon', 'ok') : c.ok === false ? badge('hors seuil', 'ko') : c.seuil === '—' ? '' : badge('pas assez de données', 'warn')),
+          h('td', { class: 'discret' }, c.detail || '')))))) : null,
+      liste('Redémarrages', b.redemarrages, x => [h('span', { texte: `${instant(x.t)} — ${x.raison || 'raison inconnue'}${x.version ? ` · ${x.version}` : ''}` }), h('span', { texte: `après ${duree(x.marcheS)}` })]),
+      liste('Défauts de zone', (b.zones || []).flatMap(z => z.defauts.map(dz => ({ ...dz, zone: z.zone }))).sort((x, y) => x.t - y.t),
+        x => [h('span', { texte: `${instant(x.t)} — zone ${x.zone} : ${x.libelle}` }), h('span', { texte: x.fin ? `${duree((x.fin - x.t) / 1000)}` : 'en cours' })]),
+      liste('Alertes du socle', b.alertes, x => [h('span', { texte: `${instant(x.t)} — ${x.texte || x.genre}` }), h('span', { texte: x.zone ? `zone ${x.zone}` : '' })]),
+      liste('Mises à jour', b.maj, x => [h('span', { texte: `${instant(x.t)} — ${x.etape}${x.version ? ` · ${x.version}` : ''}` }), h('span', { texte: x.detail || '' })]),
+      sv.jours.length ? h('details', { open: sv.jours.length <= 10 }, h('summary', { texte: `Jour par jour (${sv.jours.length})` }),
+        defilant('Statistiques par jour', h('table', { class: 'table-console' },
+          h('caption', { class: 'sr-only', texte: 'Statistiques par jour' }),
+          h('thead', {}, h('tr', {}, ['Jour', 'Zone 1 à ±1 °C', 'Zone 2 à ±1 °C', 'Chauffe z1', 'Chauffe z2', 'En ligne', 'Redém.', 'Défauts', 'Alertes', 'Messages'].map(t => h('th', { scope: 'col', texte: t })))),
+          h('tbody', {}, [...sv.jours].reverse().map(j => {
+            const presence = (j.enLigneMs || 0) + (j.horsLigneMs || 0), z = j.zones || [];
+            const defauts = z.reduce((n, zz) => n + (zz.defauts || []).length, 0);
+            return h('tr', {},
+              h('th', { scope: 'row', class: 'num', texte: j.jour }),
+              h('td', { class: 'num' }, z[0] ? pourcent(z[0].bande1Ms, z[0].stableMs) : '—'),
+              h('td', { class: 'num' }, z[1] ? pourcent(z[1].bande1Ms, z[1].stableMs) : '—'),
+              h('td', { class: 'num' }, z[0] ? pourcent(z[0].chauffeMs, z[0].dureeMs) : '—'),
+              h('td', { class: 'num' }, z[1] ? pourcent(z[1].chauffeMs, z[1].dureeMs) : '—'),
+              h('td', { class: 'num' }, pourcent(j.enLigneMs, presence)),
+              h('td', { class: 'num' }, (j.redemarrages || []).length ? badge(String(j.redemarrages.length), 'warn') : '0'),
+              h('td', { class: 'num' }, defauts ? badge(String(defauts), 'ko') : '0'),
+              h('td', { class: 'num' }, nombre((j.alertes || []).length)),
+              h('td', { class: 'num' }, nombre(Object.values(j.messages || {}).reduce((x, n) => x + n, 0))));
+          }))))) : null);
+  }
+
+  // --- le fil ---
+  function genreEntree(e) {
+    if (e.type === 'commande') return 'commandes';
+    if (e.type === 'serveur') return 'liaison';
+    if (e.sujet === 'journal') return 'journal';
+    if (e.sujet === 'alerte') return 'alertes';
+    if (e.sujet === 'reponse') return 'commandes';
+    if (SUJETS_MESURES.includes(e.sujet)) return 'mesures';
+    return 'liaison';                // statut, mise à jour, rapport…
+  }
+  function dansFiltre(e) {
+    const f = etat.suivi.filtre, g = genreEntree(e);
+    return f === 'tout' || (f === 'evenements' ? g !== 'mesures' : f === g);
+  }
+
+  const SERVEUR_LISIBLE = { connexion: 'le socle se connecte au serveur', deconnexion: 'le socle quitte le serveur', silence: 'le socle ne répond plus (délai dépassé)',
+    'erreur de liaison': 'erreur de liaison', 'suivi.debut': 'début du suivi', 'suivi.fin': 'fin du suivi', notification: 'notification au propriétaire' };
+  function texteEntree(e) {
+    const v = e.v;
+    if (e.type === 'commande') {
+      const { req, ts, action, ...params } = (v && typeof v === 'object' ? v : {});
+      void req; void ts;
+      const p = Object.keys(params).length ? ` ${JSON.stringify(params)}` : '';
+      return `commande de ${quiAffiche(e.de)}${e.signee ? ' (signée)' : ''} : ${action || '?'}${p.length > 160 ? p.slice(0, 160) + '…' : p}`;
+    }
+    if (e.type === 'serveur') {
+      return (SERVEUR_LISIBLE[e.evenement] || e.evenement) + (e.evenement === 'notification' ? ` : ${e.corps || ''}${e.envois ? '' : ' (aucun téléphone atteint)'}` : e.message ? ` : ${e.message}` : '');
+    }
+    if (e.sujet === 'journal') return v && typeof v === 'object' ? String(v.m) : String(v);
+    if (e.sujet === 'alerte') return v && typeof v === 'object' ? String(v.texte || v.type || '') : String(v);
+    if (e.sujet === 'statut') return `statut : ${v}`;
+    if (e.sujet === 'reponse') return v && typeof v === 'object' ? `réponse${v.ok === false ? ` refusée : ${v.erreur || ''}` : ' : ok'}${v.message ? ` — ${v.message}` : ''}` : 'réponse';
+    if (e.sujet === 'sante') return v && typeof v === 'object' ? `santé : ${v.version || ''} · ${v.rssi} dBm · ${Math.round((v.heap || 0) / 1024)} Ko libres · en marche depuis ${duree(v.uptime)}` : 'santé';
+    if (e.sujet === 'maj') return v && typeof v === 'object' ? `mise à jour : ${v.etat || v.etape || ''}${v.pct !== undefined ? ` ${v.pct} %` : ''}${v.detail ? ` — ${v.detail}` : ''}` : 'mise à jour';
+    if (e.sujet === 'suivi' && v && Array.isArray(v.zones)) {
+      return 'relevé : ' + v.zones.map((z, i) => `z${i + 1} ${dec(z.temp)}° pour ${dec(z.consigne)}° (${z.demande} %${vraiDrapeau(z.chauffe) ? ', chauffe' : ''}${z.defaut ? `, ${z.defaut}` : ''})`).join(' · ');
+    }
+    const m = /^zone(\d+)\/etat$/.exec(e.sujet || '');
+    if (m && v && typeof v === 'object') {
+      return `zone ${m[1]} : ${degres(v.temp)} pour ${degres(v.consigne)} · ${vraiDrapeau(v.chauffe) ? 'chauffe' : 'au repos'} · demande ${v.demande} %${vraiDrapeau(v.defaut) ? ` · ${v.defaut_libelle || 'défaut'}` : ''}`;
+    }
+    return typeof v === 'string' ? `${e.sujet} : ${v.slice(0, 200)}` : String(e.sujet);
+  }
+
+  function majFil() {
+    const sv = etat.suivi, el = $('#sv-fil');
+    if (!el) return;
+    const lignes = sv.fil.filter(dansFiltre).slice(0, FIL_MAX);
+    // Une ligne dépliée le reste : on ne reconstruit que si la tête de liste a changé.
+    const cle = e => `${e.t}|${e.type}|${e.sujet || e.evenement || ''}`;
+    const ouvertes = new Set([...el.querySelectorAll('details[open]')].map(x => /** @type {HTMLElement} */ (x).dataset.cle));
+    remplir(el, lignes.map(e => {
+      const g = genreEntree(e), k = cle(e);
+      return h('li', { 'data-genre': g, 'data-ton': e.sujet === 'alerte' || (e.sujet === 'reponse' && e.v && e.v.ok === false) ? 'ko' : null },
+        h('details', { 'data-cle': k, open: ouvertes.has(k) },
+          h('summary', {}, h('time', { datetime: new Date(e.t).toISOString(), texte: heure(e.t) }), h('span', { class: 'genre', texte: FILTRES_FIL[g].toLowerCase() }), h('span', { class: 'quoi', texte: texteEntree(e) })),
+          // Le détail suit la règle des données personnelles : le compte qui commande y est masqué aussi.
+          h('pre', { class: 'bloc-texte', texte: JSON.stringify(e.type === 'commande' ? { ...e, de: quiAffiche(e.de) } : e, null, 1) })));
+    }));
+    $('#sv-fil-vide').hidden = lignes.length > 0;
+  }
+
+  function telechargerBlob(nom, blob) {
+    const url = URL.createObjectURL(blob);
+    const a = h('a', { href: url, download: nom, hidden: true });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+
   // ------------------------------------------------------------------ journal
   const ACTIONS = {
     'compte.creer': 'Compte créé', 'compte.ouvrir': 'Compte ouvert par e-mail', 'compte.supprimer': 'Compte effacé',
@@ -553,7 +1180,8 @@
     'support.demande.creer': 'Demande ouverte', 'support.demande.maj': 'Demande mise à jour', 'support.demande.message': 'Message', 'support.demande.note': 'Note interne',
     'support.reponse.creer': 'Réponse type créée', 'support.reponse.modifier': 'Réponse type modifiée', 'support.reponse.supprimer': 'Réponse type supprimée',
     'support.relance.programmer': 'Relance programmée', 'support.relance.annuler': 'Relance annulée', 'support.relance.envoyee': 'Relance envoyée au client',
-    'support.relance.abandonnee': 'Relance abandonnée'
+    'support.relance.abandonnee': 'Relance abandonnée',
+    'suivi.debut': 'Suivi complet lancé', 'suivi.fin': 'Suivi complet arrêté', 'suivi.export': 'Suivi exporté (JSON)', 'suivi.effacement': 'Suivi effacé'
   };
   // Ce que le serveur a vu du socle lui-même (frise).
   const EVENEMENTS = { 'en ligne': 'Revenu en ligne', 'hors ligne': 'Hors ligne', redemarrage: 'Redémarrage', defaut: 'Défaut',
@@ -562,9 +1190,9 @@
     motDePasse: 'mot de passe', proprietairesDetaches: 'propriétaires détachés', nom: 'nom', fichier: 'fichier', lignes: 'lignes', raison: 'raison', teteAttendue: 'tête attendue',
     support: 'support', jusqua: 'jusqu\'au', heures: 'heures', action: 'action', valeurs: 'valeurs', ok: 'réussie', erreur: 'erreur', demande: 'demande n°',
     gravite: 'gravité', statut: 'statut', responsable: 'responsable', de: 'de', longueur: 'caractères', copie: 'copie du', par: 'par', proprietaires: 'propriétaires',
-    modele: 'réponse type n°', titre: 'titre', quand: 'pour le', message: 'message au client', atelier: 'atelier', lot: 'lot' };
+    modele: 'réponse type n°', titre: 'titre', quand: 'pour le', message: 'message au client', atelier: 'atelier', lot: 'lot', a: 'jusqu\'au', filtre: 'filtre' };
   const valeurDetail = (k, v) => typeof v === 'boolean' ? (v ? 'oui' : 'non')
-    : (v && typeof v === 'object') ? JSON.stringify(v) : (k === 'jusqua' || k === 'copie' || k === 'quand') && /^\d{4}-/.test(String(v)) ? date(v) : v;
+    : (v && typeof v === 'object') ? JSON.stringify(v) : (k === 'jusqua' || k === 'copie' || k === 'quand' || k === 'de' || k === 'a') && /^\d{4}-\d{2}-\d{2}T/.test(String(v)) ? date(v) : v;
   function texteDetails(d) {
     if (!d) return '';
     return Object.entries(d).map(([k, v]) => `${LIBELLES_DETAILS[k] || k} : ${valeurDetail(k, v)}`).join(' · ');
@@ -744,6 +1372,11 @@
             : h('button', { type: 'button', class: 'btn btn-secondaire btn-petit', 'data-action': 'ouvrir-demande', 'data-socle': id, 'data-gravite': 'normale', 'data-texte': '', texte: 'Ouvrir une demande' })))
         : h('p', { class: 'aide', texte: 'Fermé. Diagnostics et réglages à distance demandent l\'accès support, ouvert par le propriétaire depuis son application (« Demander l\'accès » depuis une demande).' }),
         x.demandes.length ? h('p', { class: 'aide' }, 'Demandes : ', x.demandes.map((d, i) => [i ? ', ' : '', h('button', { type: 'button', class: 'lien', 'data-demande': d.n, texte: `n°${d.n} (${d.statut})` })])) : null),
+      section('Suivi complet', x.suivi
+        ? h('div', {}, h('p', { class: 'aide', texte: `Suivi depuis le ${date(x.suivi.depuis)} : tout ce que ce socle échange avec le serveur est gardé (prototype, bêta-test).` }),
+          h('div', { class: 'boutons' }, h('button', { type: 'button', class: 'btn btn-secondaire btn-petit', 'data-action': 'suivi-voir', 'data-id': id, texte: 'Ouvrir le suivi' })))
+        : h('div', {}, h('p', { class: 'aide', texte: 'Pas suivi. Pour un prototype ou un bêta-test : chaque message gardé en JSON, statistiques par jour, bilan chiffré.' }),
+          h('div', { class: 'boutons' }, h('button', { type: 'button', class: 'btn btn-secondaire btn-petit', 'data-action': 'suivi-commencer', 'data-id': id, texte: 'Suivre ce socle' })))),
       section('Propriétaires',
         x.proprietairesDetail.length ? h('ul', { class: 'liste-actions' }, x.proprietairesDetail.map(p => h('li', {},
           h('span', {}, estSupport() ? pii(p.login) : lienCompte(p.login), h('span', { class: 'discret', texte: p.type === 'email' ? 'compte par e-mail' : 'compte à mot de passe' })),
@@ -1173,6 +1806,72 @@
       await actualiser();
     },
     async 'nouvel-appareil'() { basculerFormulaire('#form-nouvel-appareil', '[data-action="nouvel-appareil"]', '#n-appareil'); },
+    // --- suivi complet ---
+    async 'suivi-nouveau'() { basculerFormulaire('#form-suivi', '[data-action="suivi-nouveau"]', '#sv-socle'); },
+    async 'suivi-fermer'() { fermerSuivi(); vueSuivi(); const t = $('#t-suivi'); t.setAttribute('tabindex', '-1'); t.focus(); },
+    async 'suivi-fiche'(el) { await ficheSocle(el.dataset.id); },
+    async 'suivi-voir'(el) { $('#fiche').close(); onglet('suivi', false); await ouvrirSuivi(el.dataset.id); },
+    async 'suivi-commencer'(el) {
+      const id = el.dataset.id;
+      await admin('POST', `/api/admin/suivi/${id}`, {});
+      message(`${id} est suivi : tout ce qu'il échange est gardé.`);
+      $('#fiche').close();
+      onglet('suivi', false);
+      await chargerSuivi();
+      await ouvrirSuivi(id);
+    },
+    async 'suivi-arreter'(el) {
+      const id = el.dataset.id;
+      if (!await confirmer({ titre: `Arrêter le suivi de ${id} ?`, texte: 'Plus rien ne sera gardé ; ce qui l\'a été reste lisible et exportable. Un socle en suivi rapproché continue d\'envoyer ses relevés jusqu\'à son échéance (« suivi off » sur sa console série l\'en dispense), mais le serveur ne les garde plus tant que le suivi n\'est pas repris ici.', bouton: 'Arrêter' })) return;
+      await admin('DELETE', `/api/admin/suivi/${id}`);
+      message(`Suivi de ${id} arrêté.`);
+      debrancherFlux();
+      await chargerSuivi();
+    },
+    async 'suivi-reprendre'(el) {
+      const id = el.dataset.id;
+      await admin('POST', `/api/admin/suivi/${id}`, {});
+      message(`Suivi de ${id} repris.`);
+      await chargerSuivi();
+      await ouvrirSuivi(id);
+    },
+    async 'suivi-effacer'(el) {
+      const id = el.dataset.id;
+      if (!await confirmer({ titre: `Effacer le suivi de ${id} ?`, texte: 'Tout ce qui a été gardé pour ce socle est effacé (entrées, statistiques par jour), et le suivi s\'arrête. Sans retour : exporter d\'abord ce qui doit rester.', reference: id, bouton: 'Effacer' })) return;
+      await admin('DELETE', `/api/admin/suivi/${id}?donnees=1`);
+      message(`Suivi de ${id} effacé.`);
+      fermerSuivi();
+      await chargerSuivi();
+    },
+    async 'suivi-rapproche'(el) {
+      const id = el.dataset.id;
+      const r = await admin('POST', `/api/admin/support/acces/${id}/commande`, { action: 'suivi', periode: 5, jours: 35 });
+      message(r.ok ? 'Relevé toutes les 5 secondes activé pour 35 jours.' : `Refusé par le socle : ${r.erreur || 'raison inconnue'}`, !r.ok);
+      await chargerDetailSuivi(false);
+    },
+    async 'suivi-exporter'() {
+      const id = etat.suivi.id;
+      const de = /** @type {HTMLSelectElement} */ ($('#sv-ex-periode')).value, format = /** @type {HTMLSelectElement} */ ($('#sv-ex-format')).value;
+      const leger = /** @type {HTMLInputElement} */ ($('#sv-ex-leger')).checked;
+      message('Préparation de l\'export… (un mois complet peut prendre une minute)');
+      const r = await admin('GET', `/api/admin/suivi/${id}/export?de=${encodeURIComponent(de)}${format === 'ndjson' ? '&format=ndjson' : ''}${leger ? '&sauf=suivi' : ''}`, undefined, { brut: true });
+      const nom = (/filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '') || [])[1] || `suivi-${id}.${format}`;
+      const blob = await r.blob();
+      telechargerBlob(nom, blob);
+      message(`Export téléchargé : ${octets(blob.size)}.`);
+    },
+    async 'suivi-bilan-json'() {
+      const id = etat.suivi.id;
+      const b = await admin('GET', `/api/admin/suivi/${id}/bilan?de=${debutBilan()}`);
+      telecharger(`bilan-${id}-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(b, null, 1), 'application/json');
+    },
+    async 'suivi-pause'(el) {
+      const sv = etat.suivi;
+      sv.pause = !sv.pause;
+      el.setAttribute('aria-pressed', String(sv.pause));
+      remplir(el, sv.pause ? 'Reprendre' : 'Figer');
+      if (!sv.pause) await chargerFil();
+    },
     async 'annuler-code'() { $('#form-code').hidden = true; $('#form-compte').hidden = false; erreurConnexion(''); $('#c-login').focus(); }
   };
 
@@ -1210,6 +1909,15 @@
       else (groupe === 'socles' ? vueSocles : vueComptes)();
       return;
     }
+    if (el.dataset.suivi) { ouvrirSuivi(el.dataset.suivi).catch(echec); return; }
+    if (el.dataset.periodeSuivi || el.dataset.bilanSuivi || el.dataset.filSuivi) {
+      const sv = etat.suivi;
+      for (const b of el.parentElement.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b === el));
+      if (el.dataset.periodeSuivi) { sv.periode = el.dataset.periodeSuivi; chargerSerie().catch(echec); }
+      else if (el.dataset.bilanSuivi) { sv.bilanPeriode = el.dataset.bilanSuivi; chargerBilan().catch(echec); }
+      else { sv.filtre = el.dataset.filSuivi; chargerFil().catch(echec); }
+      return;
+    }
     if (el.dataset.demande && !el.dataset.action) { ficheDemande(el.dataset.demande).catch(echec); return; }
     if (el.dataset.socle && el.classList.contains('lien')) { ficheSocle(el.dataset.socle).catch(echec); return; }
     if (el.dataset.compte) { ficheCompte(el.dataset.compte).catch(echec); return; }
@@ -1240,6 +1948,16 @@
       const id = $('#n-appareil').value.trim();
       if (!/^terra[0-9A-Za-z]{6}$/.test(id)) { message('Identifiant attendu : terra suivi de 6 caractères (terraA1B2C3).', true); return; }
       creerAppareil(id).then(() => { $('#n-appareil').value = ''; basculerFormulaire('#form-nouvel-appareil', '[data-action="nouvel-appareil"]', '#n-appareil'); }).catch(echec);
+    } else if (f.id === 'form-suivi') {
+      const id = /** @type {HTMLInputElement} */ ($('#sv-socle')).value.trim(), note = /** @type {HTMLInputElement} */ ($('#sv-note')).value.trim();
+      if (!/^terra[0-9A-Za-z]{6}$/.test(id)) { message('Identifiant attendu : terra suivi de 6 caractères (terraA1B2C3).', true); return; }
+      admin('POST', `/api/admin/suivi/${id}`, { note }).then(async () => {
+        /** @type {HTMLInputElement} */ ($('#sv-socle')).value = ''; /** @type {HTMLInputElement} */ ($('#sv-note')).value = '';
+        basculerFormulaire('#form-suivi', '[data-action="suivi-nouveau"]', '#sv-socle');
+        message(`${id} est suivi : tout ce qu'il échange est gardé.`);
+        await chargerSuivi();
+        await ouvrirSuivi(id);
+      }).catch(echec);
     } else if (f.dataset.form === 'rattacher') {
       const login = f.querySelector('input').value.trim();
       if (!login) return;
@@ -1342,7 +2060,11 @@
   });
   $('#fiche').addEventListener('close', () => { etat.fiche = null; });
   $('#lecture').addEventListener('close', () => { etat.lecture = null; vider($('#lecture-texte')); });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && etat.session) charger(etat.onglet).catch(() => {}); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') { debrancherFlux(); return; }      // le direct ne tourne que sous les yeux
+    if (!etat.session) return;
+    charger(etat.onglet).then(() => { if (etat.onglet === 'suivi' && etat.suivi.id && !etat.suivi.flux) brancherFlux(etat.suivi.id); }).catch(() => {});
+  });
 
   // ------------------------------------------------------------------ démarrage
   (async function demarrer() {

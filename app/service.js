@@ -10,7 +10,9 @@
    Assistance (avec un serveur Terrariums) : écrire au support, lire ses
    réponses, lui ouvrir l'accès au socle pour 24 h — une clé de session tirée
    ici, donnée au socle puis au serveur ; le code d'appairage ne quitte pas le
-   téléphone — et le refermer. Sondes (inventaire, liaison, identification),
+   téléphone — et le refermer. Suivi rapproché (firmware 3.6) : le propriétaire
+   fait partager au socle, pour 7 ou 35 jours, un relevé complet toutes les 5
+   secondes (dépannage difficile, bêta-test), et le coupe quand il veut. Sondes (inventaire, liaison, identification),
    essai de chauffe, calibration, rapport du jour, journal, résumés
    journaliers, alertes et surveillance, sauvegarde du socle. Rien de secret ne revient du socle : une adresse
    d'alerte s'écrit, seul son serveur s'affiche ; le Wi-Fi reste sur la page
@@ -69,6 +71,15 @@ const TEXTES = {
     oui: 'Continuer',
     assistance: 'Assistance',
     sansServeur: 'L\'assistance à distance passe par ton compte Terrariums : ce socle n\'y est pas relié.',
+    suiviTitre: 'Suivi rapproché',
+    suiviAide: 'Pour un dépannage difficile ou un bêta-test : le socle envoie à l\'équipe un relevé complet toutes les 5 secondes (températures au centième, chauffe, signal Wi-Fi, mémoire), son journal et ses alertes. Tout est gardé le temps du suivi, sans ton code ni tes mots de passe. Tu coupes quand tu veux.',
+    suiviActiver7: 'Activer pour 7 jours', suiviActiver35: 'Activer pour 35 jours',
+    suiviActif: 'Suivi rapproché actif jusqu\'au {d} : un relevé toutes les {p} s part vers l\'équipe.',
+    suiviActifSansDate: 'Suivi rapproché actif pour {j} jours : un relevé toutes les {p} s part vers l\'équipe.',
+    suiviAideActif: 'Il s\'arrête seul à cette date. Le chauffage n\'y change rien : le socle règle tes zones comme d\'habitude.',
+    suiviCouper: 'Couper le suivi', suiviHorsLigne: 'Le socle est hors ligne : le suivi se règle à son retour.',
+    confirmSuivi: 'Pendant {j} jours, ce socle enverra à l\'équipe un relevé détaillé toutes les 5 secondes, son journal et ses alertes. D\'accord ?',
+    suiviActiveOk: 'Suivi rapproché activé pour {j} jours.', suiviCoupeOk: 'Suivi rapproché coupé.',
     accesFerme: 'Le support n\'a pas accès à ce socle. S\'il te le demande, autorise-le ici : 24 h, refermable à tout moment.',
     accesHorsLigne: 'Le socle doit être allumé et connecté pour ouvrir l\'accès au support.',
     accesDemande: 'Le support demande l\'accès à ce socle (demande n°{n}).',
@@ -137,6 +148,15 @@ const TEXTES = {
     oui: 'Continue',
     assistance: 'Support',
     sansServeur: 'Remote support goes through your Terrariums account: this base is not linked to one.',
+    suiviTitre: 'Close monitoring',
+    suiviAide: 'For a tricky fault or a beta test: the base sends the team a full reading every 5 seconds (temperatures to the hundredth, heating, Wi-Fi signal, memory), its log and its alerts. Everything is kept for the duration of the monitoring, without your code or your passwords. You can stop it whenever you like.',
+    suiviActiver7: 'Turn on for 7 days', suiviActiver35: 'Turn on for 35 days',
+    suiviActif: 'Close monitoring is on until {d}: a reading goes to the team every {p} s.',
+    suiviActifSansDate: 'Close monitoring is on for {j} days: a reading goes to the team every {p} s.',
+    suiviAideActif: 'It stops by itself on that date. Heating is unaffected: the base regulates your zones as usual.',
+    suiviCouper: 'Stop monitoring', suiviHorsLigne: 'The base is offline: monitoring can be set when it is back.',
+    confirmSuivi: 'For {j} days, this base will send the team a detailed reading every 5 seconds, its log and its alerts. OK?',
+    suiviActiveOk: 'Close monitoring turned on for {j} days.', suiviCoupeOk: 'Close monitoring stopped.',
     accesFerme: 'Support has no access to this base. If they ask you, allow it here: 24 h, closable at any time.',
     accesHorsLigne: 'The base must be on and connected to open support access.',
     accesDemande: 'Support asks for access to this base (request #{n}).',
@@ -411,14 +431,36 @@ export default function service(app) {
     return h;
   }
 
+  // Suivi rapproché (firmware 3.6) : pour un dépannage difficile ou un bêta-test,
+  // le socle envoie au serveur un relevé complet toutes les 5 secondes, que
+  // l'équipe lit. C'est le propriétaire qui l'active, pour une durée qu'il
+  // choisit, et qui le coupe. Sans serveur Terrariums, personne ne le lirait.
+  const SUIVI_PERIODE_S = 5;
+  function carteSuivi(id, e) {
+    const sa = e.sante || {};
+    if (!serveur.actif() || sa.cpt === undefined || (app.lectureSeule && app.lectureSeule(id))) return '';
+    // La réponse du socle vaut le temps que sa santé suive (une seconde ou deux).
+    const frais = m(id).suiviRegle && Date.now() - m(id).suiviRegle.t < 10000 ? m(id).suiviRegle.v : sa.suivi;
+    const s = frais && frais.periode ? frais : null;
+    const h = `<h2>${tx('suiviTitre')}</h2>`;
+    if (s) {
+      return h + `<p class="bandeau-ok" role="status">${s.jusqua ? tx('suiviActif', { p: s.periode, d: dateCourte(s.jusqua * 1000) }) : tx('suiviActifSansDate', { p: s.periode, j: s.jours })}</p>
+        <p class="aide">${tx('suiviAideActif')}</p>
+        ${e.enLigne ? `<div class="boutons">${btn('suiviCouper', tx('suiviCouper'))}</div>` : `<p class="aide">${tx('suiviHorsLigne')}</p>`}`;
+    }
+    return h + `<p class="aide">${tx('suiviAide')}</p>
+      ${e.enLigne ? `<div class="boutons">${btn('suiviActiver', tx('suiviActiver7'), 'btn btn-secondaire', ' data-jours="7"')}${btn('suiviActiver', tx('suiviActiver35'), 'btn btn-secondaire', ' data-jours="35"')}</div>`
+        : `<p class="aide">${tx('suiviHorsLigne')}</p>`}`;
+  }
+
   /** @type {Array<[string, (id: string, e: any) => string]>} */
-  const CARTES = [['support', carteSupport], ['sondes', carteSondes], ['essai', carteEssai], ['surv', carteSurveillance],
+  const CARTES = [['support', carteSupport], ['suivi', carteSuivi], ['sondes', carteSondes], ['essai', carteEssai], ['surv', carteSurveillance],
                   ['alim', carteAlim], ['rapport', carteRapport], ['journal', carteJournal], ['jours', carteJours], ['sauv', carteSauvegarde]];
 
   // Un client ne voit que l'assistance (demander de l'aide, ouvrir l'accès au
   // support) ; le reste — sondes, essai, surveillance, alimentation, rapport,
   // journal, sauvegarde — est réservé à l'équipe (compte support ou admin).
-  const cartes = () => (app.equipe() ? CARTES : CARTES.filter(([cle]) => cle === 'support'));
+  const cartes = () => (app.equipe() ? CARTES : CARTES.filter(([cle]) => cle === 'support' || cle === 'suivi'));
 
   function peindreTout() {
     const id = app.socleOuvert();
@@ -426,7 +468,12 @@ export default function service(app) {
     if (!id || !racine || !app.ouvert()) return;
     const e = app.etat(id) || {};
     if (app.equipe() && (!(e.proto >= 4) || !e.enLigne)) return;
-    cartes().forEach(([cle, f]) => app.peindre(racine.querySelector(`[data-sv-carte="${cle}"]`), f(id, e)));
+    cartes().forEach(([cle, f]) => {
+      const carte = racine.querySelector(`[data-sv-carte="${cle}"]`), contenu = f(id, e);
+      if (!carte) return;
+      carte.hidden = contenu === '';          // une carte sans objet (firmware d'avant, pas de serveur) ne laisse pas un cadre vide
+      app.peindre(carte, contenu);
+    });
     if (app.equipe()) suivre(id);
   }
 
@@ -437,7 +484,7 @@ export default function service(app) {
       if (!app.equipe()) {
         const d = m(s.id);
         if (!d.supportLu || Date.now() - d.supportLu > 20000) chargerSupport(s.id);
-        return '<section class="carte" data-sv-carte="support"></section>';
+        return '<section class="carte" data-sv-carte="support"></section><section class="carte" data-sv-carte="suivi" hidden></section>';
       }
       if (!e.enLigne) return `<section class="carte"><p class="aide">${tx('horsLigne')}</p></section>`;
       if (!(e.proto >= 4)) return `<section class="carte"><p class="aide">${tx('protoAncien')}</p></section>`;
@@ -534,6 +581,18 @@ export default function service(app) {
           return chargerSupport(id);
         }
         case 'actualiserSupport': return chargerSupport(id);
+        case 'suiviActiver': {
+          const jours = +el.dataset.jours || 7;
+          if (!await app.confirmer({ titre: tx('suiviTitre'), texte: tx('confirmSuivi', { j: jours }), ok: tx(jours > 7 ? 'suiviActiver35' : 'suiviActiver7') })) return undefined;
+          const r = await faire(id, 'suivi', { periode: SUIVI_PERIODE_S, jours });
+          if (r && r.suivi) { d.suiviRegle = { v: r.suivi, t: Date.now() }; app.message(tx('suiviActiveOk', { j: jours })); peindreTout(); }
+          return r;
+        }
+        case 'suiviCouper': {
+          const r = await faire(id, 'suivi', { periode: 0 });
+          if (r && r.suivi) { d.suiviRegle = { v: r.suivi, t: Date.now() }; app.message(tx('suiviCoupeOk')); peindreTout(); }
+          return r;
+        }
         case 'refuserSupport':
           try { await serveur.appel('POST', `/api/support/acces/${id}/refuser`); app.message(tx('refuseOk')); }
           catch (e) { app.message(e.message, true); }

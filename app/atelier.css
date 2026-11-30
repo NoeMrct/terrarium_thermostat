@@ -205,6 +205,9 @@ main.atelier > * + * { margin-top: 14px; }
 .etiquette-apercu { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
 .etiquette-apercu > div { flex: 1 1 280px; }
 .etiquette-apercu svg { width: 200px; height: auto; border-radius: 6px; box-shadow: 0 0 0 1px var(--ligne-forte); background: #fff; }
+/* Prototype ou bêta-test : le suivi rapproché, à part de l'étiquette. */
+.suivi-prototype { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--ligne); }
+.suivi-prototype h4 { margin: 0 0 4px; font-size: 14px; }
 .etiquette-impression { display: none; }
 
 @media print {

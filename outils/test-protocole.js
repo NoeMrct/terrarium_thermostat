@@ -40,7 +40,11 @@ const valideurs = {
   reponse:  ajv.compile({ ...schema.$defs.reponse,  $defs: schema.$defs }),
   statut:   ajv.compile(schema.$defs.statut),
   progressionMaj: ajv.compile(schema.$defs.progressionMaj),
-  commande: ajv.compile({ ...schema.properties.commande, $defs: schema.$defs })
+  commande: ajv.compile({ ...schema.properties.commande, $defs: schema.$defs }),
+  // Suivi rapproché (firmware 3.6) : relevé complet, lignes du journal, alertes.
+  releveSuivi: ajv.compile({ ...schema.$defs.releveSuivi, $defs: schema.$defs }),
+  ligneJournal: ajv.compile(schema.$defs.ligneJournal),
+  alerte: ajv.compile(schema.$defs.alerte)
 };
 const horsSchema = [];
 function controler(nom, donnees, sujet) {
@@ -51,7 +55,7 @@ function controler(nom, donnees, sujet) {
 const client = mqtt.connect(BROKER, { clientId: 'test-' + Math.random().toString(16).slice(2, 8) });
 const attentes = {};
 let statut = null, etatsRecus = 0, santeRecue = null;
-const progressions = [];
+const progressions = [], releves = [], lignesJournal = [];
 
 client.on('message', (sujet, charge) => {
   const t = charge.toString();
@@ -59,6 +63,9 @@ client.on('message', (sujet, charge) => {
   if (sujet.endsWith('/sante'))  { try { santeRecue = JSON.parse(t); controler('sante', santeRecue, sujet); } catch (e) { horsSchema.push(sujet + ' : JSON invalide'); } return; }
   if (sujet.endsWith('/maj'))    { try { const m = JSON.parse(t); progressions.push(m); controler('progressionMaj', m, sujet); } catch (e) { horsSchema.push(sujet + ' : JSON invalide'); } return; }
   if (sujet.endsWith('/etat'))   { etatsRecus++; try { controler('zoneEtat', JSON.parse(t), sujet); } catch (e) { horsSchema.push(sujet + ' : JSON invalide'); } return; }
+  if (sujet.endsWith('/suivi'))  { try { const m = JSON.parse(t); releves.push(m); controler('releveSuivi', m, sujet); } catch (e) { horsSchema.push(sujet + ' : JSON invalide'); } return; }
+  if (sujet.endsWith('/journal')) { try { const m = JSON.parse(t); lignesJournal.push(m); controler('ligneJournal', m, sujet); } catch (e) { horsSchema.push(sujet + ' : JSON invalide'); } return; }
+  if (sujet.endsWith('/alerte')) { try { controler('alerte', JSON.parse(t), sujet); } catch (e) { horsSchema.push(sujet + ' : JSON invalide'); } return; }
   if (!sujet.endsWith('/reponse')) return;
   let r; try { r = JSON.parse(t); } catch (e) { return; }
   controler('reponse', r, sujet);
@@ -83,7 +90,7 @@ function commander(action, params = {}, avecJeton = true) {
 const attendre = ms => new Promise(r => setTimeout(r, ms));
 
 client.on('connect', async () => {
-  client.subscribe([`${base}/statut`, `${base}/+/etat`, `${base}/reponse`, `${base}/sante`, `${base}/maj`]);
+  client.subscribe([`${base}/statut`, `${base}/+/etat`, `${base}/reponse`, `${base}/sante`, `${base}/maj`, `${base}/suivi`, `${base}/journal`, `${base}/alerte`]);
   await attendre(600);
 
   try {
@@ -462,6 +469,46 @@ client.on('connect', async () => {
       verifier('service : le propriétaire ferme', ferme.ok === true && ferme.service.actif === false);
       const apres = await signee('reset', {}, cle, ts());
       verifier('service : fermé, la clé ne vaut plus', apres.ok === false && /signature/.test(apres.erreur || ''));
+    }
+
+    titre('13 quinquies. Suivi rapproché d\'un prototype (firmware 3.6)');
+    {
+      const lu = await commander('suivi', {}, true);
+      verifier('suivi : lu, coupé par défaut', lu.ok === true && lu.suivi && lu.suivi.periode === 0, JSON.stringify(lu.suivi || lu.erreur));
+      const sansCode = await commander('suivi', { periode: 5 }, false);
+      verifier('suivi : régler demande le code d\'appairage', sansCode.ok === false, sansCode.erreur || '');
+      for (const [quoi, params] of [['période au-delà de 300 s', { periode: 301 }], ['période négative', { periode: -1 }], ['période non entière', { periode: 2.5 }],
+        ['durée nulle', { periode: 5, jours: 0 }], ['durée au-delà de 400 jours', { periode: 5, jours: 401 }]]) {
+        const r = await commander('suivi', params, true);
+        verifier(`suivi : ${quoi} refusée`, r.ok === false && /suivi : periode 0 \(couper\) a 300 s, jours 1 a 400/.test(r.erreur || ''), r.erreur || '');
+      }
+      const avantReleves = releves.length, avantLignes = lignesJournal.length;
+      const regle = await commander('suivi', { periode: 1 }, true);
+      const fin = regle.suivi ? regle.suivi.jusqua - Math.floor(Date.now() / 1000) : 0;
+      verifier('suivi : réglé à 1 s, 35 jours par défaut', regle.ok === true && regle.suivi.periode === 1 && regle.suivi.jours === 35 && Math.abs(fin - 35 * 86400) < 120,
+               JSON.stringify(regle.suivi || regle.erreur));
+      await attendre(3600);
+      const recus = releves.slice(avantReleves);
+      verifier('suivi : un relevé complet par seconde sur <base>/suivi', recus.length >= 3 && recus.length <= 6, `${recus.length} relevé(s) en 3,6 s`);
+      const r0 = recus[recus.length - 1] || { zones: [] };
+      verifier('suivi : deux zones, au centième, avec ce que la régulation sait', r0.zones.length === 2 && r0.zones.every(z => typeof z.temp === 'number'
+               && typeof z.consigne === 'number' && Number.isInteger(z.demande) && (z.chauffe === 0 || z.chauffe === 1) && typeof z.defaut === 'string'
+               && 'brute' in z && 'integrale' in z && 'biais' in z), JSON.stringify(r0.zones[0] || {}).slice(0, 70));
+      verifier('suivi : et l\'état du socle (durée de marche, signal, mémoire, boucle)', Number.isInteger(r0.up) && r0.rssi < 0 && r0.heap > 0 && Number.isInteger(r0.boucleMs));
+      verifier('suivi : le journal du socle part en direct, lignes numérotées', lignesJournal.length > avantLignes
+               && /Suivi rapproche active/.test(lignesJournal[lignesJournal.length - 1].m) && Number.isInteger(lignesJournal[lignesJournal.length - 1].n),
+               JSON.stringify(lignesJournal[lignesJournal.length - 1] || {}).slice(0, 70));
+      const etatSuivi = await commander('etat', {}, false);
+      const sa = etatSuivi.sante || {};
+      verifier('suivi : la santé le dit, avec les compteurs et l\'heure du socle', !!sa.suivi && sa.suivi.periode === 1 && !!sa.cpt && Number.isInteger(sa.cpt.mqttReco)
+               && Array.isArray(sa.cpt.sondes) && Math.abs(sa.epoch - Date.now() / 1000) < 120, JSON.stringify(sa.suivi || {}));
+      const coupe = await commander('suivi', { periode: 0 }, true);
+      verifier('suivi : coupé', coupe.ok === true && coupe.suivi.periode === 0 && coupe.suivi.jusqua === 0, JSON.stringify(coupe.suivi || coupe.erreur));
+      const apresCoupure = releves.length;
+      await attendre(2200);
+      verifier('suivi : coupé, plus aucun relevé', releves.length === apresCoupure, `${releves.length - apresCoupure} relevé(s)`);
+      const etatCoupe = await commander('etat', {}, false);
+      verifier('suivi : et la santé ne l\'annonce plus', !(etatCoupe.sante || {}).suivi);
     }
 
     titre('14. Robustesse');

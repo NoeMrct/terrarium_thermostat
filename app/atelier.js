@@ -18,9 +18,11 @@
         par le réseau (action « expedier » : Wi-Fi du banc oublié, historique
         vidé ; il affiche « Pret a expedier » et sa référence jusqu'à son
         débranchement, l'étiquette va sur celui qui l'affiche) ; sinon par
-        l'USB, qui relit l'identité. L'étiquette s'imprime ; à l'expédition,
-        le code et le mot de passe sont effacés de ce navigateur — ils ne
-        sont plus que sur l'étiquette.
+        l'USB, qui relit l'identité. Un prototype (firmware 3.6) peut partir
+        en suivi rapproché : un relevé toutes les 5 secondes, que le serveur
+        garde. L'étiquette s'imprime ; à l'expédition, le code et le mot de
+        passe sont effacés de ce navigateur — ils ne sont plus que sur
+        l'étiquette.
 
    USB et 12 V ne sont jamais branchés ensemble : la console ne sert qu'aux
    étapes 1 et 5, le banc (MQTT) aux étapes 2 à 4 (et 5 depuis la 3.5.1). Sans liaison, les étapes 2
@@ -1785,6 +1787,50 @@
     invalider();
   }
 
+  // Prototype ou bêta-test (firmware 3.6) : le socle part en suivi rapproché —
+  // un relevé complet toutes les 5 secondes, son journal et ses alertes, que le
+  // serveur garde (console d'administration, onglet Suivi). Le compte des jours
+  // part de l'atelier : 45, pour un mois chez le testeur après le trajet.
+  const VERSION_SUIVI = '3.6.0', SUIVI_PERIODE_S = 5, SUIVI_JOURS = 45;
+  function suiviPossible(rec) {
+    const v = vivant(rec.id);
+    return !!rec.code && rec.liaison !== 'aucune' && v.enLigne && !!client && client.connected && comparerVersions(versionDuSocle(rec), VERSION_SUIVI) >= 0;
+  }
+  // Ce que le socle annonce (santé) fait foi ; à défaut, ce que la fiche a noté.
+  function suiviDe(rec) {
+    const sa = vivant(rec.id).sante;
+    if (sa && sa.version && comparerVersions(sa.version, VERSION_SUIVI) >= 0) return sa.suivi && sa.suivi.periode ? sa.suivi : null;
+    return rec.suivi || null;
+  }
+  async function reglerSuivi(rec, activer) {
+    const v = vivant(rec.id);
+    if (v.tache) return;
+    v.tache = { type: 'suivi' };
+    try {
+      const r = await commander(rec, 'suivi', activer ? { periode: SUIVI_PERIODE_S, jours: SUIVI_JOURS } : { periode: 0 });
+      if (!r.ok) throw new Error(/action inconnue/.test(r.erreur || '') ? 'Firmware sans suivi rapproché (avant la 3.6).' : `Le socle refuse : ${r.erreur || 'raison inconnue'}.`);
+      const s = r.suivi && r.suivi.periode ? { periode: r.suivi.periode, jours: r.suivi.jours, jusqua: r.suivi.jusqua || 0 } : null;
+      rec.suivi = s;
+      if (v.sante) v.sante = { ...v.sante, suivi: s || undefined };
+      noter(rec, s ? `Suivi rapproché activé : un relevé toutes les ${s.periode} s pendant ${s.jours} jours` : 'Suivi rapproché coupé');
+      sauver();
+      message(s ? `${rec.id} part en suivi rapproché : le serveur garde tout (console, onglet Suivi).` : `${rec.id} : suivi rapproché coupé.`);
+    } catch (e) { message(e.message, true); }
+    v.tache = null;
+    invalider();
+  }
+  function blocSuivi(rec) {
+    const s = suiviDe(rec), possible = suiviPossible(rec);
+    if (!s && !possible) return null;
+    const fin = s && s.jusqua ? ` jusqu'au ${new Date(s.jusqua * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}` : s ? ` pendant ${s.jours} jours` : '';
+    return h('div', { class: 'suivi-prototype' },
+      h('h4', {}, 'Prototype ou bêta-test'),
+      s ? h('p', { class: 'aide' }, `Suivi rapproché actif : un relevé complet toutes les ${s.periode} s${fin}. Le serveur garde tout ce que ce socle échange (console d'administration, onglet Suivi).`)
+        : h('p', { class: 'aide' }, `En suivi rapproché, ce socle envoie au serveur un relevé complet toutes les ${SUIVI_PERIODE_S} secondes, son journal et ses alertes pendant ${SUIVI_JOURS} jours ; le serveur garde tout, pour juger le prototype au bout d'un mois (console d'administration, onglet Suivi). Pour un testeur prévenu, pas pour un client.`),
+      possible ? h('div', { class: 'boutons' }, s ? bouton('Couper le suivi rapproché', 'suivi-couper', { 'data-id': rec.id }, 'btn btn-secondaire btn-petit')
+        : bouton('Activer le suivi rapproché', 'suivi-activer', { 'data-id': rec.id }, 'btn btn-secondaire btn-petit')) : null);
+  }
+
   async function motDePasseWeb(rec) {
     if (!rec.web) rec.web = { utilisateur: 'admin', motDePasse: motDePasse() };
     sauver();
@@ -2388,6 +2434,10 @@
             h('div', { class: 'boutons' }, bouton('Étiquette collée : marquer comme expédié', 'expedier', { 'data-id': rec.id }, 'btn')),
             h('p', { class: 'discret' }, 'À l\'expédition, le code d\'appairage et le mot de passe sont effacés de cet ordinateur.'))));
     }
+    // Tant que le socle est en ligne sur le banc (préparé ou non : il reste
+    // joignable jusqu'à son débranchement), il peut partir en suivi rapproché.
+    const suivi = enCours ? null : blocSuivi(rec);
+    if (suivi) corps.push(suivi);
     return corps;
   }
 
@@ -2800,6 +2850,8 @@
       case 'manuel-rodage-ko': if (rec) conclureRodage(rec, 'ko'); break;
       case 'preparer': if (rec) preparerExpedition(rec); break;
       case 'preparer-reseau': if (rec) preparerParReseau(rec); break;
+      case 'suivi-activer': if (rec) reglerSuivi(rec, true); break;
+      case 'suivi-couper': if (rec) reglerSuivi(rec, false); break;
       case 'reprendre-ici': if (rec) reprendreIci(rec); break;
       case 'wifi-reseau':
         $('#cw-ssid').value = b.dataset.ssid;

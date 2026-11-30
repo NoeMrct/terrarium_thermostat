@@ -51,7 +51,21 @@ class Broker extends EventEmitter {
       authorizeSubscribe: (client, sub, cb) => this.autoriserAbonnement(client, sub, cb)
     });
     this.aedes.on('publish', (packet, client) => this.surPublication(packet, client));
-    this.aedes.on('clientDisconnect', client => this.emit('deconnexion', client.id));
+    this.aedes.on('clientDisconnect', client => {
+      this.emit('deconnexion', client.id);
+      if (client.role === 'appareil') this.emit('appareil', client.socle, 'deconnexion', {});
+    });
+    // La liaison d'un socle telle que le broker la voit (suivi complet d'un
+    // prototype) : connexion, silence au-delà du délai convenu, erreur de liaison.
+    this.aedes.on('clientReady', client => {
+      if (client.role === 'appareil') this.emit('appareil', client.socle, 'connexion', { client: client.id });
+    });
+    this.aedes.on('keepaliveTimeout', client => {
+      if (client && client.role === 'appareil') this.emit('appareil', client.socle, 'silence', {});
+    });
+    this.aedes.on('clientError', (client, err) => {
+      if (client && client.role === 'appareil') this.emit('appareil', client.socle, 'erreur de liaison', { message: String((err && err.message) || err).slice(0, 120) });
+    });
     if (portTcp !== null && portTcp !== undefined && portTcp >= 0) {     // 0 : port éphémère (tests)
       this.tcp = net.createServer(this.aedes.handle);
       await new Promise((res, rej) => this.tcp.listen(portTcp, err => (err ? rej(err) : res())));
@@ -153,6 +167,11 @@ class Broker extends EventEmitter {
     const s = this.decomposer(packet.topic);
     if (!s) return;
     const texte = packet.payload.toString();
+    // Tout ce qui passe pour un socle, tel quel : le suivi complet d'un
+    // prototype l'enregistre (lib/suivi.js), le reste du serveur l'ignore.
+    if (this.listenerCount('trafic')) {
+      this.emit('trafic', s.id, s.reste, texte, { retenu: !!packet.retain, role: client ? client.role || null : null, login: client ? client.login || null : null });
+    }
     const f = this.flotte[s.id] || (this.flotte[s.id] = { statut: null, sante: null, vu: 0, zones: {}, maj: null });
     f.vu = Date.now();
     if (s.reste === 'statut') {
@@ -239,7 +258,9 @@ class Broker extends EventEmitter {
       clientId: 'terrarium-serveur-' + Math.random().toString(16).slice(2, 8), reconnectPeriod: 5000, keepalive: 30 });
     this.amont.on('connect', () => {
       this.journal(`pont : connecté à ${o.url}`);
-      this.amont.subscribe([`${this.prefixe}/+/statut`, `${this.prefixe}/+/+/etat`, `${this.prefixe}/+/sante`, `${this.prefixe}/+/reponse`, `${this.prefixe}/+/maj`], { qos: 0 });
+      this.amont.subscribe([`${this.prefixe}/+/statut`, `${this.prefixe}/+/+/etat`, `${this.prefixe}/+/sante`, `${this.prefixe}/+/reponse`, `${this.prefixe}/+/maj`,
+        // Suivi rapproché d'un prototype (firmware 3.6) : relevés, journal et alertes en direct.
+        `${this.prefixe}/+/suivi`, `${this.prefixe}/+/journal`, `${this.prefixe}/+/alerte`], { qos: 0 });
       this.emit('amontConnecte');
     });
     this.amont.on('error', e => this.journal(`pont : ${e.message}`));
