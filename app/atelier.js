@@ -36,6 +36,17 @@
    d'appairage et le mot de passe de la page locale ne quittent jamais le poste
    qui a monté le socle (un autre poste les reprend par l'USB).
 
+   Un socle déjà réglé n'a pas à repasser par l'USB : monté ici ou ailleurs,
+   réparé, de retour, il rejoint le serveur (ou le broker) dès qu'on rebranche
+   son 12 V. L'atelier voit ces socles en ligne qu'il ne suit pas (le serveur
+   les lui liste, le broker de l'atelier les lui montre) et les reprend d'un
+   bouton aux essais de chauffe, puis au rodage — aux sondes d'abord si une
+   zone n'a pas de mesure. Les commandes restent signées par le code
+   d'appairage : absent de ce poste, il se tape une fois (étiquette) et le
+   socle le vérifie ; sans lui, le rodage seul reste possible, puisqu'il ne
+   fait qu'observer. Un socle repris qui était en service repart tel quel à
+   la fin du contrôle : rien ne lui fait oublier son Wi-Fi.
+
    Automatismes : une carte branchée lance l'étape qui l'attend (1, ou 5 pour
    un socle prêt) ; la première fois, le socle propose les réseaux Wi-Fi qu'il
    capte (Improv série) ; la zone 1 reconnue, la zone 2 s'identifie aussitôt ;
@@ -69,7 +80,7 @@
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const LIGNE_MAX = 118;                               // tampon de la console du socle : 120 caractères
   const delais = { reponse: 10000, sondage: 2000, essai: 3000, rodageVerif: 30000, identite: 2500, essaisIdentite: 5,
-    synchro: 15000, envoi: 400, enchainement: 1500, scan: 10000, branchement: 800, finInstallation: 5000 };
+    synchro: 15000, envoi: 400, enchainement: 1500, scan: 10000, branchement: 800, finInstallation: 5000, routeAbsente: 300000 };
   // Durée habituelle de chaque vérification des procédures USB (ms) : la barre
   // d'une procédure les additionne, et le temps écoulé fait avancer celle en
   // cours sans jamais passer 95 % avant la réponse réelle.
@@ -82,6 +93,8 @@
   // test-atelier.js vérifie qu'ils concordent avec le firmware.
   const IDENT_ECART = 1.0, ESSAI_HAUSSE = 0.5, IDENTIFICATION_MS = 120000, ESSAI_MAX_MS = 600000;
   const ATTENTE_BANC_MS = 60000;                       // le socle rejoint le banc en une minute au plus
+  const ID_SOCLE = /^terra[0-9A-Za-z]{6}$/;
+  const PROTO_SIGNE = 4;                               // commandes signées : le code d'appairage ne circule pas
   const $ = s => document.querySelector(s);
   const lireJson = (stockage, cle) => { try { return JSON.parse(stockage.getItem(cle) || 'null'); } catch (e) { return null; } };
   const ecrireJson = (stockage, cle, v) => { try { if (v) stockage.setItem(cle, JSON.stringify(v)); else stockage.removeItem(cle); } catch (e) { /* stockage refusé */ } };
@@ -182,6 +195,8 @@
     }
     if (!r.lots.length) { const lot = nouveauLot(); r.lots.push(lot); r.lotCourant = lot.id; }
     if (!r.lots.some(l => l.id === r.lotCourant)) r.lotCourant = r.lots[r.lots.length - 1].id;
+    // Socles en ligne que ce poste ne veut plus voir proposés (un socle en service chez soi).
+    r.ignores = Array.isArray(r.ignores) ? r.ignores.filter(x => ID_SOCLE.test(x)) : [];
     return r;
   }
   const reg = charger();
@@ -247,7 +262,8 @@
   // poste, ou le serveur pendant un rodage) est reprise telle qu'il l'a.
   // Ne partent jamais : le code d'appairage et le mot de passe de la page
   // locale (ils restent sur ce poste), ni ce que ce poste note pour lui.
-  const partage = { actif: false, rev: 0, enCours: false, relancer: false, minuteur: 0, wifi: undefined, moi: null, vu: 0 };
+  // panne : pourquoi la dernière écriture n'est pas passée ('' quand tout va).
+  const partage = { actif: false, rev: 0, enCours: false, relancer: false, minuteur: 0, wifi: undefined, moi: null, vu: 0, panne: '' };
   const CHAMPS_LOCAUX = ['code', 'web', 'rev', 'par', 'recu', '_sync'];
   function publique(rec) {
     const p = {};
@@ -279,8 +295,19 @@
     return rec;
   }
   const serveurRegistre = () => (reg.reglages.liaison === 'serveur' && reg.reglages.serveur.url ? origineDe(reg.reglages.serveur.url) : '');
-  // Le serveur surveille lui-même le rodage des socles qui lui sont reliés.
-  const surveilleParServeur = rec => partage.actif && rec.liaison === 'serveur';
+  // Le serveur surveille lui-même le rodage des socles qui lui sont reliés —
+  // de ceux dont il a reçu la fiche. Tant que les écritures ne passent pas
+  // (serveur d'avant, réseau), c'est cette page qui note et qui conclut : un
+  // rodage que personne ne suit ne finirait jamais.
+  const surveilleParServeur = rec => partage.actif && rec.liaison === 'serveur' && !!rec.rev && !partage.panne;
+  // Une écriture refusée ou perdue : dite une fois, et quand elle revient.
+  function etatEcritures(panne) {
+    const avant = partage.panne;
+    partage.panne = panne || '';
+    if (partage.panne && !avant) message(`Registre partagé : le serveur ne prend pas les écritures (${partage.panne}). Cette page suit les rodages elle-même : garde-la ouverte.`, true);
+    else if (!partage.panne && avant) message('Registre partagé : les écritures passent de nouveau.');
+    if (!!partage.panne !== !!avant) { invalider(); montrerPartage(); }
+  }
   function planifierSynchro(delai = delais.envoi) {
     if (!serveurRegistre() || !authServeur()) return;
     clearTimeout(partage.minuteur);
@@ -325,30 +352,38 @@
       if (r.d.moi) partage.moi = r.d.moi;
       partage.rev = Math.max(partage.rev, r.d.rev || 0);
       if ('wifi' in r.d && await recevoirWifi(r.d.wifi, base, jeton)) change = true;
-      // 2. Ce qui a changé ici.
-      for (const l of reg.lots.filter(x => !x.rev)) {
-        const p = await appelServeur(base, `/api/atelier/lots/${encodeURIComponent(l.id)}`, { methode: 'PUT', corps: { nom: l.nom, cree: l.cree }, jeton });
-        if (p.ok && p.d.lot) l.rev = p.d.lot.rev;
-      }
-      let nouveaux = false;
-      for (const rec of Object.values(reg.socles)) {
-        if (!changeIci(rec)) continue;
-        const corps = publique(rec), envoye = empreinte(JSON.stringify(corps));
-        const p = await appelServeur(base, `/api/atelier/socles/${rec.id}`, { methode: 'PUT', corps: { socle: corps, base: rec.rev || 0 }, jeton });
-        const cur = reg.socles[rec.id];
-        if (p.ok && p.d.socle) {
-          // Au registre du serveur pour la première fois : le broker l'ouvre
-          // désormais au compte de l'atelier, l'abonnement est à refaire.
-          if (!cur.rev) nouveaux = true;
-          Object.assign(cur, { rev: p.d.socle.rev, par: p.d.socle.par, recu: p.d.socle.recu, _sync: envoye });
+      // 2. Ce qui a changé ici. Une écriture qui ne passe pas (serveur qui la
+      // refuse, réseau) n'annule pas ce qui vient d'être lu : elle est dite,
+      // et retentée au prochain tour.
+      let nouveaux = false, panne = '';
+      const refus = p => { if (!p.ok && (p.status === 401 || p.status === 403 || p.status >= 500)) panne = p.d.erreur || `HTTP ${p.status}`; };
+      try {
+        for (const l of reg.lots.filter(x => !x.rev)) {
+          const p = await appelServeur(base, `/api/atelier/lots/${encodeURIComponent(l.id)}`, { methode: 'PUT', corps: { nom: l.nom, cree: l.cree }, jeton });
+          if (p.ok && p.d.lot) l.rev = p.d.lot.rev;
+          refus(p);
         }
-        else if (p.status === 409 && p.d.socle) {
-          adopter(p.d.socle);
-          change = true;
-          message(`${rec.id} : fiche changée entre-temps (autre poste, ou serveur pendant le rodage). La version de l'atelier est reprise.`, true);
-        } else if (p.status === 400) cur._sync = envoye;      // refusée telle quelle : ne pas la renvoyer en boucle
-        if (p.d && p.d.rev) partage.rev = Math.max(partage.rev, p.d.rev);
-      }
+        for (const rec of Object.values(reg.socles)) {
+          if (!changeIci(rec)) continue;
+          const corps = publique(rec), envoye = empreinte(JSON.stringify(corps));
+          const p = await appelServeur(base, `/api/atelier/socles/${rec.id}`, { methode: 'PUT', corps: { socle: corps, base: rec.rev || 0 }, jeton });
+          const cur = reg.socles[rec.id];
+          if (p.ok && p.d.socle) {
+            // Au registre du serveur pour la première fois : le broker l'ouvre
+            // désormais au compte de l'atelier, l'abonnement est à refaire.
+            if (!cur.rev) nouveaux = true;
+            Object.assign(cur, { rev: p.d.socle.rev, par: p.d.socle.par, recu: p.d.socle.recu, _sync: envoye });
+          }
+          else if (p.status === 409 && p.d.socle) {
+            adopter(p.d.socle);
+            change = true;
+            message(`${rec.id} : fiche changée entre-temps (autre poste, ou serveur pendant le rodage). La version de l'atelier est reprise.`, true);
+          } else if (p.status === 400) cur._sync = envoye;      // refusée telle quelle : ne pas la renvoyer en boucle
+          refus(p);
+          if (p.d && p.d.rev) partage.rev = Math.max(partage.rev, p.d.rev);
+        }
+      } catch (e) { panne = 'écriture bloquée : serveur à mettre à jour, ou réseau'; }
+      etatEcritures(panne);
       if (nouveaux) abonnes.clear();
       ecrireLocal();
     } finally {
@@ -485,6 +520,8 @@
     const b = $('[data-action="console-libre"]');
     b.textContent = ouvert ? 'Fermer' : 'Connecter';
     b.disabled = !serieDisponible();
+    // Une carte sur l'USB n'est pas proposée parmi les socles en ligne : la liste suit la console.
+    invaliderBanc();
   }
 
   // ------------------------------------------------------ Improv Wi-Fi (série)
@@ -596,14 +633,17 @@
     if (client) { try { client.end(); } catch (e) { /* déjà fermé */ } client = null; }
     abonnes.clear();
     configActive = cle;
-    if (!c || !self.mqtt) { etatBanc(); return; }
+    // Autre banc, autre compte : ce que l'on savait des socles en ligne ne vaut plus.
+    for (const id of Object.keys(presents)) delete presents[id];
+    Object.assign(detection, { socles: [], clients: 0, dispo: null, raison: '', pause: 0 });
+    if (!c || !self.mqtt) { etatBanc(); detecter().catch(() => {}); return; }
     client = self.mqtt.connect(c.url, {
       username: c.user || undefined, password: c.pass || undefined,
       clientId: 'atelier-' + Math.random().toString(16).slice(2, 10),
       keepalive: 30, reconnectPeriod: 5000, connectTimeout: 10000
     });
-    client.on('connect', () => { abonnes.clear(); abonner(); etatBanc(); });
-    client.on('close', etatBanc);
+    client.on('connect', () => { abonnes.clear(); abonner(); etatBanc(); detecter().catch(() => {}); });
+    client.on('close', () => { etatBanc(); invaliderBanc(); });
     client.on('offline', etatBanc);
     client.on('error', err => {
       etatBanc();
@@ -615,10 +655,34 @@
   }
   function abonner() {
     if (!client || !client.connected) return;
-    const voulus = new Set(Object.values(reg.socles).filter(surLeBanc).map(r => `${prefixe()}/${r.id}/#`));
+    const p = prefixe();
+    const voulus = new Set(Object.values(reg.socles).filter(surLeBanc).map(r => `${p}/${r.id}/#`));
+    // Broker de l'atelier : présence et santé de tous ses socles, pour voir
+    // ceux qui sont en ligne sans être suivis (le serveur, lui, les liste).
+    if (reg.reglages.liaison === 'broker') { voulus.add(`${p}/+/statut`); voulus.add(`${p}/+/sante`); }
     const nouveaux = [...voulus].filter(x => !abonnes.has(x));
     const anciens = [...abonnes].filter(x => !voulus.has(x));
-    if (nouveaux.length) client.subscribe(nouveaux);
+    // Un abonnement que le serveur refuse (socle pas encore à son registre : sa
+    // fiche part juste après) n'est pas retenu, il sera redemandé ; tout de
+    // suite si la fiche attend encore d'être envoyée. Refusé alors que la
+    // fiche est partie, ou ne peut pas partir : le serveur n'ouvre pas ce
+    // socle à l'atelier, et la fiche le dit au lieu de le croire en ligne.
+    if (nouveaux.length) {
+      client.subscribe(nouveaux, (err, accordes) => {
+        let refuse = false;
+        nouveaux.forEach((x, i) => {
+          const a = accordes && accordes[i];
+          const rec = socle(x.split('/')[1]);
+          if (err || a === 128 || (a && a.qos === 128)) {
+            abonnes.delete(x);
+            refuse = true;
+            if (rec && (partage.panne || !changeIci(rec))) Object.assign(vivant(rec.id), { enLigne: false, refuse: true });
+          } else if (rec) vivant(rec.id).refuse = false;
+        });
+        if (refuse) { invalider(); invaliderBanc(); }
+        if (refuse && !partage.panne && Object.values(reg.socles).some(r => surLeBanc(r) && changeIci(r))) planifierSynchro();
+      });
+    }
     if (anciens.length) client.unsubscribe(anciens);
     nouveaux.forEach(x => abonnes.add(x));
     anciens.forEach(x => abonnes.delete(x));
@@ -654,24 +718,34 @@
   function recevoir(sujet, charge, paquet) {
     const parts = sujet.split('/');
     const id = parts[1], fin = parts.slice(2).join('/');
+    const texte = charge.toString();
+    if ((fin === 'statut' || fin === 'sante') && reg.reglages.liaison === 'broker') noterPresence(id, fin, texte);
     const rec = socle(id);
-    if (!rec) return;
+    if (!rec || !surLeBanc(rec)) return;
     const v = vivant(id);
     const direct = !(paquet && paquet.retain);
-    const texte = charge.toString();
     let j = null;
     if (fin !== 'statut') { try { j = JSON.parse(texte); } catch (e) { return; } }
     if (fin === 'statut') {
       const enLigne = texte === 'en ligne';
       if (direct && rodageIci(rec) && enLigne !== v.enLigne) incident(rec, enLigne ? 'de retour en ligne' : 'hors ligne', false);
       v.enLigne = enLigne;
-      if (enLigne && rec.etape === 2 && rec.etat === 'actif' && !v.inventaire && !v.lecture && !v.tache) lireSondes(rec);
+      // En ligne : l'atelier lit le bus (étape 2 ; étape 3 d'un socle repris
+      // en ligne, dont les sondes sont déjà liées mais pas encore à sa fiche).
+      if (enLigne && rec.etat === 'actif' && rec.code && !v.inventaire && !v.lecture && !v.tache
+        && (rec.etape === 2 || (rec.etape === 3 && rec.reprise && (rec.sondes || []).length < NB_ZONES))) lireSondes(rec);
     } else if (fin === 'sante') {
       // Un temps de fonctionnement qui recule : le socle a redémarré.
       if (direct && rodageIci(rec) && v.sante && typeof j.uptime === 'number' && j.uptime + 5 < v.sante.uptime)
         incident(rec, `redémarrage${j.reset ? ' (' + j.reset + ')' : ''}`, true);
       v.sante = j;
       if (direct) v.enLigne = true;
+      // Un socle repris sans USB : son firmware et son protocole viennent de lui.
+      if (rec.reprise && j && Number.isFinite(j.proto) && (rec.proto !== j.proto || (j.version && rec.firmware !== j.version))) {
+        rec.proto = j.proto;
+        if (j.version) rec.firmware = String(j.version).slice(0, 24);
+        sauver();
+      }
     } else if (/^zone\d+\/etat$/.test(fin)) {
       const n = parseInt(fin.slice(4), 10) - 1;
       const avant = defautDe(v.zones[n]), apres = defautDe(j);
@@ -697,24 +771,170 @@
     const b = await crypto.subtle.sign('HMAC', cle, enc.encode(texte));
     return Array.from(new Uint8Array(b), x => x.toString(16).padStart(2, '0')).join('');
   }
-  async function commander(rec, action, params = {}) {
+  // code : celui de la fiche, ou celui que l'opérateur vient de taper et que
+  // le socle va vérifier (jamais envoyé en clair : validerCode exige le
+  // protocole signé).
+  async function commander(rec, action, params = {}, { code = rec.code } = {}) {
     if (!client || !client.connected) throw new Error('Banc non relié au broker : voir les réglages.');
-    if (!LECTURES.includes(action) && !rec.code) {
-      throw new Error('Le code de ce socle est resté sur le poste qui l\'a monté : continue là-bas, ou « Reprendre sur ce poste » (USB, une minute).');
+    if (!LECTURES.includes(action) && !code) {
+      throw new Error('Le code d\'appairage de ce socle n\'est pas sur ce poste : tape-le dans sa fiche (étiquette), ou « Reprendre sur ce poste » (USB, une minute).');
     }
     const req = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     const cmd = { req, action, ...params };
     let corps;
     if (LECTURES.includes(action)) corps = JSON.stringify(cmd);
-    else if ((rec.proto || 0) >= 4 && crypto.subtle) {
+    else if ((rec.proto || 0) >= PROTO_SIGNE && crypto.subtle) {
       cmd.ts = Math.floor(Date.now() / 1000);
       const c = JSON.stringify(cmd);
-      corps = JSON.stringify({ c, sig: await signer(rec.code || '', c) });
-    } else corps = JSON.stringify({ ...cmd, jeton: rec.code || '' });
+      corps = JSON.stringify({ c, sig: await signer(code || '', c) });
+    } else corps = JSON.stringify({ ...cmd, jeton: code || '' });
     return new Promise((resoudre, rejeter) => {
       attentes[req] = { resoudre, minuteur: setTimeout(() => { delete attentes[req]; rejeter(new Error('Le socle ne répond pas (hors ligne ?).')); }, delais.reponse) };
       client.publish(`${prefixe()}/${rec.id}/cmd`, corps, { qos: 1 });
     });
+  }
+
+  // ------------------------------------------- socles en ligne, hors du banc
+  // Un socle déjà réglé qu'on rebranche sur le 12 V rejoint le serveur (ou le
+  // broker de l'atelier) sans passer par l'USB : monté ici ou ailleurs, réparé,
+  // de retour, ou resté à l'étape 1 d'un second passage. L'atelier les voit
+  // et les propose à part de ceux qu'il suit déjà : le serveur lui liste ceux
+  // que personne ne possède et ceux du compte connecté (jamais ceux des
+  // clients) ; sur son propre broker, il lit la présence et la santé de tous.
+  // Rien ne dit que le 12 V est là : un socle resté sur l'USB seul est en ligne
+  // lui aussi, et c'est l'essai de chauffe qui le dira (rien ne monte).
+  const detection = { socles: [], clients: 0, dispo: null, raison: '', vu: 0, enCours: false, ouverte: false, pause: 0 };
+  const presents = {};       // broker de l'atelier : id -> { enLigne, vu, sante }
+  function noterPresence(id, fin, texte) {
+    if (!ID_SOCLE.test(id)) return;
+    const p = presents[id] = presents[id] || { enLigne: false, vu: 0, sante: null };
+    const avant = p.enLigne;
+    if (fin === 'statut') p.enLigne = texte === 'en ligne';
+    else { try { p.sante = JSON.parse(texte); } catch (e) { return; } }
+    p.vu = Date.now();
+    invaliderBanc();
+    // La fiche ouverte propose « Tester sans USB » dès que son socle paraît, et
+    // cesse de le proposer dès qu'il s'en va.
+    if (selection === id && p.enLigne !== avant) invalider();
+  }
+  // Ce que l'on sait de chaque socle en ligne, sous une seule forme :
+  // { id, version, proto, uptime, zones, registre, aMoi }.
+  function soclesEnLigne() {
+    if (reg.reglages.liaison === 'broker') {
+      if (!client || !client.connected) return [];
+      return Object.entries(presents).filter(([, p]) => p.enLigne).map(([id, p]) => {
+        const sa = p.sante || {};
+        return { id, version: typeof sa.version === 'string' ? sa.version.slice(0, 24) : null, proto: Number.isFinite(sa.proto) ? sa.proto : null,
+          uptime: typeof sa.uptime === 'number' ? sa.uptime : null, zones: [] };
+      }).sort((a, b) => (a.id < b.id ? -1 : 1));
+    }
+    return reg.reglages.liaison === 'serveur' ? detection.socles : [];
+  }
+  // Ceux que l'atelier ne suit pas : ni sur le banc, ni en cours sur la console
+  // (carte branchée en USB : elle est en ligne sans son 12 V).
+  function detectes() {
+    return soclesEnLigne().filter(x => {
+      const rec = socle(x.id);
+      return !(rec && surLeBanc(rec)) && !(procedure && procedure.id === x.id && serie && serie.ouvert);
+    });
+  }
+  // Expédié, ou écarté sur ce poste : rangé à part, replié.
+  const aLEcart = x => { const rec = socle(x.id); return reg.ignores.includes(x.id) || (rec ? rec.etat === 'expedie' : !!(x.registre && x.registre.etat === 'expedie')); };
+  const enLigneHorsBanc = id => detectes().some(x => x.id === id);
+
+  // Le serveur dit qui est en ligne (au rythme du registre, ou à la demande).
+  // Un serveur d'avant cette route répond 404 : on ne le redemande que de loin
+  // en loin, ou quand l'opérateur clique.
+  async function detecter({ aLaMain = false } = {}) {
+    const r = reg.reglages, d = detection;
+    if (d.figee) { invaliderBanc(); return d; }            // liste posée par un banc d'essai (Atelier._enLigne)
+    if (r.liaison !== 'serveur') {
+      d.dispo = r.liaison === 'broker' && !!client && client.connected;
+      d.raison = r.liaison === 'aucune' ? 'liaison' : d.dispo ? '' : 'banc';
+    } else {
+      const base = serveurRegistre(), jeton = authServeur();
+      if (!base || !jeton) { d.dispo = false; d.raison = 'compte'; d.socles = []; }
+      else if (!d.enCours && (aLaMain || Date.now() >= d.pause)) {
+        d.enCours = true;
+        try {
+          const rep = await appelServeur(base, '/api/atelier/en-ligne', { jeton });
+          if (rep.ok && Array.isArray(rep.d.socles)) {
+            Object.assign(d, { dispo: true, raison: '', vu: Date.now(), clients: +rep.d.clients || 0,
+              socles: rep.d.socles.filter(x => x && ID_SOCLE.test(x.id)).map(x => ({ ...x, zones: Array.isArray(x.zones) ? x.zones : [] })) });
+          } else if (rep.status === 404) { Object.assign(d, { dispo: false, raison: 'ancien', socles: [], pause: Date.now() + delais.routeAbsente }); }
+          else if (rep.status === 401 || rep.status === 403) { Object.assign(d, { dispo: false, raison: 'compte', socles: [] }); }
+          else d.raison = rep.d.erreur || `HTTP ${rep.status}`;
+        } catch (e) { d.raison = e.message || 'serveur injoignable'; }
+        d.enCours = false;
+      }
+    }
+    invaliderBanc();
+    if (selection && !surLeBanc(socle(selection) || {})) invalider();
+    return d;
+  }
+  // « Socles en ligne (12 V) » : on regarde tout de suite, et on dit ce qu'il en est.
+  const RAISONS = {
+    liaison: 'Sans liaison (Réglages), l\'atelier ne voit pas les socles en ligne.',
+    banc: 'Banc non relié au broker : voir les réglages.',
+    compte: 'Connecte ton compte de l\'atelier (Réglages) : c\'est le serveur qui dit quels socles sont en ligne.',
+    ancien: 'Ce serveur ne sait pas encore lister les socles en ligne : il est à mettre à jour (mettre-a-jour.sh).'
+  };
+  async function chercherEnLigne() {
+    detection.ouverte = true;
+    const d = await detecter({ aLaMain: true });
+    const n = detectes().filter(x => !aLEcart(x)).length, autres = detectes().length - n;
+    if (d.dispo === false || (d.raison && !d.dispo)) message(RAISONS[d.raison] || `Socles en ligne : ${d.raison}.`, true);
+    else if (d.raison) message(`Socles en ligne : ${d.raison} (dernière liste gardée).`, true);
+    else if (n) message(`${n} socle${n > 1 ? 's' : ''} en ligne à reprendre : « Tester sans USB ».`);
+    else message(`Aucun socle en ligne hors du banc${autres ? ` (${autres} autre${autres > 1 ? 's' : ''}, expédié${autres > 1 ? 's' : ''} ou écarté${autres > 1 ? 's' : ''})` : ''}. Après le branchement du 12 V, un socle met jusqu'à une minute à paraître.`);
+    dessinerBanc();
+    const b = $('#banc');
+    if (!b.hidden) { b.focus({ preventScroll: true }); if (b.scrollIntoView) b.scrollIntoView({ block: 'nearest' }); }
+  }
+
+  // D'où vient un socle repris en ligne, en mots (journal, fiche).
+  const PROVENANCES = { inconnu: 'jamais passé par cet atelier', console: 'resté à l\'étape 1', cote: 'mis de côté', expedie: 'déjà expédié', atelier: 'en cours de montage' };
+  const mesure = z => !!z && z.temp !== null && z.temp !== undefined && Number.isFinite(Number(z.temp)) && !/SONDE/i.test(defautDe(z) || '');
+  // Reprendre sans USB un socle vu en ligne : il a gardé son Wi-Fi et sa
+  // liaison, on le met sur le banc aux essais de chauffe — aux sondes d'abord
+  // si une zone n'a pas de mesure et que la fiche ne connaît pas ses sondes.
+  // Ce qui valait avant (chauffe, rodage) ne vaut plus ; d'où il vient reste
+  // noté : un socle qui était en service repartira tel quel.
+  function reprendreEnLigne(id) {
+    const vu = detectes().find(x => x.id === id);
+    if (!vu) { message(`${id} n'est plus en ligne hors du banc.`, true); invaliderBanc(); return; }
+    if (reg.reglages.liaison === 'aucune') return;
+    const connu = socle(id);
+    const de = !connu ? 'inconnu' : connu.etat === 'expedie' ? 'expedie' : connu.etat === 'cote' ? 'cote' : connu.etape <= 1 ? 'console' : 'atelier';
+    const rec = obtenirSocle(id);
+    rec.reprise = { t: Date.now(), de, ...(vu.aMoi ? { aMoi: true } : {}), ...(de === 'expedie' && rec.expedition ? { expedition: rec.expedition } : {}) };
+    if (vu.version) rec.firmware = vu.version;
+    if (vu.proto) rec.proto = vu.proto;
+    const sondesConnues = (rec.sondes || []).length >= NB_ZONES;
+    Object.assign(rec, { etat: 'actif', echec: null, liaison: reg.reglages.liaison, chauffe: [], rodage: null, expedition: null,
+      etape: sondesConnues || [0, 1].every(i => mesure(vu.zones[i])) ? 3 : 2 });
+    delete rec.cote;
+    delete vif[id];
+    // Une étape 1 restée en échec pour ce socle n'a plus cours : il continue sans la console.
+    if (procedure && procedure.id === id && !(serie && serie.ouvert)) procedure = null;
+    // Ce que l'on vient de voir de lui tient lieu d'état, la seconde que ses messages mettent à arriver.
+    Object.assign(vivant(id), { enLigne: true, zones: (vu.zones || []).map(z => z || undefined) });
+    reg.ignores = reg.ignores.filter(x => x !== id);
+    noter(rec, `Repris en ligne sur le 12 V, sans USB (${PROVENANCES[de]}${de === 'console' ? ' : auto-test usine non refait' : ''}) : ${rec.etape === 3 ? 'essais de chauffe' : 'sondes à lier d\'abord'}`);
+    sauver();
+    relierBanc();
+    choisir(id);
+    invaliderBanc();
+    $('#fiche').focus({ preventScroll: true });
+    message(rec.code ? `${id} repris sans USB : ${rec.etape === 3 ? 'essais de chauffe' : 'sondes'}.`
+      : `${id} repris sans USB. Son code d'appairage n'est pas sur ce poste : tape-le (étiquette) pour les essais de chauffe.`);
+  }
+  // Un socle en service (le sien, par exemple) que ce poste ne veut plus voir proposé.
+  function ignorer(id, oui) {
+    reg.ignores = reg.ignores.filter(x => x !== id);
+    if (oui) reg.ignores.push(id);
+    ecrireLocal();
+    invaliderBanc();
   }
 
   // ------------------------------------------------------- étape 1 : console
@@ -1043,6 +1263,7 @@
       Object.assign(rec, { code: ident.code, firmware: ident.firmware, proto: ident.proto, etape: 1, etat: 'actif', echec: null,
         sondes: [], chauffe: [], rodage: null, expedition: null });
       delete rec.cote;
+      delete rec.reprise;
       delete vif[rec.id];
       procedure.id = rec.id;
       choisir(rec.id);
@@ -1122,14 +1343,80 @@
   // ------------------------------------------------------- étape 2 : sondes
   async function lireSondes(rec, relire = false) {
     const v = vivant(rec.id);
-    if (v.lecture) return;
+    if (v.lecture || !rec.code) return;         // sans le code, la fiche le demande : pas d'erreur à chaque retour en ligne
     v.lecture = true;
     try {
       const r = await commander(rec, 'sondes', relire ? { relire: true } : {});
       v.inventaire = r.sondes || null;
+      noterLiaisons(rec, v.inventaire);
     } catch (e) { v.inventaire = null; message(e.message, true); }
     v.lecture = false;
     invalider();
+  }
+  // Un socle repris en ligne a déjà ses sondes liées, d'un passage précédent :
+  // ce que dit son bus vaut pour la fiche. Si chaque sonde est bien sur la
+  // plaque de sa zone, c'est l'essai de chauffe qui le dira.
+  function noterLiaisons(rec, inv) {
+    if (!rec.reprise || rec.reprise.liaisons || rec.etat !== 'actif' || rec.etape > 3 || (rec.sondes || []).length >= NB_ZONES || !inv || !Array.isArray(inv.sondes)) return;
+    rec.reprise.liaisons = true;               // une fois : un retour aux sondes se fait ensuite à la main
+    const liees = inv.sondes.filter(x => x && Number.isInteger(x.zone) && x.zone >= 0 && x.zone < NB_ZONES && /^[0-9A-F]{16}$/.test(x.rom || ''))
+      .map(x => ({ zone: x.zone + 1, rom: x.rom, t: Date.now() })).sort((a, b) => a.zone - b.zone);
+    if (new Set(liees.map(x => x.zone)).size < NB_ZONES) {
+      if (rec.etape === 3) { rec.etape = 2; noter(rec, 'Sondes à lier : toutes les zones n\'ont pas la leur'); }
+      sauver();
+      return;
+    }
+    rec.sondes = liees;
+    if (rec.etape === 2) rec.etape = 3;
+    noter(rec, `Sondes déjà liées dans le socle : ${liees.map(x => `zone ${x.zone} ${x.rom}`).join(', ')}`);
+    sauver();
+  }
+
+  // Le code d'appairage tapé par l'opérateur (étiquette : quatre groupes de
+  // six ; page locale du socle), ou le lien de son QR. Rendu en majuscules,
+  // sans tirets ni espaces.
+  function lireCode(saisie, id) {
+    const t = String(saisie || '').trim();
+    const lien = /(?:#a\/|terrarium:)(terra[0-9A-Za-z]{6})[/:]([A-Za-z0-9]{24})$/.exec(t);
+    if (lien) {
+      if (lien[1] !== id) throw new Error(`Ce lien est celui de ${lien[1]}, pas de ${id}.`);
+      return lien[2].toUpperCase();
+    }
+    const c = t.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (c.length !== 24) throw new Error(`Un code d'appairage fait 24 caractères (${c.length} ici) : quatre groupes de six, sur l'étiquette du socle.`);
+    return c;
+  }
+  // Le socle lui-même dit si le code est le sien : une lecture qui l'exige
+  // (« globaux », sans effet), signée avec lui. Il ne part jamais en clair :
+  // un firmware d'avant les commandes signées passe par l'USB.
+  async function validerCode(rec, saisie) {
+    const v = vivant(rec.id);
+    if (v.tache) return;
+    const refus = texte => { v.erreurCode = texte; invalider(); };
+    let code;
+    try { code = lireCode(saisie, rec.id); } catch (e) { return refus(e.message); }
+    if (!client || !client.connected || !v.enLigne) return refus('Le socle doit être en ligne sur le banc pour vérifier son code.');
+    const proto = (v.sante && v.sante.proto) || rec.proto || 0;
+    if (proto < PROTO_SIGNE || !crypto.subtle) return refus('Firmware d\'avant les commandes signées : son code partirait en clair sur le réseau. « Reprendre sur ce poste (USB) ».');
+    v.tache = { type: 'code' };
+    v.erreurCode = '';
+    invalider();
+    try {
+      const r = await commander({ id: rec.id, proto }, 'globaux', {}, { code });
+      if (!r.ok) {
+        throw new Error(/signature|jeton/.test(r.erreur || '')
+          ? `Code refusé par le socle : ce n'est pas le sien.${/[IO01]/.test(code) ? ' Un code n\'a ni I, ni O, ni 0, ni 1.' : ' Relis-le sur son étiquette.'}`
+          : `Le socle répond : ${r.erreur || 'refus'}.`);
+      }
+      rec.code = code;
+      rec.proto = proto;
+      noter(rec, 'Code d\'appairage tapé sur ce poste, vérifié par le socle');
+      sauver();
+      message(`${rec.id} : code accepté par le socle.`);
+    } catch (e) { v.erreurCode = e.message; }
+    v.tache = null;
+    invalider();
+    if (rec.code) lireSondes(rec);
   }
 
   async function identifier(rec, z) {
@@ -1250,6 +1537,63 @@
     }
     v.tache = null;
     invalider();
+  }
+
+  // Revenir en arrière sans repasser par l'USB : aux sondes depuis les essais
+  // (verdict « sondes inversées »), aux essais depuis le rodage ou depuis un
+  // socle prêt resté sur le banc (après une réparation : fil déplacé, tapis
+  // rebranché). Une fois préparé pour l'expédition, le socle a oublié le Wi-Fi
+  // du banc : il ne revient que par la console.
+  const retourPossible = rec => rec.liaison && rec.liaison !== 'aucune'
+    && ((rec.etat === 'actif' && rec.etape === 4) || (rec.etat === 'pret' && !(rec.expedition && rec.expedition.verifie)));
+  function revenirAuxEssais(rec) {
+    if (!retourPossible(rec) || vivant(rec.id).tache) return;
+    noter(rec, rec.etape === 4 ? 'Retour aux essais de chauffe (rodage arrêté)' : 'Retour aux essais de chauffe');
+    Object.assign(rec, { etat: 'actif', etape: 3, echec: null, chauffe: [], rodage: null, expedition: null });
+    sauver();
+    relierBanc();
+    invalider();
+    invaliderBanc();
+  }
+  function revenirAuxSondes(rec) {
+    if (rec.etat !== 'actif' || rec.etape !== 3 || vivant(rec.id).tache) return;
+    noter(rec, 'Retour aux sondes : à identifier de nouveau');
+    Object.assign(rec, { etape: 2, echec: null, sondes: [], chauffe: [] });
+    vivant(rec.id).inventaire = null;
+    sauver();
+    invalider();
+    lireSondes(rec);
+  }
+  // Sans le code d'appairage, pas d'essai de chauffe (commande signée) ; le
+  // rodage, lui, ne fait qu'observer le socle : il peut partir, c'est noté.
+  function rodageSeul(rec) {
+    if (rec.etat !== 'actif' || rec.etape < 2 || rec.etape > 3 || !vivant(rec.id).enLigne) return;
+    noter(rec, 'Essais de chauffe non faits (code d\'appairage absent de ce poste)');
+    rec.chauffe = [];
+    demarrerRodage(rec);
+    message(`${rec.id} : rodage de ${reg.reglages.rodageH} h lancé, sans essai de chauffe.`);
+    invalider();
+    invaliderBanc();
+  }
+  // Fin du contrôle d'un socle repris en ligne : il repart tel quel. Rien ne
+  // lui est envoyé (il garde son Wi-Fi, ses réglages, son historique) ; la
+  // fiche quitte le banc, et le code d'appairage ce poste.
+  function finirControle(rec, annule = false) {
+    const avant = (rec.reprise && rec.reprise.expedition) || null;
+    rec.etat = 'expedie';
+    rec.etape = 5;
+    rec.echec = null;
+    rec.expedition = { ...(avant || {}), date: (avant && avant.date) || Date.now(), ...(annule ? {} : { controle: Date.now() }) };
+    delete rec.code;
+    delete rec.web;
+    delete rec.reprise;
+    noter(rec, annule ? 'Reprise annulée : le socle retrouve sa place, rien ne lui a été envoyé'
+      : 'Contrôle terminé : le socle repart tel quel (Wi-Fi, réglages et historique gardés) ; code d\'appairage effacé de l\'atelier');
+    sauver();
+    abonner();
+    message(annule ? `${rec.id} : reprise annulée.` : `${rec.id} : contrôle terminé, il repart tel quel.`);
+    invalider();
+    invaliderBanc();
   }
 
   // ------------------------------------------------------- étape 4 : rodage
@@ -1525,6 +1869,7 @@
     rec.expedition = { ...(rec.expedition || {}), date: Date.now() };
     delete rec.code;
     delete rec.web;
+    delete rec.reprise;
     noter(rec, 'Expédié : code d\'appairage et mot de passe effacés de l\'atelier');
     sauver();
     abonner();
@@ -1591,12 +1936,17 @@
       [1, 2, 3, 4, 5].map(n => h('i', { 'data-etat': etatPas(rec, n) })));
   }
   function resumeSocle(rec) {
-    if (rec.etat === 'expedie') return `Expédié le ${dateCourte(rec.expedition && rec.expedition.date)}`;
+    if (rec.etat === 'expedie') return texteSortie(rec);
     if (rec.etat === 'cote') return `De côté : ${rec.cote ? rec.cote.raison : ''}`;
     if (rec.etat === 'pret') return 'Prêt : étiquette et expédition';
     if (rec.echec) return `Étape ${rec.echec.etape} à reprendre`;
     if (rec.etape === 4 && rec.rodage) return `Rodage : encore ${duree(rec.rodage.fin - Date.now())}`;
     return ['', 'Console', 'Sondes', 'Chauffe', 'Rodage', 'Étiquette'][rec.etape] || '';
+  }
+  // Sorti de l'atelier : expédié, ou reparti tel quel après un contrôle.
+  function texteSortie(rec) {
+    const e = rec.expedition || {};
+    return e.controle ? `Contrôlé le ${dateCourte(e.controle)}, reparti tel quel` : `Expédié le ${dateCourte(e.date)}`;
   }
   function filtrer(rec) {
     if (filtre === 'tous') return true;
@@ -1620,6 +1970,15 @@
         h('span', { class: 'sous' }, resumeSocle(r))))));
     $('#liste-vide').hidden = liste.length > 0;
     document.querySelectorAll('[data-filtre]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.filtre === filtre)));
+    dessinerAvis();
+  }
+  // En tête de la liste : des socles sont en ligne sans être suivis.
+  function dessinerAvis() {
+    const n = detectes().filter(x => !aLEcart(x)).length;
+    const a = $('#avis-en-ligne');
+    a.hidden = !n;
+    const texte = n > 1 ? `${n} socles en ligne sur le 12 V, hors du banc` : '1 socle en ligne sur le 12 V, hors du banc';
+    if (n && a.textContent !== texte) a.textContent = texte;
   }
 
   function coches(liste) {
@@ -1773,6 +2132,12 @@
     if (!v.absentDepuis) v.absentDepuis = Date.now();
     const lien = rec.liaison === 'serveur' ? 'serveur' : 'broker';
     return barre(() => {
+      // Le serveur a refusé de nous montrer ce socle : attendre n'y changera rien.
+      if (v.refuse) {
+        return { libelle: 'Le serveur n\'ouvre pas ce socle à l\'atelier', part: 0, alerte: true,
+          detail: partage.panne ? 'Sa fiche n\'a pas pu être écrite au registre du serveur (voir le message sur le registre partagé) : sans elle, pas de suivi.'
+            : 'Il est rattaché à un compte client, ou sa fiche n\'est pas arrivée au registre du serveur : hors du ressort de l\'atelier.' };
+      }
       const ecoule = Date.now() - (v.absentDepuis || Date.now());
       const long = ecoule > ATTENTE_BANC_MS * 1.5;
       return { libelle: 'En attente du socle sur le banc', part: Math.min(0.95, ecoule / ATTENTE_BANC_MS), valeur: secondes(ecoule / 1000), alerte: long,
@@ -1850,13 +2215,31 @@
 
   // Monté sur un autre poste : le code d'appairage, que les commandes signées
   // demandent, est resté là-bas. Une minute d'USB le redonne ici.
+  // Le code se tape ici sans débrancher le 12 V (le socle le vérifie), ou se
+  // relit par l'USB ; sans lui, le rodage seul peut partir.
   function corpsReprise(rec) {
+    const v = vivant(rec.id);
     const enCours = procedure && procedure.etape === 'reprise' && procedure.id === rec.id;
     const actif = enCours && procedure.coches.some(c => c.etat === 'encours');
-    return [h('p', { class: 'aide' }, `Ce socle a été monté sur un autre poste${rec.par ? ` (${rec.par})` : ''} : son code d'appairage y est resté. Continue là-bas, ou reprends-le ici : 12 V débranché, USB branché.`),
-      actif ? barreProcedure(procedure) : null,
+    const verification = !!(v.tache && v.tache.type === 'code');
+    const pourquoi = rec.reprise ? 'Ce socle a été repris en ligne, sans USB : son code d\'appairage n\'est pas sur ce poste.'
+      : `Ce socle a été monté sur un autre poste${rec.par ? ` (${rec.par})` : ''} : son code d'appairage y est resté.`;
+    if (actif) return [h('p', { class: 'aide' }, pourquoi), barreProcedure(procedure), coches(procedure.coches)];
+    return [
+      h('p', { class: 'aide' }, `${pourquoi} Les sondes et les essais de chauffe se commandent avec lui. Sans débrancher le 12 V : tape le code de son étiquette (quatre groupes de six), le socle le vérifie.`),
+      v.enLigne ? null : barreAttenteBanc(rec, v),
+      h('form', { class: 'saisie-code', 'data-form': 'code', 'data-id': rec.id, novalidate: true },
+        h('div', {}, h('label', { for: 'code-' + rec.id }, 'Code d\'appairage'),
+          h('input', { id: 'code-' + rec.id, name: 'code', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', maxlength: 200,
+            placeholder: 'XXXXXX-XXXXXX-XXXXXX-XXXXXX', 'aria-describedby': v.erreurCode ? 'code-erreur-' + rec.id : null })),
+        h('button', { type: 'submit', class: 'btn btn-petit', disabled: verification }, verification ? 'Vérification…' : 'Vérifier le code')),
+      v.erreurCode ? h('p', { class: 'erreur-code', role: 'alert', id: 'code-erreur-' + rec.id }, v.erreurCode) : null,
       enCours ? coches(procedure.coches) : null,
-      actif ? null : h('div', { class: 'boutons' }, bouton('Reprendre sur ce poste (USB)', 'reprendre-ici', { 'data-id': rec.id }, 'btn'))];
+      h('div', { class: 'boutons' },
+        bouton('Reprendre sur ce poste (USB, 12 V débranché)', 'reprendre-ici', { 'data-id': rec.id }, 'btn btn-secondaire btn-petit'),
+        v.enLigne ? bouton('Lancer le rodage sans les essais', 'rodage-seul', { 'data-id': rec.id }, 'btn btn-secondaire btn-petit') : null),
+      v.enLigne ? h('p', { class: 'discret' }, 'Le rodage ne fait qu\'observer le socle : il n\'a pas besoin du code. C\'est noté au journal.') : null
+    ];
   }
 
   // La page locale du socle, en mode technique : le propriétaire n'en voit que
@@ -1919,7 +2302,9 @@
         ? h('div', { class: 'boutons' }, bouton('Cause réparée : lever les défauts', 'lever-defauts', { 'data-id': rec.id }, 'btn btn-secondaire')) : null,
       faits.length ? coches(faits) : null,
       t || !v.enLigne ? (v.enLigne ? null : barreAttenteBanc(rec, v))
-        : h('div', { class: 'boutons' }, bouton(faits.length ? 'Refaire les essais' : 'Lancer les essais de chauffe', 'essais', { 'data-id': rec.id }, 'btn'))
+        : h('div', { class: 'boutons' }, bouton(faits.length ? 'Refaire les essais' : 'Lancer les essais de chauffe', 'essais', { 'data-id': rec.id }, 'btn'),
+          // Verdict « sondes inversées », sondes changées : on les identifie de nouveau.
+          bouton('Revoir les sondes (étape 2)', 'revoir-sondes', { 'data-id': rec.id }, 'btn btn-fantome btn-petit'))
     ];
   }
 
@@ -1941,7 +2326,8 @@
           : 'Cette page note les redémarrages, défauts et coupures tant qu\'elle reste ouverte ; à la fin, le socle doit être en marche depuis le début du rodage.'));
         corps.push(h('div', { class: 'boutons' },
           Date.now() >= ro.fin ? bouton('Conclure maintenant', 'conclure', { 'data-id': rec.id }, 'btn') : null,
-          bouton('Passer le rodage', 'passer-rodage', { 'data-id': rec.id }, 'btn btn-secondaire')));
+          bouton('Passer le rodage', 'passer-rodage', { 'data-id': rec.id }, 'btn btn-secondaire'),
+          retourPossible(rec) ? bouton('Refaire les essais de chauffe', 'refaire-essais', { 'data-id': rec.id }, 'btn btn-fantome') : null));
       } else {
         corps.push(h('div', { class: 'boutons' },
           bouton('Rodage sans incident', 'manuel-rodage-ok', { 'data-id': rec.id, disabled: Date.now() < ro.fin }, 'btn'),
@@ -1952,7 +2338,8 @@
       corps.push(h('p', { class: ro.verdict.ok ? 'aide' : 'erreur-code' }, ro.verdict.texte));
       if (!ro.verdict.ok && rec.etat === 'actif') corps.push(h('div', { class: 'boutons' },
         bouton('Recommencer le rodage', 'recommencer', { 'data-id': rec.id }, 'btn'),
-        bouton('Accepter malgré tout', 'forcer', { 'data-id': rec.id }, 'btn btn-secondaire')));
+        bouton('Accepter malgré tout', 'forcer', { 'data-id': rec.id }, 'btn btn-secondaire'),
+        retourPossible(rec) ? bouton('Refaire les essais de chauffe', 'refaire-essais', { 'data-id': rec.id }, 'btn btn-fantome') : null));
     }
     if (ro.incidents.length) corps.push(h('ul', { class: 'incidents' }, ro.incidents.map(i => h('li', { 'data-grave': i.grave ? 'true' : 'false' }, `${dateCourte(i.t)} — ${i.texte}`))));
     return corps;
@@ -1970,6 +2357,25 @@
         h('div', { class: 'boutons' }, bouton('Préparer et imprimer, sans USB', 'preparer-reseau', { 'data-id': rec.id }, 'btn'),
           bouton('Par la console (USB)', 'preparer', { 'data-id': rec.id }, 'btn btn-secondaire')));
     }
+    // Un socle repris en ligne : s'il était en service (déjà expédié, ou
+    // rattaché au compte de l'opérateur), le contrôle fini il repart tel quel,
+    // et le préparer comme un socle neuf (Wi-Fi oublié, étiquette) passe au
+    // second plan, replié. Jamais vu de l'atelier : les deux se valent.
+    const repris = !pret && !enCours && rec.reprise ? rec.reprise : null;
+    const garde = !!repris && (repris.de === 'expedie' || !!repris.aMoi);
+    const retour = !pret && !enCours && retourPossible(rec)
+      ? h('div', { class: 'boutons' }, bouton('Refaire les essais de chauffe', 'refaire-essais', { 'data-id': rec.id }, 'btn btn-fantome btn-petit')) : null;
+    if (repris && (garde || repris.de === 'inconnu')) {
+      const sortie = [
+        h('p', { class: 'aide' }, (repris.de === 'expedie' ? 'Ce socle était déjà expédié : le contrôle fini, il repart tel quel.'
+          : repris.aMoi ? 'Ce socle est rattaché à ton compte : le contrôle fini, il repart tel quel.'
+            : 'Ce socle n\'était pas passé par cet atelier. S\'il est déjà en service, il peut repartir tel quel ; sinon, prépare-le comme un socle neuf.')
+          + ' Rien ne lui est envoyé : il garde son Wi-Fi, ses réglages et son historique.'),
+        h('div', { class: 'boutons' }, bouton('Contrôle terminé : il repart tel quel', 'fin-controle', { 'data-id': rec.id }, garde ? 'btn' : 'btn btn-secondaire'))];
+      if (garde) return [...sortie, h('details', {}, h('summary', {}, 'Le préparer comme un socle neuf (il oubliera son Wi-Fi)'), h('div', { class: 'pas-corps' }, corps)), retour];
+      corps.push(...sortie);
+    }
+    if (retour) corps.push(retour);
     if (pret && rec.code) {
       const comment = rec.expedition.parReseau
         ? `Préparé par le réseau : Wi-Fi du banc oublié${rec.expedition.brokerOublie ? ', broker de l\'atelier oublié' : ''}. ${rec.expedition.ecran ? 'Son écran affiche « Pret a expedier » et sa référence' : 'Sa LED fait un triple éclair'} jusqu'au débranchement.`
@@ -1996,6 +2402,12 @@
     const actif = document.activeElement && document.activeElement !== f && f.contains(document.activeElement) ? document.activeElement : null;
     const cleFocus = actif ? cleElement(actif) : '';
     const ouverts = new Set([...f.querySelectorAll('details[open] > summary')].map(x => x.textContent));
+    // Ce que l'opérateur est en train de taper (code d'appairage, raison de la
+    // mise de côté) survit lui aussi, avec la place du curseur.
+    const saisies = new Map([...f.querySelectorAll('input[id]')].map(x => {
+      const i = /** @type {HTMLInputElement} */ (x);
+      return [i.id, { valeur: i.value, debut: i === actif ? i.selectionStart : null, fin: i === actif ? i.selectionEnd : null }];
+    }));
     const defilement = window.scrollY;
     barres = barres.filter(b => !f.contains(b.el));
     if (nouveau) {
@@ -2008,14 +2420,28 @@
       const badge = { actif: ['', 'en cours'], pret: [' ok', 'prêt'], expedie: [' ok', 'expédié'], cote: [' danger', 'de côté'] }[rec.etat] || ['', rec.etat];
       const usine = rec.usine ? rec.usine.lignes.map(l => h('li', { 'data-ok': String(l.ok !== false) }, `${l.ok === false ? 'ÉCHEC' : l.ok ? 'OK   ' : '--   '} ${l.organe} — ${l.detail}`)) : [];
       const resume1 = rec.etape > 1 || rec.etat !== 'actif'
-        ? `Firmware ${rec.firmware || '?'} · auto-test ${rec.usine && rec.usine.ok ? 'OK' : '—'} · ${rec.liaison === 'serveur' ? 'serveur Terrariums' : rec.liaison === 'broker' ? 'broker de l\'atelier' : 'sans liaison'}${rec.wifiBanc ? ' · banc ' + rec.wifiBanc : ''}`
+        ? `Firmware ${rec.firmware || '?'} · auto-test ${rec.usine && rec.usine.ok ? 'OK' : '—'} · ${rec.liaison === 'serveur' ? 'serveur Terrariums' : rec.liaison === 'broker' ? 'broker de l\'atelier' : 'sans liaison'}${rec.wifiBanc ? ' · banc ' + rec.wifiBanc : ''}${rec.reprise ? ' · repris en ligne, sans USB' : ''}`
         : '';
+      // Repris en ligne : d'où il vient ; déjà expédié, la reprise s'annule tant qu'il n'est pas prêt.
+      const repris = rec.reprise && rec.etat !== 'expedie'
+        ? h('div', { class: 'reprise-note' },
+          h('p', { class: 'discret' }, `Repris en ligne le ${dateCourte(rec.reprise.t)}, sans USB — ${PROVENANCES[rec.reprise.de] || 'socle déjà réglé'}${rec.reprise.aMoi ? ', rattaché à ton compte' : ''}.`),
+          rec.reprise.de === 'expedie' && rec.etat === 'actif' && !vivant(rec.id).tache ? bouton('Annuler la reprise', 'annuler-reprise', { 'data-id': rec.id }, 'btn btn-fantome btn-petit') : null)
+        : null;
+      // En ligne sur le 12 V sans être suivi : on peut le reprendre d'ici.
+      const aReprendre = enLigneHorsBanc(rec.id) && reg.reglages.liaison !== 'aucune'
+        ? h('div', { class: 'reprise-proposee' },
+          h('p', {}, rec.etat === 'actif' && rec.etape <= 1
+            ? 'Ce socle est en ligne : il a gardé son Wi-Fi et sa liaison d\'un passage précédent. Les essais peuvent reprendre sans repasser par la console (l\'auto-test usine ne sera pas refait).'
+            : 'Ce socle est en ligne sur le 12 V : ses essais de chauffe et son rodage peuvent se refaire sans le débrancher.'),
+          bouton('Tester sans USB', 'tester-en-ligne', { 'data-id': rec.id }, 'btn'))
+        : null;
       const pas = [
         pasCarte(1, 'Console', etatPas(rec, 1), resume1, rec.etape === 1 && rec.etat === 'actif' ? corpsConsole(rec, 1) : (usine.length ? [h('details', {}, h('summary', {}, 'Auto-test usine'), h('ul', { class: 'verdicts' }, usine))] : null)),
         pasCarte(2, 'Sondes', etatPas(rec, 2), (rec.sondes || []).map(x => `zone ${x.zone} : ${x.rom}`).join(' · '), rec.etape === 2 && rec.etat === 'actif' ? corpsSondes(rec) : null),
         pasCarte(3, 'Chauffe', etatPas(rec, 3), rec.etape > 3 ? (rec.chauffe || []).map(c => `zone ${c.zone} ${c.ok ? 'OK' : 'ÉCHEC'}`).join(' · ') : '', rec.etape === 3 && rec.etat === 'actif' ? corpsChauffe(rec) : null),
         pasCarte(4, 'Rodage', etatPas(rec, 4), rec.rodage && rec.rodage.verdict && rec.etape > 4 ? rec.rodage.verdict.texte : '', rec.etape === 4 || (rec.rodage && rec.rodage.incidents.length && rec.etat !== 'expedie') ? corpsRodage(rec) : null),
-        pasCarte(5, 'Étiquette et expédition', etatPas(rec, 5), rec.etat === 'expedie' ? `Expédié le ${dateCourte(rec.expedition.date)}` : '', rec.etat === 'pret' ? corpsEtiquette(rec) : null)
+        pasCarte(5, 'Étiquette et expédition', etatPas(rec, 5), rec.etat === 'expedie' ? texteSortie(rec) : '', rec.etat === 'pret' ? corpsEtiquette(rec) : null)
       ];
       const echec = rec.echec && rec.etat !== 'expedie' ? h('p', { class: 'erreur-code', role: 'alert' }, rec.echec.texte) : null;
       const cote = rec.etat === 'cote'
@@ -2028,21 +2454,70 @@
       f.replaceChildren(...[
         h('div', { class: 'fiche-tete' }, h('h2', { id: 'fiche-titre' }, rec.id), h('span', { class: 'badge' + badge[0] }, badge[1])),
         h('p', { class: 'discret' }, `${lot} · enregistré le ${dateCourte(rec.cree)}`),
-        echec, ...pas, cote,
+        repris, aReprendre, echec, ...pas, cote,
         h('details', { class: 'mt' }, h('summary', {}, 'Journal du socle'), h('ul', { class: 'incidents' }, (rec.journal || []).slice().reverse().map(j => h('li', {}, `${dateCourte(j.t)} — ${j.texte}`))))
       ].filter(Boolean));
     }
     if (ouverts.size) f.querySelectorAll('details > summary').forEach(x => { if (ouverts.has(x.textContent)) /** @type {HTMLDetailsElement} */ (x.parentElement).open = true; });
+    if (saisies.size) f.querySelectorAll('input[id]').forEach(x => { const g = saisies.get(x.id); if (g && g.valeur) /** @type {HTMLInputElement} */ (x).value = g.valeur; });
     if (cleFocus) {
       const cible = /** @type {HTMLElement|undefined} */ ([...f.querySelectorAll('button, input, a, summary')].find(el => cleElement(/** @type {HTMLElement} */ (el)) === cleFocus));
-      if (cible) cible.focus({ preventScroll: true });
+      if (cible) {
+        cible.focus({ preventScroll: true });
+        const g = saisies.get(cible.id);
+        if (g && g.debut !== null) { try { /** @type {HTMLInputElement} */ (cible).setSelectionRange(g.debut, g.fin); } catch (e) { /* champ sans sélection */ } }
+      }
     }
     if (window.scrollY !== defilement) window.scrollTo(0, defilement);
   }
 
+  // Un socle en ligne que l'atelier ne suit pas : ce qu'il publie, d'où il
+  // vient, et de quoi le reprendre.
+  function carteDetecte(x) {
+    const rec = socle(x.id);
+    const etat = (rec && rec.etat) || (x.registre && x.registre.etat) || '';
+    const etape = (rec && rec.etape) || (x.registre && x.registre.etape) || 0;
+    const origine = !etat ? 'jamais passé par cet atelier'
+      : etat === 'expedie' ? (rec ? texteSortie(rec).toLowerCase() : 'déjà expédié')
+        : etat === 'cote' ? `de côté${rec && rec.cote ? ' : ' + rec.cote.raison : ''}`
+          : etape <= 1 ? 'resté à l\'étape 1 (console)' : 'en cours de montage';
+    const zones = { zones: x.zones || [] };
+    const ignore = reg.ignores.includes(x.id);
+    return h('div', { class: 'banc-carte', 'data-detecte': x.id },
+      h('div', { class: 'carte-tete' }, h('span', { class: 'id' }, x.id), h('span', { class: 'etat ok' }, 'en ligne')),
+      (x.zones || []).length ? h('div', { class: 'temps' }, [0, 1].map(i => h('span', { title: defautDe(x.zones[i]) || null }, texteTemp(zones, i + 1)))) : null,
+      h('span', { class: 'discret' }, [origine, x.aMoi ? 'rattaché à ton compte' : '', x.version ? `firmware ${x.version}` : '',
+        typeof x.uptime === 'number' ? `en marche depuis ${duree(x.uptime * 1000)}` : ''].filter(Boolean).join(' · ')),
+      h('div', { class: 'boutons' },
+        bouton(etat === 'expedie' ? 'Contrôler sans USB' : 'Tester sans USB', 'tester-en-ligne', { 'data-id': x.id }, 'btn btn-petit'),
+        rec ? bouton('Fiche', 'ouvrir', { 'data-id': x.id }, 'btn btn-secondaire btn-petit') : null,
+        etat === 'expedie' && !ignore ? null : bouton(ignore ? 'Ne plus écarter' : 'Écarter', ignore ? 'ne-plus-ignorer' : 'ignorer', { 'data-id': x.id, 'aria-label': `${ignore ? 'Ne plus écarter' : 'Écarter'} ${x.id}` }, 'btn btn-fantome btn-petit')));
+  }
   function dessinerBanc() {
     const liste = Object.values(reg.socles).filter(surLeBanc);
-    $('#banc').hidden = !liste.length;
+    const vus = detectes(), aReprendre = vus.filter(x => !aLEcart(x)), autres = vus.filter(aLEcart);
+    const d = detection;
+    $('#banc').hidden = !liste.length && !vus.length && !d.ouverte;
+    $('#banc-suivis').hidden = !liste.length;
+    // Ce qui est en ligne sans être suivi : à reprendre, puis, repliés, ceux
+    // qui sont déjà sortis de l'atelier ou écartés sur ce poste.
+    $('#detectes').hidden = !vus.length && !d.ouverte;
+    $('#detectes-grille').replaceChildren(...aReprendre.map(carteDetecte));
+    const vide = $('#detectes-vide');
+    vide.hidden = aReprendre.length > 0;
+    const texteVide = d.dispo === false ? (RAISONS[d.raison] || 'Socles en ligne : indisponible.')
+      : 'Aucun socle en ligne à reprendre. Après le branchement du 12 V, un socle met jusqu\'à une minute à paraître.';
+    if (vide.textContent !== texteVide) vide.textContent = texteVide;
+    const a = /** @type {HTMLDetailsElement} */ ($('#detectes-autres'));
+    a.hidden = !autres.length;
+    const resume = `${autres.length} autre${autres.length > 1 ? 's' : ''} en ligne : expédié${autres.length > 1 ? 's' : ''} ou écarté${autres.length > 1 ? 's' : ''}`;
+    if (a.firstElementChild.textContent !== resume) a.firstElementChild.textContent = resume;
+    $('#detectes-autres-grille').replaceChildren(...autres.map(carteDetecte));
+    const note = $('#detectes-note');
+    const texteNote = d.clients ? `${d.clients} socle${d.clients > 1 ? 's' : ''} en ligne ${d.clients > 1 ? 'sont rattachés' : 'est rattaché'} à un compte client : hors de l'atelier (console d'administration).` : '';
+    note.hidden = !texteNote;
+    if (note.textContent !== texteNote) note.textContent = texteNote;
+    dessinerAvis();
     $('#banc-grille').replaceChildren(...liste.map(r => {
       const v = vivant(r.id);
       const etat = r.etat === 'pret' ? 'prêt — à débrancher' : ['', '', 'sondes', 'chauffe', 'rodage'][r.etape];
@@ -2159,7 +2634,8 @@
     const e = $('#etat-partage');
     if (e) {
       e.hidden = !actif;
-      e.textContent = actif ? `Registre partagé avec les autres postes de l'atelier${partage.vu ? ` (à jour à ${dateCourte(partage.vu).slice(-5)})` : ''}.` : '';
+      e.textContent = !actif ? '' : partage.panne ? `Registre lu sur le serveur, mais pas écrit (${partage.panne}) : ce poste garde le sien, et suit lui-même les rodages.`
+        : `Registre partagé avec les autres postes de l'atelier${partage.vu ? ` (à jour à ${dateCourte(partage.vu).slice(-5)})` : ''}.`;
     }
     $('#wifi-partage').hidden = !actif;
     const alertes = partage.moi && partage.moi.alertes;
@@ -2295,6 +2771,17 @@
       case 'console-fenetre': installationParFenetre = true; etapeConsole(rec ? rec.id : null); break;
       case 'abandonner-installation': if (installation && installation.abandonner) installation.abandonner(); break;
       case 'lever-defauts': if (rec) leverDefauts(rec); break;
+      // Socles en ligne sur le 12 V : chercher, reprendre sans USB, écarter.
+      case 'detecter': chercherEnLigne().catch(err => message(err.message || String(err), true)); break;
+      case 'voir-en-ligne': detection.ouverte = true; dessinerBanc(); $('#banc').focus({ preventScroll: true }); if ($('#banc').scrollIntoView) $('#banc').scrollIntoView({ block: 'nearest' }); break;
+      case 'tester-en-ligne': reprendreEnLigne(b.dataset.id); break;
+      case 'ignorer': ignorer(b.dataset.id, true); break;
+      case 'ne-plus-ignorer': ignorer(b.dataset.id, false); break;
+      case 'rodage-seul': if (rec) rodageSeul(rec); break;
+      case 'revoir-sondes': if (rec) revenirAuxSondes(rec); break;
+      case 'refaire-essais': if (rec) revenirAuxEssais(rec); break;
+      case 'fin-controle': if (rec && rec.etat === 'pret' && rec.reprise) finirControle(rec); break;
+      case 'annuler-reprise': if (rec && rec.etat === 'actif' && rec.reprise && rec.reprise.de === 'expedie') finirControle(rec, true); break;
       case 'passer-rodage': if (rec && rec.etape === 4 && rec.etat === 'actif') passerRodage(rec, 'passé par l\'opérateur'); break;
       // Console seule, pour taper des commandes (dépannage, SAV) : sans procédure.
       case 'console-libre':
@@ -2352,6 +2839,9 @@
     } else if (f.dataset.form === 'cote') {
       const rec = socle(f.dataset.id);
       if (rec) mettreDeCote(rec, f.elements.raison.value.trim());
+    } else if (f.dataset.form === 'code') {
+      const rec = socle(f.dataset.id);
+      if (rec) validerCode(rec, f.elements.code.value);
     }
   });
   if (navigator.serial && navigator.serial.addEventListener) {
@@ -2379,9 +2869,13 @@
       if (d.type === 'ouvrirSocle' && d.page === 'atelier' && socle(d.socle)) choisir(d.socle);
     });
   }
-  // Le registre partagé : relu tout de suite, puis toutes les quinze secondes.
-  synchroniser().catch(() => {});
-  setInterval(() => { if (!document.hidden || Date.now() - partage.vu > 60000) synchroniser().catch(() => {}); }, delais.synchro);
+  // Le registre partagé : relu tout de suite, puis toutes les quinze secondes ;
+  // les socles en ligne hors du banc, au même rythme tant que la page se voit.
+  synchroniser().catch(() => {}).then(() => detecter()).catch(() => {});
+  setInterval(() => {
+    if (!document.hidden || Date.now() - partage.vu > 60000) synchroniser().catch(() => {});
+    if (!document.hidden) detecter().catch(() => {});
+  }, delais.synchro);
 
   // Pour les bancs d'essai (outils/test-atelier.js).
   window.Atelier = {
@@ -2403,6 +2897,9 @@
     _branchement: auBranchement,
     _reseaux: () => reseauxCaptes,
     _choixWifi: reseaux => { reseauxCaptes = reseaux; return demanderWifi({ reseaux, texte: 'Choisis le Wi-Fi du banc.', forcer: true }); },
-    _montrerPartage: montrerPartage
+    _montrerPartage: montrerPartage,
+    _detecter: (aLaMain = true) => detecter({ aLaMain }),
+    _detection: () => detection,
+    _enLigne: liste => { Object.assign(detection, { dispo: true, raison: '', socles: liste, vu: Date.now(), figee: true }); dessinerBanc(); dessiner(); }
   };
 })();

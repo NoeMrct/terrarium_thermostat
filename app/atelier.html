@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>Atelier — socles chauffants</title>
-<meta name="description" content="Montage en série des socles chauffants : flashage, auto-test, sondes, essai de chauffe, rodage et étiquette, depuis le navigateur.">
+<meta name="description" content="Montage en série des socles chauffants : flashage, auto-test, sondes, essai de chauffe, rodage et étiquette, depuis le navigateur ; reprise sans USB d'un socle déjà en ligne.">
 <meta name="robots" content="noindex">
 <link rel="icon" href="icone.svg">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
@@ -207,6 +207,7 @@
       <h2 id="t-socles">Socles</h2>
       <button type="button" class="btn btn-petit" data-action="nouveau">Nouveau socle</button>
     </div>
+    <button type="button" id="avis-en-ligne" class="avis-en-ligne mt" data-action="voir-en-ligne" hidden></button>
     <div class="lot-tete mt">
       <label for="lot-courant">Lot en cours</label>
       <button type="button" class="btn btn-fantome btn-petit" data-action="nouveau-lot">Nouveau lot</button>
@@ -220,8 +221,9 @@
       <button type="button" data-filtre="tous" aria-pressed="false">Tous</button>
     </div>
     <ul id="liste-socles" class="liste-socles-atelier" aria-label="Socles du lot"></ul>
-    <p id="liste-vide" class="aide">Aucun socle ici. Branche une carte en USB : l'étape 1 démarre (la première fois, « Nouveau socle » pour choisir le port).</p>
+    <p id="liste-vide" class="aide">Aucun socle ici. Branche une carte en USB : l'étape 1 démarre (la première fois, « Nouveau socle » pour choisir le port). Un socle déjà réglé, rebranché sur le 12 V, se reprend sans USB : « Socles en ligne (12 V) ».</p>
     <div class="boutons">
+      <button type="button" class="btn btn-secondaire btn-petit" data-action="detecter">Socles en ligne (12 V)</button>
       <button type="button" class="btn btn-secondaire btn-petit" data-action="exporter">Registre (CSV)</button>
     </div>
   </section>
@@ -239,12 +241,33 @@
         l'étiquette s'imprime d'elle-même.</li>
     </ol>
     <p class="aide">Règle d'or : USB et 12 V ne sont jamais branchés en même temps.</p>
+    <p class="aide">Socle déjà réglé (monté ici ou ailleurs, réparé, de retour) : rebranche son 12 V, il rejoint le
+      banc sans repasser par l'USB. « Socles en ligne (12 V) » le montre, et « Tester sans USB » le reprend aux essais
+      de chauffe, puis au rodage.</p>
   </section>
 </div>
 
-<section id="banc" class="carte" aria-labelledby="t-banc" hidden>
-  <h2 id="t-banc">Sur le banc</h2>
-  <div id="banc-grille" class="banc-grille"></div>
+<section id="banc" class="carte" aria-labelledby="t-banc" tabindex="-1" hidden>
+  <div class="carte-tete">
+    <h2 id="t-banc">Sur le banc</h2>
+    <button type="button" class="btn btn-secondaire btn-petit" data-action="detecter">Chercher les socles en ligne</button>
+  </div>
+  <div id="banc-suivis">
+    <div id="banc-grille" class="banc-grille"></div>
+  </div>
+  <div id="detectes" hidden>
+    <h3 id="t-detectes" class="mt">En ligne sur le 12 V, hors du banc</h3>
+    <p class="aide">Des socles déjà réglés (montés ici ou ailleurs, réparés, de retour), rebranchés sur le 12 V : ils ont
+      rejoint le banc sans passer par l'USB. « Tester sans USB » en reprend un aux essais de chauffe, puis au rodage, sans
+      le débrancher. Un socle resté sur l'USB seul paraît ici lui aussi : sans 12 V, ses tapis ne chauffent pas.</p>
+    <div id="detectes-grille" class="banc-grille" role="group" aria-labelledby="t-detectes"></div>
+    <p id="detectes-vide" class="aide" role="status" hidden></p>
+    <details id="detectes-autres" class="mt" hidden>
+      <summary></summary>
+      <div id="detectes-autres-grille" class="banc-grille"></div>
+    </details>
+    <p id="detectes-note" class="discret mt" hidden></p>
+  </div>
 </section>
 
 <section id="console" class="carte" aria-labelledby="t-console">

@@ -27,8 +27,23 @@ api() { # api MÉTHODE CHEMIN [CORPS JSON]
     curl -fsS "${RESOUDRE[@]}" -K - -X "$1" -H 'Content-Type: application/json' ${3:+--data "$3"} "https://$DOMAINE$2"
 }
 retirer() { api DELETE "/api/admin/appareils/$ID" "{\"confirmation\":\"$ID\"}" >/dev/null 2>&1 || true; }
+# Juste après mettre-a-jour.sh, le conteneur du serveur vient d'être recréé :
+# Traefik répond 502 tant qu'il n'écoute pas encore, et l'essai échouait à tort
+# quand les deux commandes s'enchaînaient. On lui laisse 90 secondes au plus
+# avant de juger ; un serveur déjà prêt n'attend pas.
+attendre_serveur() {
+  local code dit=''
+  SECONDS=0
+  while [ "$SECONDS" -lt 90 ]; do
+    code=$(curl -ks -o /dev/null -m 5 -w '%{http_code}' "${RESOUDRE[@]}" "https://$DOMAINE/api/infos" || true)
+    if [ "$code" = 200 ]; then return 0; fi
+    if [ -z "$dit" ]; then echo "  …       le serveur démarre (réponse ${code:-aucune}) : attente, 90 s au plus"; dit=1; fi
+    sleep 2
+  done
+}
 
 echo "Essai de bout en bout de https://$DOMAINE"
+attendre_serveur
 if curl -fsS "${RESOUDRE[@]}" -o /dev/null "https://$DOMAINE/api/infos"; then ok "API publique en HTTPS, certificat valide"; else ko "API publique en HTTPS"; fi
 if [ "$(curl -s -o /dev/null -w '%{http_code}' --resolve "$DOMAINE:80:127.0.0.1" "http://$DOMAINE/api/infos")" = 301 ] ||
    [ "$(curl -s -o /dev/null -w '%{http_code}' --resolve "$DOMAINE:80:127.0.0.1" "http://$DOMAINE/api/infos")" = 308 ]; then

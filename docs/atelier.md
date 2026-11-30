@@ -53,9 +53,11 @@ Pour qu'un membre de l'équipe monte des socles sans accès aux clients :
 
 Le rôle atelier permet : se connecter à la page Atelier, créer le compte d'appareil d'un socle
 **sans propriétaire**, piloter sur le broker les socles **en cours de montage** (au registre,
-pas encore expédiés, sans propriétaire). Il ne permet pas : la console, les comptes, les
-clients, les socles vendus. Un socle rattaché à un client sort de son ressort, même au
-registre.
+pas encore expédiés, sans propriétaire), et voir les socles **en ligne** qu'il peut reprendre
+sans USB : ceux que personne ne possède et qui ne sont pas expédiés, et ceux de son propre
+compte. Il ne permet pas : la console, les comptes, les clients, les socles vendus. Un socle
+rattaché à un client sort de son ressort, même au registre ; un socle expédié aussi, même si
+son acheteur ne l'a rattaché à aucun compte (un administrateur, lui, le voit en ligne).
 
 ## Les cinq étapes
 
@@ -113,7 +115,8 @@ notification) : rodage réussi, échoué, incident, socle disparu plus de cinq m
 hors ligne à la fin est attendu une demi-heure, puis le rodage échoue.
 
 Avec le broker de l'atelier, c'est la page qui surveille, tant qu'elle reste ouverte, et qui
-conclut à la fin de la même façon. Avec un redémarrage ou un défaut, le rodage échoue. On peut
+conclut à la fin de la même façon. Il en va de même si le serveur n'a pas pu recevoir la fiche
+du socle (écriture refusée, réseau) : la page le dit, et suit le rodage elle-même en attendant. Avec un redémarrage ou un défaut, le rodage échoue. On peut
 le recommencer, l'accepter malgré tout (c'est noté au journal du socle) ou mettre le socle de
 côté.
 
@@ -154,6 +157,49 @@ Un firmware antérieur à `wifi off` cherche un réseau nommé « off » et n'ef
 le signale sans bloquer : chez l'acheteur, ce socle ouvrira son point d'accès au bout de trois
 minutes sans réseau.
 
+## Socle déjà en ligne sur le 12 V : le tester sans USB
+
+Un socle déjà réglé n'a pas à repasser par la console : il a gardé son Wi-Fi et sa liaison. Monté
+ici ou sur un autre poste, réparé (un fil déplacé, un tapis rebranché), de retour, resté à
+l'étape 1 d'un second passage : **rebranchez son 12 V**, il rejoint le serveur (ou le broker de
+l'atelier) en une minute au plus.
+
+- La page le **détecte** : « 1 socle en ligne sur le 12 V, hors du banc » en tête de la liste des
+  socles, et sa carte dans « Sur le banc », sous « En ligne sur le 12 V, hors du banc » — ses deux
+  températures, son firmware, depuis quand il tourne, et d'où il vient (jamais passé par cet
+  atelier, resté à l'étape 1, de côté, expédié). « **Socles en ligne (12 V)** » regarde tout de
+  suite ; sinon la liste se rafraîchit toutes les quinze secondes.
+- « **Tester sans USB** » le met sur le banc **aux essais de chauffe** (aux sondes d'abord si une
+  zone n'a pas de mesure), puis au rodage, comme un socle sorti de l'étape 1. Ses sondes déjà
+  liées sont relevées dans le socle ; l'essai de chauffe dit si chacune est sur la bonne plaque.
+  C'est noté au journal du socle (et l'auto-test usine non refait, s'il venait de l'étape 1).
+- **Le code d'appairage** signe toujours les commandes (sondes, essais, lever les défauts). S'il
+  est sur ce poste (socle monté ici, pas encore expédié), rien à faire. Sinon la fiche le
+  demande : tapez les 24 caractères de l'étiquette (tirets et minuscules acceptés), ou collez le
+  lien de son QR ; **le socle le vérifie lui-même**, et un code faux est refusé. Il ne part
+  jamais en clair et ne va pas au serveur. « Reprendre sur ce poste (USB) » reste possible.
+- **Sans le code**, « Lancer le rodage sans les essais » : le rodage ne fait qu'observer le socle
+  (redémarrages, défauts, coupures), il n'a pas besoin du code. C'est noté.
+- **Retours en arrière, sans USB** : « Refaire les essais de chauffe » depuis le rodage, ou
+  depuis un socle prêt tant qu'il n'est pas préparé pour l'expédition ; « Revoir les sondes
+  (étape 2) » depuis les essais, après un verdict « sondes inversées ».
+- **À la fin**, un socle qui était en service (déjà expédié, ou rattaché à votre compte) **repart
+  tel quel** : « Contrôle terminé ». Rien ne lui est envoyé — il garde son Wi-Fi, ses réglages et
+  son historique —, sa fiche sort du banc (« Contrôlé le … ») et le code est effacé de ce poste.
+  Le préparer comme un socle neuf (Wi-Fi oublié, étiquette) reste possible, replié. Un socle
+  jamais vu de l'atelier offre les deux ; un socle en cours de montage suit l'étape 5 ordinaire.
+  « Annuler la reprise » remet aussitôt à sa place un socle expédié repris par erreur.
+- **Écarter** : un socle en service chez soi (le sien, sur le même Wi-Fi que le banc) peut être
+  écarté de la liste sur ce poste ; il est rangé, replié, avec les socles expédiés encore en
+  ligne, d'où il se reprend quand même.
+
+Ce que la page ne peut pas savoir : si le 12 V est là. Une carte restée sur l'USB seul est en
+ligne elle aussi ; ses tapis ne chauffent pas, et l'essai de chauffe le dit (« rien ne monte »).
+La carte dont la console est ouverte n'est pas proposée.
+
+Relié au serveur, c'est lui qui liste ces socles (`GET /api/atelier/en-ligne`) ; il ne montre
+jamais ceux des clients. Avec le broker de l'atelier, la page lit la présence de tous ses socles.
+
 ## Lots, mise de côté, registre
 
 - **Lot** : les socles nouvellement enregistrés vont dans le lot en cours. « Nouveau lot » en
@@ -185,3 +231,8 @@ minutes sans réseau.
 | « Serveur injoignable » | Adresse https, ou l'adresse de l'atelier absente de la variable `ORIGINES` du serveur. |
 | « Session expirée » | Plus d'un mois sans servir : Réglages, se reconnecter avec le code reçu par e-mail. |
 | Le socle n'apparaît pas sur le banc | Le Wi-Fi du banc, puis l'hôte et le port MQTT. `sante` sur la console donne la raison d'un refus du broker. |
+| Un socle en ligne n'est pas proposé (« Socles en ligne (12 V) ») | Il met jusqu'à une minute à paraître après le 12 V. Rattaché à un compte client (ou expédié, pour le rôle atelier) : pas du ressort de l'atelier — un administrateur voit combien de socles en ligne sont chez des clients, et détache un socle d'essai dans la console (Comptes). Écarté sur ce poste : « autres en ligne », « Ne plus écarter ». |
+| « Ce serveur ne sait pas encore lister les socles en ligne » | Serveur d'avant cette version : `sudo bash /opt/terrarium/mettre-a-jour.sh`. |
+| « Code refusé par le socle » | Ce n'est pas le code de ce socle : le relire sur son étiquette (un code n'a ni I, ni O, ni 0, ni 1), ou sur sa page locale. Régénéré depuis (`jeton nouveau`) : l'ancien ne vaut plus. |
+| « Registre partagé : le serveur ne prend pas les écritures » | Le serveur refuse ou ne reçoit pas les fiches (serveur d'avant cette version : le navigateur bloquait ses écritures ; ou réseau). La page garde son registre et suit elle-même les rodages, tant qu'elle reste ouverte ; mettre le serveur à jour. |
+| « Le serveur n'ouvre pas ce socle à l'atelier » | Rôle atelier : la fiche du socle n'est pas arrivée au registre du serveur (voir la ligne précédente), ou le socle est rattaché à un compte client. |

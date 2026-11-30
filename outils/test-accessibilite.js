@@ -111,7 +111,23 @@ const ECRANS_ATELIER = [
     const p = Atelier._partage(); p.actif = true; p.vu = Date.now(); p.moi = { alertes: { email: true } };
     document.querySelector('[data-liaison="serveur"]').click(); Atelier._montrerPartage();
   }],
-  ['Wi-Fi du banc', () => { Atelier._choixWifi([{ ssid: 'AtelierBanc', rssi: -48, securise: true }, { ssid: 'Voisin', rssi: -81, securise: false }]); }]
+  ['Wi-Fi du banc', () => { Atelier._choixWifi([{ ssid: 'AtelierBanc', rssi: -48, securise: true }, { ssid: 'Voisin', rssi: -81, securise: false }]); }],
+  // Socles déjà en ligne sur le 12 V, listés par le serveur : un jamais vu de
+  // l'atelier (une zone sans mesure), un mis de côté, et un expédié, replié.
+  ['socles en ligne sur le 12 V', () => {
+    document.querySelector('[data-action="wifi-annuler"]').click();
+    document.querySelector('[data-action="fermer-reglages"]').click();
+    document.querySelector('[data-filtre="actifs"]').click();
+    Atelier.registre().reglages.liaison = 'serveur';
+    Atelier._enLigne([
+      { id: 'terraE5F6A7', version: '3.5.2', proto: 4, uptime: 754, aMoi: true, zones: [{ temp: 24.3, consigne: 32, defaut: null }, { temp: 0, consigne: 28, defaut: 'SONDE' }], registre: null },
+      { id: 'terraD4E5F6', version: '3.5.2', proto: 4, uptime: 90, zones: [{ temp: 23.1, consigne: 32, defaut: null }, { temp: 22.8, consigne: 28, defaut: null }], registre: { etat: 'cote', etape: 1 } },
+      { id: 'terraF6A7B8', version: '3.5.1', proto: 4, uptime: 86400, zones: [], registre: { etat: 'expedie', etape: 5 } }]);
+    document.querySelector('#avis-en-ligne').click();
+    document.querySelector('#detectes-autres').open = true;
+  }],
+  ['socle en ligne, fiche d\'un socle de côté', () => Atelier.choisir('terraD4E5F6')],
+  ['socle repris sans USB, code à taper', () => document.querySelector('#detectes-grille [data-action="tester-en-ligne"]').click()]
 ];
 
 const STATIQUES = ['aide.html', 'aide.en.html', 'mentions-legales.html', 'mentions-legales.en.html',

@@ -274,6 +274,10 @@ jobs:
         working-directory: outils
         run: node test-support.js
 
+      - name: Atelier face au serveur, d'une autre origine (socle en ligne repris sans USB, registre écrit, rodage)
+        working-directory: outils
+        run: node test-atelier-serveur.js
+
   installateur:
     name: Intégrité de l'installateur web
     runs-on: ubuntu-24.04

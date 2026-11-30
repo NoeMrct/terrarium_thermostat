@@ -8,6 +8,25 @@ affiche le commit dont elle est issue.
 ## [Non publié]
 
 ### Ajouté
+- **Atelier, socles déjà en ligne sur le 12 V repris sans USB** : un socle déjà réglé (monté ici
+  ou ailleurs, réparé, de retour, resté à l'étape 1 d'un second passage) rejoint le serveur dès
+  qu'on rebranche son 12 V. La page le détecte (« 1 socle en ligne sur le 12 V, hors du banc »,
+  bouton « Socles en ligne (12 V) ») et « Tester sans USB » le met sur le banc aux essais de
+  chauffe, puis au rodage — aux sondes d'abord si une zone n'a pas de mesure ; ses sondes déjà
+  liées sont relevées dans le socle. Le code d'appairage, s'il n'est pas sur le poste, se tape
+  une fois (étiquette, ou lien du QR) et **le socle le vérifie** (lecture signée, jamais en
+  clair, jamais au serveur) ; sans lui, le rodage seul peut partir. À la fin, un socle qui était
+  en service repart tel quel (« Contrôle terminé » : rien ne lui est envoyé, il garde son
+  Wi-Fi). Un socle en service chez soi s'écarte de la liste, sur ce poste.
+- **Atelier, retours en arrière sans USB** : « Refaire les essais de chauffe » depuis le rodage
+  ou depuis un socle prêt pas encore préparé pour l'expédition ; « Revoir les sondes (étape 2) »
+  depuis les essais.
+- **Serveur, `GET /api/atelier/en-ligne`** (administrateurs et rôle atelier) : les socles en
+  ligne que l'atelier peut reprendre — ceux que personne ne possède et ceux du compte qui
+  demande, jamais ceux des clients ; un socle expédié n'est rendu qu'à un administrateur. La
+  reprise d'un socle expédié entre au journal d'audit (`atelier.reprendre`).
+- `outils/test-atelier-serveur.js` (CI) : la page Atelier dans un vrai Chromium, servie d'une
+  autre origine que le serveur comme en production, face au vrai serveur et à un socle simulé.
 - **Atelier, barres de progression partout** : installation du firmware (phase, part écrite,
   octets et temps restant), vérifications de la console (durée habituelle de chacune), arrivée du
   socle sur le banc, identification d'une sonde (ce que la sonde serrée a pris, sur 1 °C), essai
@@ -39,6 +58,24 @@ affiche le commit dont elle est issue.
   panne « aucun tapis ne chauffe » d'un socle câblé sur D25 et D26 d'après un ancien schéma.
 
 ### Corrigé
+- **Serveur, registre de l'atelier jamais écrit depuis le site** : la pré-vérification CORS
+  n'annonçait pas `PUT`, la méthode des fiches, des lots et du Wi-Fi du banc. Depuis une page
+  servie ailleurs que le serveur (l'atelier en ligne), le navigateur bloquait donc chaque
+  écriture, en silence : le registre « partagé » restait vide, **aucun rodage n'était surveillé
+  ni conclu par le serveur** (la page, qui le croyait, ne le suivait plus elle-même), le Wi-Fi du
+  banc n'était pas partagé, et un compte au rôle atelier ne voyait aucun socle sur le broker.
+  `PUT` est permis ; à la première ouverture, chaque poste verse son registre au serveur, qui
+  conclut alors les rodages arrivés à terme.
+- **Atelier** : une écriture du registre qui ne passe pas (serveur d'avant, réseau) se dit, une
+  fois, et la page suit elle-même les rodages tant qu'elle dure, au lieu de les croire surveillés
+  par le serveur. Un abonnement que le broker du serveur refuse (fiche pas encore arrivée) est
+  redemandé ; refusé pour de bon, la fiche le dit au lieu d'attendre le socle.
+- **Atelier** : ce que l'opérateur tape dans la fiche (raison d'une mise de côté) ne s'efface
+  plus quand une mesure la redessine.
+- **Serveur, essai de bout en bout** : lancé dans la foulée de `mettre-a-jour.sh`, il échouait à
+  tort (« 502 », deux échecs) tant que le conteneur tout juste recréé n'écoutait pas encore.
+  Il attend désormais le serveur, 90 secondes au plus, avant de juger : les deux commandes
+  peuvent s'enchaîner.
 - **Atelier** : après une installation du firmware ratée, la fiche restait sans bouton
   (« Identité du socle » restait en cours) ; elle rend la main avec « Reprendre la console ».
 

@@ -3,7 +3,10 @@
    partagé (révisions, conflits, secrets refusés, migration d'un registre
    local), Wi-Fi du banc chiffré, accès MQTT aux seuls socles en montage,
    rodage surveillé par le serveur (incidents, verdict) et alertes groupées à
-   l'équipe. Ports éphémères, données dans un dossier temporaire.
+   l'équipe ; socles en ligne à reprendre sans USB (ceux de personne et ceux du
+   compte qui demande, jamais ceux des clients) ; écritures du registre permises
+   au navigateur depuis l'origine de l'application (pré-vérification CORS).
+   Ports éphémères, données dans un dossier temporaire.
      npm test  (node --test test/) */
 
 const test = require('node:test');
@@ -320,5 +323,141 @@ test('atelier : rôle, registre partagé, Wi-Fi, broker, rodage surveillé, aler
     a.tourner();
     assert.equal(a.socle('terraE5F6A7').rodage.verdict, null, 'la page qui le voit conclut elle-même');
     assert.equal(AlertesAtelier.resume([{ type: 'pret' }, { type: 'pret' }, { type: 'echec' }, { type: 'horsligne' }]), '2 rodages réussis, 1 rodage échoué, 1 incident');
+  });
+});
+
+test('atelier : socles en ligne à reprendre sans USB, écritures permises depuis l\'application', async t => {
+  const donnees = dossierTemp();
+  const ORIGINE = 'https://app.exemple.fr';
+  const s = await demarrerServeur({ port: 0, portMqtt: 0, donnees, adminJeton: ADMIN, journal: () => {}, origines: [ORIGINE] });
+  const P = s.port;
+  t.after(() => s.arreter());
+  const ouvrir = email => { s.comptes.obtenirParEmail(email); return s.comptes.ouvrirSession(email); };
+  const jNoe = ouvrir('noe@exemple.fr');
+  s.comptes.definirAdmin('noe@exemple.fr', true);
+  const jJean = ouvrir('jean@exemple.fr');
+  s.comptes.definirAtelier('jean@exemple.fr', true);
+  const jLea = ouvrir('lea@exemple.fr');
+  s.comptes.definirSupport('lea@exemple.fr', true);
+  const jClient = ouvrir('client@exemple.fr');
+  const enLigne = async jeton => (await appel(P, 'GET', '/api/atelier/en-ligne', undefined, jeton));
+  // Un socle sur le 12 V : il se connecte avec son compte d'appareil et publie comme le firmware.
+  const brancher = async (id, { version = '3.5.2', uptime = 120, zones = [{ temp: 24.31, consigne: 32 }, { temp: 22.02, consigne: 28 }] } = {}) => {
+    const mdp = s.comptes.ajouterAppareil(id).motDePasse;
+    const c = await clientMqtt(s.portMqtt, id, mdp);
+    await publier(c, `terrarium/${id}/statut`, 'en ligne', true);
+    await publier(c, `terrarium/${id}/sante`, JSON.stringify({ proto: 4, version, uptime, rssi: -58, reset: 'mise sous tension', ip: '192.168.1.46' }), true);
+    for (const [i, z] of zones.entries()) await publier(c, `terrarium/${id}/zone${i + 1}/etat`, JSON.stringify({ defaut: '0', defaut_libelle: 'OK', chauffe: '1', ...z }), true);
+    return c;
+  };
+
+  await t.test('pré-vérification CORS : le navigateur peut écrire le registre (PUT) depuis l\'application', async () => {
+    const pre = (origine, methode) => fetch(`http://127.0.0.1:${P}/api/atelier/socles/terraA1B2C3`, { method: 'OPTIONS',
+      headers: { Origin: origine, 'Access-Control-Request-Method': methode, 'Access-Control-Request-Headers': 'authorization,content-type' } });
+    const r = await pre(ORIGINE, 'PUT');
+    assert.equal(r.status, 204);
+    assert.equal(r.headers.get('access-control-allow-origin'), ORIGINE);
+    const permises = r.headers.get('access-control-allow-methods').split(',').map(x => x.trim());
+    for (const m of ['GET', 'POST', 'PUT', 'DELETE']) assert.ok(permises.includes(m), `${m} permise (fiches, lots et Wi-Fi du banc s'écrivent en PUT)`);
+    assert.match(r.headers.get('access-control-allow-headers'), /Authorization/i);
+    const autre = await pre('https://ailleurs.exemple.fr', 'PUT');
+    assert.equal(autre.headers.get('access-control-allow-origin'), null, 'une autre origine n\'est pas acceptée');
+  });
+
+  await t.test('qui peut demander : l\'atelier et les administrateurs', async () => {
+    for (const j of [jClient, jLea, 'jeton-inconnu']) assert.equal((await enLigne(j)).status, 403);
+    let r = await enLigne(jJean);
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.donnees.socles, [], 'aucun socle en ligne');
+    assert.equal(r.donnees.clients, undefined, 'le rôle atelier n\'apprend rien des socles des clients');
+    r = await enLigne(jNoe);
+    assert.deepEqual([r.donnees.socles, r.donnees.clients], [[], 0]);
+    assert.equal((await enLigne(ADMIN)).status, 200, 'le jeton d\'administration aussi');
+  });
+
+  await t.test('un socle rebranché sur le 12 V est vu, avec ce qu\'il publie et sa place au registre', async () => {
+    const socle = await brancher('terraA1B2C3', { uptime: 300 });
+    let r = await enLigne(jJean);
+    assert.equal(r.donnees.socles.length, 1);
+    const x = r.donnees.socles[0];
+    assert.deepEqual([x.id, x.version, x.proto, x.rssi, x.registre, x.aMoi], ['terraA1B2C3', '3.5.2', 4, -58, null, undefined], 'jamais passé par le registre');
+    assert.ok(x.uptime >= 300 && x.uptime < 320, `durée de marche prolongée depuis sa dernière santé (${x.uptime})`);
+    assert.deepEqual(x.zones, [{ temp: 24.31, consigne: 32, defaut: null }, { temp: 22.02, consigne: 28, defaut: null }]);
+    assert.ok(!JSON.stringify(x).includes('192.168.1.46'), 'rien que l\'atelier n\'ait à savoir (adresse IP…)');
+    // Un défaut publié par le socle : dit en mots.
+    await publier(socle, 'terrarium/terraA1B2C3/zone2/etat', JSON.stringify({ temp: 0, consigne: 28, defaut: '1', defaut_libelle: 'SONDE' }), true);
+    r = await enLigne(jJean);
+    assert.deepEqual(r.donnees.socles[0].zones[1], { temp: 0, consigne: 28, defaut: 'SONDE' });
+    // Au registre : son état et son étape accompagnent la réponse.
+    await appel(P, 'PUT', '/api/atelier/socles/terraA1B2C3', { socle: { id: 'terraA1B2C3', etape: 5, etat: 'expedie', liaison: 'serveur', maj: 1 }, base: 0 }, jJean);
+    r = await enLigne(jNoe);
+    assert.deepEqual(r.donnees.socles[0].registre, { etat: 'expedie', etape: 5 }, 'expédié mais de retour sur le banc : un administrateur le voit');
+    r = await enLigne(jJean);
+    assert.deepEqual(r.donnees.socles, [], 'expédié : plus du ressort du rôle atelier, même sans compte client');
+    // Repris par un administrateur (en ligne, sans USB) : au journal d'audit, comme sa sortie.
+    const cur = s.atelier.socle('terraA1B2C3');
+    r = await appel(P, 'PUT', '/api/atelier/socles/terraA1B2C3', { base: cur.rev, socle: { ...cur, etat: 'actif', etape: 3, maj: 2, reprise: { t: Date.now(), de: 'expedie' } } }, jNoe);
+    assert.equal(r.status, 200);
+    const j = s.audit.lire({ limite: 5 }).find(e => e.action === 'atelier.reprendre');
+    assert.ok(j && j.cible === 'terraA1B2C3' && j.qui === 'noe@exemple.fr' && j.details.par === 'en ligne, sans USB', 'la reprise d\'un socle expédié est tracée');
+    r = await enLigne(jJean);
+    assert.deepEqual(r.donnees.socles.map(x => x.id), ['terraA1B2C3'], 'de retour en montage : le rôle atelier le revoit');
+    socle.end(true);
+  });
+
+  await t.test('les socles des clients n\'y sont jamais ; ceux du compte qui demande, si', async () => {
+    const chezClient = await brancher('terraB2C3D4');
+    s.comptes.attribuerSocle('client@exemple.fr', 'terraB2C3D4');
+    let r = await enLigne(jJean);
+    assert.ok(!r.donnees.socles.some(x => x.id === 'terraB2C3D4'), 'rattaché à un client : hors du ressort de l\'atelier');
+    assert.equal(r.donnees.clients, undefined);
+    r = await enLigne(jNoe);
+    assert.ok(!r.donnees.socles.some(x => x.id === 'terraB2C3D4'), 'un administrateur ne le voit pas non plus ici');
+    assert.equal(r.donnees.clients, 1, 'il apprend seulement qu\'il y en a un');
+    // Le socle d'essai d'un membre de l'équipe, rattaché à son propre compte.
+    const aJean = await brancher('terraC3D4E5');
+    s.comptes.attribuerSocle('jean@exemple.fr', 'terraC3D4E5');
+    r = await enLigne(jJean);
+    assert.equal(r.donnees.socles.find(x => x.id === 'terraC3D4E5').aMoi, true, 'le sien : proposé, et dit');
+    r = await enLigne(jNoe);
+    assert.ok(!r.donnees.socles.some(x => x.id === 'terraC3D4E5'), 'celui d\'un autre compte : non');
+    assert.equal(r.donnees.clients, 2);
+    r = await enLigne(ADMIN);
+    assert.ok(!r.donnees.socles.some(x => ['terraB2C3D4', 'terraC3D4E5'].includes(x.id)), 'le jeton d\'administration n\'a pas de socle à lui');
+    // Détaché du client, le socle revient à l'atelier.
+    s.comptes.retirerSocle('client@exemple.fr', 'terraB2C3D4');
+    r = await enLigne(jJean);
+    assert.ok(r.donnees.socles.some(x => x.id === 'terraB2C3D4'));
+    for (const c of [chezClient, aJean]) c.end(true);
+  });
+
+  await t.test('débranché ou muet : il quitte la liste', async () => {
+    const socle = await brancher('terraD4E5F6');
+    assert.ok((await enLigne(jJean)).donnees.socles.some(x => x.id === 'terraD4E5F6'));
+    // Sans signe depuis trois minutes (coupure que le broker n'a pas encore vue).
+    const vu = s.broker.flotte.terraD4E5F6.vu;
+    s.broker.flotte.terraD4E5F6.vu = Date.now() - 4 * 60000;
+    assert.ok(!(await enLigne(jJean)).donnees.socles.some(x => x.id === 'terraD4E5F6'), 'muet depuis plus de trois minutes');
+    s.broker.flotte.terraD4E5F6.vu = vu;
+    await publier(socle, 'terrarium/terraD4E5F6/statut', 'hors ligne', true);
+    assert.ok(!(await enLigne(jJean)).donnees.socles.some(x => x.id === 'terraD4E5F6'), 'hors ligne');
+    socle.end(true);
+  });
+
+  await t.test('repris par l\'atelier : au registre, il s\'ouvre sur le broker au rôle atelier', async () => {
+    const socle = await brancher('terraE5F6A7');
+    await abonner(socle, 'terrarium/terraE5F6A7/cmd');
+    const jean = await clientMqtt(s.portMqtt, 'jean@exemple.fr', jJean);
+    assert.equal(await abonner(jean, 'terrarium/terraE5F6A7/#'), 128, 'vu en ligne, mais pas encore au registre : fermé');
+    const r = await appel(P, 'PUT', '/api/atelier/socles/terraE5F6A7', { base: 0, socle: { id: 'terraE5F6A7', etape: 3, etat: 'actif', liaison: 'serveur', maj: 1,
+      reprise: { t: Date.now(), de: 'inconnu' }, journal: [{ t: 1, texte: 'Repris en ligne sur le 12 V, sans USB' }] } }, jJean);
+    assert.equal(r.status, 200);
+    assert.equal(r.donnees.socle.reprise.de, 'inconnu', 'la fiche garde d\'où vient le socle');
+    assert.equal(await abonner(jean, 'terrarium/terraE5F6A7/#'), 0, 'repris : ouvert');
+    assert.ok(await jusqua(() => jean.recu.some(m => m.sujet === 'terrarium/terraE5F6A7/statut' && m.charge === 'en ligne')), 'sa présence retenue arrive');
+    assert.equal(await publier(jean, 'terrarium/terraE5F6A7/cmd', '{"req":"r1","action":"etat"}'), true);
+    assert.ok(await jusqua(() => socle.recu.some(m => m.charge.includes('"r1"'))), 'la commande atteint le socle');
+    assert.deepEqual((await enLigne(jJean)).donnees.socles.find(x => x.id === 'terraE5F6A7').registre, { etat: 'actif', etape: 3 });
+    for (const c of [socle, jean]) c.end(true);
   });
 });

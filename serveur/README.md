@@ -290,7 +290,23 @@ console, ou `utilisateur atelier <login> oui`) —, elle partage son registre ic
 - `PUT /api/atelier/lots/:id {nom, cree}`, `PUT|DELETE /api/atelier/wifi
   {ssid, motDePasse}` (chiffré AES-256-GCM par une clé tirée de
   `ADMIN_JETON`, hors des données sauvegardées ; un autre jeton le rend
-  illisible : il est alors à ressaisir), `POST /api/atelier/alertes {email}`.
+  illisible : il est alors à ressaisir), `POST /api/atelier/alertes {email}` ;
+- `GET /api/atelier/en-ligne` : les socles alimentés et reliés à ce serveur que
+  l'atelier peut reprendre sans USB (essais de chauffe, rodage) — ceux que
+  personne ne possède et ceux du compte qui demande, avec ce que chacun publie
+  lui-même (`version`, `proto`, `uptime`, `rssi`, `zones` : température,
+  consigne, défaut) et sa place au registre (`registre` : état, étape, ou
+  `null`). Les socles des clients n'y figurent jamais ; un socle expédié, même
+  sans compte client, n'est rendu qu'à un administrateur, qui apprend aussi
+  combien de socles en ligne sont chez des clients (`clients`). Un socle compte
+  comme en ligne tant que son statut le dit et qu'il a publié depuis moins de
+  trois minutes.
+
+Ces écritures viennent d'une page servie ailleurs (l'application, sur son
+origine) : la pré-vérification CORS annonce donc `PUT` avec `GET`, `POST` et
+`DELETE`, pour les seules origines de `ORIGINES`. Sans `PUT`, le navigateur
+bloquait fiches, lots et Wi-Fi du banc : le registre restait vide, aucun rodage
+n'était surveillé ici, et le rôle atelier ne voyait aucun socle sur le broker.
 
 Le **rôle atelier** n'ouvre que cela, plus la création du compte d'appareil
 d'un socle sans propriétaire (`POST /api/admin/appareils`) et, sur le broker,
@@ -307,7 +323,8 @@ réussi ou échoué, incident, socle disparu plus de `DELAI_HORS_LIGNE_MIN` —
 groupées sur deux minutes : un e-mail par membre (sauf s'il les a coupées) et
 une notification sur ses navigateurs abonnés (`page: 'atelier'`, l'appui ouvre
 l'atelier sur le socle). L'expédition d'un socle et le Wi-Fi du banc entrent au
-journal d'audit (`atelier.expedier`, `atelier.wifi`).
+journal d'audit (`atelier.expedier`, `atelier.reprendre` quand un socle expédié
+revient en montage, `atelier.wifi`).
 
 ## Journal d'audit
 
@@ -397,9 +414,12 @@ export, effacement), client SMTP contre un faux serveur, journal d'audit
 par clé de session contre un socle factice aux règles du firmware, transfert,
 échéance, rôles, frise), carnet du mois par e-mail (mois couvert, résumé,
 texte, envoi du 1er, routes du titulaire), atelier (rôle, registre partagé,
-conflits, Wi-Fi chiffré, broker, rodage surveillé, alertes groupées) — sur des
+conflits, Wi-Fi chiffré, broker, rodage surveillé, alertes groupées, socles en
+ligne à reprendre, pré-vérification CORS des écritures) — sur des
 ports éphémères. Et depuis
 `outils/` : `node test-serveur.js` fait tourner la vraie application (jsdom,
 son propre client MQTT) contre le vrai serveur ; `node test-compte.js`,
 `node test-console.js` et `node test-support.js` (application, console et socle
-simulé ensemble) ouvrent l'application et la console dans Chromium.
+simulé ensemble) ouvrent l'application et la console dans Chromium ;
+`node test-atelier-serveur.js` y ouvre la page Atelier servie d'une autre
+origine que le serveur, comme en production.

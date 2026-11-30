@@ -23,7 +23,12 @@
      redémarrages, défauts et coupures, et conclut à la fin, page fermée ou
      non. L'équipe de l'atelier (administrateurs, rôle atelier) est prévenue par
      e-mail et sur ses navigateurs abonnés : fin de rodage, incident, socle
-     disparu. Les alertes proches sont groupées en un seul message. */
+     disparu. Les alertes proches sont groupées en un seul message.
+   - Socles en ligne : un socle déjà réglé (monté ici ou ailleurs, réparé, de
+     retour) qu'on rebranche sur le 12 V rejoint ce serveur sans repasser par
+     l'USB. La page les demande ici pour les reprendre aux essais de chauffe
+     ou au rodage : ceux que personne ne possède, et ceux du compte qui
+     demande. Les socles des clients n'y sont jamais. */
 
 const fs = require('fs');
 const path = require('path');
@@ -40,6 +45,9 @@ const ETATS = ['actif', 'pret', 'expedie', 'cote'];
 const ATTENTE_FIN_MS = 30 * 60000;
 // Santé publiée chaque minute : plus vieille que cela, le socle n'est plus là.
 const SANTE_FRAICHE_MS = 5 * 60000;
+// Un socle publie au moins chaque minute (santé, état des zones) : sans signe
+// depuis trois minutes, il n'est plus compté parmi les socles en ligne.
+const PRESENCE_MS = 3 * 60000;
 
 const deux = n => String(n).padStart(2, '0');
 function duree(ms) {
@@ -180,6 +188,11 @@ class Atelier {
     if (fiche.etat === 'expedie' && (!cur || cur.etat !== 'expedie') && this.audit) {
       this.audit.noter({ qui, action: 'atelier.expedier', cible: id, details: fiche.lot ? { lot: fiche.lot } : null });
     }
+    // Un socle sorti de l'atelier qui y revient (repris en ligne sans USB, ou
+    // repassé par la console) : au journal d'audit, comme sa sortie.
+    if (cur && cur.etat === 'expedie' && fiche.etat !== 'expedie' && this.audit) {
+      this.audit.noter({ qui, action: 'atelier.reprendre', cible: id, details: { par: fiche.reprise ? 'en ligne, sans USB' : 'console' } });
+    }
     // Un socle sorti du rodage n'a plus d'alerte « hors ligne » en attente.
     if (!Atelier.enRodage(fiche)) this.oublierAbsence(id);
     return { socle: fiche };
@@ -299,6 +312,51 @@ class Atelier {
     };
   }
 
+  // Les socles en ligne que l'atelier peut reprendre sans USB : alimentés,
+  // reliés à ce serveur, et à personne d'autre — sans propriétaire (jamais
+  // rattachés à un client), ou rattachés au compte qui demande. Pour chacun,
+  // ce qu'il a publié lui-même (version, durée de marche, mesures, défauts) et
+  // où il en est au registre. Les socles des clients ne sont pas du ressort de
+  // l'atelier : ils n'y figurent pas, et seul un administrateur apprend
+  // combien il y en a (pour ne pas chercher un socle resté sur un compte). Un
+  // socle expédié que son acheteur n'a rattaché à aucun compte reste le sien :
+  // le rôle atelier ne le voit pas non plus ; un administrateur, qui a déjà
+  // toute la flotte dans la console, le voit (socle de retour sur le banc).
+  enLigne(qui = {}) {
+    const flotte = (this.broker && this.broker.flotte) || {};
+    const maintenant = this.maintenant();
+    const login = qui.login ? String(qui.login).toLowerCase() : null;
+    const nombre = x => (x !== null && x !== undefined && x !== '' && Number.isFinite(Number(x)) ? Number(x) : null);
+    const socles = [];
+    let clients = 0;
+    for (const [id, f] of Object.entries(flotte)) {
+      if (!ID.test(id) || f.statut !== 'en ligne' || maintenant - (f.vu || 0) > PRESENCE_MS) continue;
+      const proprietaires = this.comptes ? this.comptes.proprietaires(id) : [];
+      const aMoi = !!login && proprietaires.some(u => String(u.login).toLowerCase() === login);
+      if (proprietaires.length && !aMoi) { clients++; continue; }
+      const s = f.sante || {}, fiche = this.d.socles[id];
+      if (fiche && fiche.etat === 'expedie' && qui.role !== 'admin' && !aMoi) continue;
+      const zones = [];
+      for (const [i, z] of Object.entries(f.zones || {})) {
+        if (!z || typeof z !== 'object' || !(+i >= 0 && +i < 8)) continue;
+        const d = defautDe(z);
+        zones[+i] = { temp: nombre(z.temp), consigne: nombre(z.consigne), defaut: d ? texteCourt(d, 60) : null };
+      }
+      socles.push({
+        id, vu: f.vu || null,
+        version: typeof s.version === 'string' ? texteCourt(s.version, 24) : null,
+        proto: nombre(s.proto),
+        uptime: typeof s.uptime === 'number' ? Math.max(0, Math.round(s.uptime + (maintenant - (f.santeRecue || maintenant)) / 1000)) : null,
+        rssi: nombre(s.rssi),
+        zones: Array.from(zones, z => z || null),
+        registre: fiche ? { etat: fiche.etat || null, etape: fiche.etape || null } : null,
+        ...(aMoi ? { aMoi: true } : {})
+      });
+    }
+    socles.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    return { t: maintenant, socles, ...(qui.role === 'admin' ? { clients } : {}) };
+  }
+
   // Les rodages arrivés à terme : verdict du serveur. Appelé chaque minute.
   tourner() {
     const maintenant = this.maintenant();
@@ -336,6 +394,7 @@ class Atelier {
       return api.json(res, 200, { ...this.vue(url.searchParams.get('depuis')),
         moi: { login: qui.login, role: qui.role, alertes: u ? this.comptes.alertesAtelier(u) : null } });
     }
+    if (methode === 'GET' && chemin === '/api/atelier/en-ligne') return api.json(res, 200, this.enLigne(qui));
     const mS = /^\/api\/atelier\/socles\/(terra[0-9A-Za-z]{6})$/.exec(chemin);
     if (mS && methode === 'PUT') {
       const d = await api.lireJson(req);

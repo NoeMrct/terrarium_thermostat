@@ -258,7 +258,10 @@ class Api {
       res.setHeader('Access-Control-Allow-Origin', origine);
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
-      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+      // PUT : le registre de l'atelier (fiches, lots, Wi-Fi du banc). Sans lui,
+      // le navigateur bloquait ces écritures depuis une page servie ailleurs
+      // (Netlify) : le registre restait vide et aucun rodage n'était surveillé.
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
       res.setHeader('Access-Control-Max-Age', '600');
     }
   }

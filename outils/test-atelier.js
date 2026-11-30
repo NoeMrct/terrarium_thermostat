@@ -12,7 +12,12 @@
    seul : Wi-Fi proposé par le socle (Improv), sondes enchaînées, étiquette
    imprimée d'office, carte branchée qui lance son étape, registre partagé
    entre deux postes par un faux serveur (révisions, conflits, Wi-Fi commun,
-   rodage conclu par le serveur), rôle atelier.
+   rodage conclu par le serveur), rôle atelier. Enfin les socles déjà en
+   ligne sur le 12 V : vus sur le broker de l'atelier ou listés par le
+   serveur, repris sans USB aux essais de chauffe et au rodage (code
+   d'appairage tapé et vérifié par le socle, rodage seul sans lui, retours en
+   arrière, fin de contrôle sans toucher au socle), et le registre partagé
+   quand le serveur ne prend pas les écritures.
 
      node test-atelier.js
    ============================================================================= */
@@ -170,11 +175,17 @@ class Client extends EventEmitter {
     setTimeout(() => { this.connected = true; b.clients.add(this); this.emit('connect'); }, 5);
   }
   recevoir(sujet, charge, retain) { if (this.connected) this.emit('message', sujet, { toString: () => charge }, { retain }); }
-  subscribe(l) {
+  // Le verdict de chaque abonnement est rendu comme par mqtt.js (0 accordé,
+  // 128 refusé) : le serveur refuse un socle qui n'est pas à son registre.
+  subscribe(l, cb) {
+    const codes = [];
     for (const f of [].concat(l)) {
+      if (this.b.refuse && this.b.refuse(f)) { codes.push(128); this.b.refus = (this.b.refus || 0) + 1; continue; }
+      codes.push(0);
       this.subs.push(f);
       for (const [s, c] of this.b.retenus) if (correspond(f, s)) setTimeout(() => this.recevoir(s, c, true), 1);
     }
+    if (typeof cb === 'function') setTimeout(() => cb(null, codes), 2);
   }
   unsubscribe(l) { const x = [].concat(l); this.subs = this.subs.filter(f => !x.includes(f)); }
   publish(sujet, charge, opts, cb) { this.b.publier(sujet, String(charge), !!(opts && opts.retain)); if (typeof cb === 'function') cb(); }
@@ -200,6 +211,7 @@ class SocleBanc {
     this.b.publier(`${this.base}/sante`, JSON.stringify({ proto: 4, uptime: this.uptime, reset: 'mise sous tension', ...(this.version ? { version: this.version } : {}) }), true);
     this.zones.forEach((z, i) => this.b.publier(`${this.base}/zone${i + 1}/etat`, JSON.stringify(z), true));
   }
+  horsLigne() { this.b.publier(`${this.base}/statut`, 'hors ligne', true); }
   repondre(req, ok, corps) { this.b.publier(`${this.base}/reponse`, JSON.stringify({ req, ok, ...corps }), false); }
   commande(charge) {
     let d = JSON.parse(charge);
@@ -214,6 +226,8 @@ class SocleBanc {
     const z = d.z;
     switch (d.action) {
       case 'etat': return this.repondre(d.req, true, { uptime: this.uptime, zones: this.zones.map(x => ({ temp: x.temp, consigne: x.consigne, defaut: x.defaut === '1' ? x.defaut_libelle : null })) });
+      // Lecture des réglages généraux : elle exige le code (comme protocole.cpp), sans effet.
+      case 'globaux': this.globaux = (this.globaux || 0) + 1; return this.repondre(d.req, true, { amperes: 3, watts: 20, volts: 12 });
       case 'sondes': return this.repondre(d.req, true, { sondes: {
         sondes: this.roms.map(r => ({ rom: r, temp: this.tempsSondes[r], zone: this.liaisons.indexOf(r) })), parasite: false,
         liaisons: this.liaisons.map(r => (r ? { rom: r, presente: true } : null)),
@@ -337,6 +351,9 @@ async function regler(a, r) {
 function fauxServeurAtelier(SERVEUR) {
   const comptes = { 'noe@exemple.fr': { admin: true, atelier: false }, 'jean@exemple.fr': { admin: false, atelier: true }, 'client@exemple.fr': { admin: false, atelier: false } };
   const sessions = new Map(), d = { rev: 0, socles: {}, lots: {}, wifi: null }, requetes = [];
+  // enLigne : ce que /api/atelier/en-ligne rend (null : serveur d'avant cette
+  // route). ecritureBloquee : les PUT échouent comme sous un refus CORS.
+  const options = { enLigne: [], clients: undefined, ecritureBloquee: false };
   let code = null;
   const fetch = async (url, o = {}) => {
     const u = new URL(url, 'https://atelier.exemple.fr/');
@@ -361,6 +378,12 @@ function fauxServeurAtelier(SERVEUR) {
     const c = comptes[qui];
     if (u.pathname === '/api/moi') return rep(200, { login: qui, admin: c.admin, atelier: c.admin || c.atelier });
     if (!(c.admin || c.atelier)) return rep(403, { erreur: 'réservé à l\'atelier' });
+    if (methode === 'PUT' && options.ecritureBloquee) throw new TypeError('Failed to fetch');
+    if (u.pathname === '/api/atelier/en-ligne') {
+      if (!options.enLigne) return rep(404, { erreur: 'route inconnue' });
+      return rep(200, { t: Date.now(), socles: options.enLigne.map(x => ({ ...x, registre: d.socles[x.id] ? { etat: d.socles[x.id].etat, etape: d.socles[x.id].etape } : null })),
+        ...(c.admin && options.clients !== undefined ? { clients: options.clients } : {}) });
+    }
     if (u.pathname === '/api/admin/appareils') return rep(201, { id: corps.id, motDePasse: 'mdpAppareil88' });
     if (u.pathname === '/api/atelier/registre') {
       const depuis = +u.searchParams.get('depuis') || 0;
@@ -384,7 +407,7 @@ function fauxServeurAtelier(SERVEUR) {
   };
   // Le serveur écrit lui-même une fiche (rodage conclu) : révision nouvelle.
   const ecrire = (id, f) => { d.socles[id] = { ...d.socles[id], ...f, rev: ++d.rev, par: 'serveur' }; };
-  return { fetch, d, requetes, sessions, comptes, ecrire };
+  return { fetch, d, requetes, sessions, comptes, ecrire, options };
 }
 // Connexion d'un poste par le code reçu « par e-mail ».
 async function connecter(a, email) {
@@ -1058,6 +1081,294 @@ async function connecter(a, email) {
   pb19.$('#r-sans-rodage').checked = true;
   await pb19.soumettre(pb19.$('#form-reglages'));
   verifier('réglage « sans rodage » enregistré', pb19.A.registre().reglages.sansRodage === true && pb19.$('#reglages').hidden);
+
+  titre('20. Socles déjà en ligne sur le 12 V : vus sur le broker de l\'atelier, repris sans USB');
+  const brokerL = new Broker();
+  // Tout ce qui part vers un socle : pour vérifier qu'un code d'appairage n'y passe jamais en clair.
+  const commandes = [];
+  const publierL = brokerL.publier.bind(brokerL);
+  brokerL.publier = (sujet, charge, retenu) => { if (/\/cmd$/.test(sujet)) commandes.push(charge); return publierL(sujet, charge, retenu); };
+  const la = creerAtelier({ broker: brokerL });
+  await regler(la, REGLAGES);
+  await jusqua(() => la.A._connecte());
+  const journalDe = r => (r.journal || []).map(j => j.texte).join(' | ');
+  const saisirCode = async (a, id, valeur) => {
+    await jusqua(() => !!a.$(`#code-${id}`), 3000);
+    a.$(`#code-${id}`).value = valeur;
+    await a.soumettre(a.$('#fiche form[data-form="code"]'));
+  };
+  verifier('rien en ligne : ni avis, ni banc', la.$('#avis-en-ligne').hidden && la.$('#banc').hidden);
+  // Un socle déjà réglé, jamais passé par cet atelier, sondes déjà liées, rebranché sur le 12 V.
+  const s1 = new SocleBanc(brokerL, { id: 'terraL1L1L1', code: 'ABCDEFGHJKLMNPQRSTUVWXYZ', version: '3.5.2', dureeIdent: 100 });
+  s1.liaisons = [...s1.roms];
+  s1.enLigne();
+  verifier('un socle rebranché : annoncé en tête de la liste des socles', await jusqua(() => !la.$('#avis-en-ligne').hidden, 3000)
+    && /^1 socle en ligne sur le 12 V, hors du banc$/.test(la.texte('#avis-en-ligne')), la.texte('#avis-en-ligne'));
+  verifier('… et montré à part sur le banc : identifiant, provenance, firmware, durée de marche', !la.$('#banc').hidden && !la.$('#detectes').hidden && la.$('#banc-suivis').hidden
+    && /terraL1L1L1/.test(la.texte('#detectes-grille')) && /jamais passé par cet atelier/.test(la.texte('#detectes-grille'))
+    && /firmware 3\.5\.2/.test(la.texte('#detectes-grille')) && /en marche depuis 10 min/.test(la.texte('#detectes-grille')), la.texte('#detectes-grille'));
+  verifier('rien n\'entre au registre tant qu\'on ne le reprend pas', !la.A.registre().socles[s1.id] && !commandes.length);
+  await la.cliquer('#avis-en-ligne');
+  verifier('l\'avis mène au banc', la.w.document.activeElement === la.$('#banc'));
+  await la.cliquer('#detectes-grille [data-action="tester-en-ligne"]');
+  const rl1 = () => la.A.registre().socles[s1.id];
+  verifier('« Tester sans USB » : au registre et sur le banc, sans passer par la console', rl1() && rl1().etat === 'actif' && rl1().liaison === 'broker'
+    && rl1().reprise.de === 'inconnu' && rl1().firmware === '3.5.2' && rl1().proto === 4 && /Fermée/.test(la.texte('#etat-console')), rl1() && JSON.stringify(rl1().reprise));
+  verifier('sans mesure connue de ses zones : les sondes d\'abord', rl1().etape === 2 && /sondes à lier d'abord/.test(journalDe(rl1())) && /jamais passé par cet atelier/.test(journalDe(rl1())));
+  verifier('il passe parmi les socles suivis, l\'avis s\'efface', await jusqua(() => la.$('#avis-en-ligne').hidden && la.texte('#banc-grille').includes(s1.id) && !la.texte('#detectes-grille').includes(s1.id), 3000));
+  verifier('son code n\'est pas sur ce poste : la fiche le demande, sans erreur ni commande', await jusqua(() => !!la.$('#fiche form[data-form="code"]'), 3000)
+    && !la.$('#fiche [data-action="identifier"]') && !!la.$('#fiche [data-action="reprendre-ici"]') && s1.refus === 0 && !commandes.length && !la.$('#message').classList.contains('erreur'));
+  await saisirCode(la, s1.id, 'ABCDEF-GHJKLM');
+  verifier('code incomplet : dit sur place, rien n\'est envoyé', await jusqua(() => /24 caractères \(12 ici\)/.test(la.texte('#fiche .erreur-code')), 2000) && !commandes.length);
+  await saisirCode(la, s1.id, 'ZZZZZZ-ZZZZZZ-ZZZZZZ-ZZZZZZ');
+  verifier('mauvais code : c\'est le socle qui le refuse', await jusqua(() => /Code refusé par le socle/.test(la.texte('#fiche .erreur-code')), 4000) && s1.refus === 1 && !rl1().code);
+  verifier('la saisie reste dans le champ après le refus', la.$(`#code-${s1.id}`).value === 'ZZZZZZ-ZZZZZZ-ZZZZZZ-ZZZZZZ');
+  // Une mesure qui arrive redessine la fiche : ce qui est tapé ne s'efface pas.
+  la.$(`#code-${s1.id}`).value = 'ABCDEF-GH';
+  la.$(`#code-${s1.id}`).focus();
+  brokerL.publier(`${s1.base}/zone1/etat`, JSON.stringify({ ...s1.zones[0], temp: 24.6 }), false);
+  await attendre(150);
+  verifier('une mesure redessine la fiche : la saisie en cours et le focus restent', la.$(`#code-${s1.id}`).value === 'ABCDEF-GH' && la.w.document.activeElement === la.$(`#code-${s1.id}`));
+  await saisirCode(la, s1.id, `https://app.exemple.fr/#a/terraZZZZZZ/${s1.code}`);
+  verifier('lien du QR d\'un autre socle : refusé sans rien envoyer', await jusqua(() => /celui de terraZZZZZZ, pas de terraL1L1L1/.test(la.texte('#fiche .erreur-code')), 2000) && s1.refus === 1);
+  await saisirCode(la, s1.id, 'abcdef-ghjklm npqrst-uvwxyz');
+  verifier('bon code (minuscules, tirets, espace) : vérifié par le socle, gardé sur ce poste', await jusqua(() => rl1().code === s1.code, 4000) && s1.globaux === 1 && s1.refus === 1
+    && /vérifié par le socle/.test(journalDe(rl1())));
+  verifier('aucun code n\'est passé en clair sur le broker (commandes signées)', commandes.length >= 2 && !commandes.some(c => c.includes(s1.code) || c.includes('ZZZZZZZZ') || /"jeton"/.test(c)));
+  verifier('sondes déjà liées dans le socle : relevées, place aux essais de chauffe', await jusqua(() => rl1().etape === 3 && rl1().sondes.length === 2, 4000)
+    && rl1().sondes[0].rom === s1.roms[0] && rl1().sondes[1].zone === 2 && /Sondes déjà liées dans le socle/.test(journalDe(rl1())));
+  await la.cliquer('#fiche [data-action="essais"]');
+  verifier('essais de chauffe réussis, rodage lancé (suivi par cette page, sur ce broker)', await jusqua(() => rl1().etape === 4 && rl1().rodage, 8000)
+    && await jusqua(() => /Cette page note/.test(la.texte('#fiche')), 2000) && s1.refus === 1);
+  // Retours en arrière sans USB : du rodage aux essais, des essais aux sondes.
+  await la.cliquer('#fiche [data-action="refaire-essais"]');
+  verifier('« Refaire les essais de chauffe » depuis le rodage : étape 3, rodage arrêté', rl1().etape === 3 && !rl1().rodage && rl1().chauffe.length === 0
+    && /Retour aux essais de chauffe \(rodage arrêté\)/.test(journalDe(rl1())));
+  await la.cliquer('#fiche [data-action="revoir-sondes"]');
+  verifier('« Revoir les sondes » : étape 2, à identifier de nouveau', rl1().etape === 2 && rl1().sondes.length === 0
+    && await jusqua(() => !!la.$('#fiche [data-action="identifier"][data-zone="1"]') && la.A.vif(s1.id).inventaire, 3000));
+  await attendre(150);
+  verifier('… sans saut d\'office vers les essais (les liaisons ne sont relevées qu\'à la reprise)', rl1().etape === 2);
+  await la.cliquer('#fiche [data-action="identifier"][data-zone="1"]');
+  verifier('zones identifiées de nouveau : étape 3', await jusqua(() => rl1().etape === 3 && rl1().sondes.length === 2, 10000));
+  await la.cliquer('#fiche [data-action="essais"]');
+  await jusqua(() => rl1().etape === 4 && rl1().rodage, 8000);
+  s1.uptime = 3 * 3600;
+  rl1().rodage.debut = Date.now() - 2 * 3600000; rl1().rodage.fin = Date.now() - 1000;
+  await la.A._surveiller();
+  verifier('rodage réussi : prêt', rl1().etat === 'pret' && rl1().rodage.verdict && rl1().rodage.verdict.ok, rl1().rodage.verdict && rl1().rodage.verdict.texte);
+  la.A.choisir(s1.id);
+  verifier('socle jamais vu de l\'atelier : l\'étiquette comme un neuf, ou « Contrôle terminé »', await jusqua(() => !!la.$('#fiche [data-action="fin-controle"]'), 3000)
+    && !!la.$('#fiche [data-action="preparer"]') && !la.$('#fiche details [data-action="preparer"]') && /btn-secondaire/.test(la.$('#fiche [data-action="fin-controle"]').className));
+  verifier('prêt mais pas encore préparé : « Refaire les essais de chauffe » reste offert', !!la.$('#fiche [data-action="refaire-essais"]'));
+  const envoyees = commandes.length;
+  await la.cliquer('#fiche [data-action="fin-controle"]');
+  verifier('« Contrôle terminé » : sorti du banc sans rien envoyer au socle, code effacé de ce poste', rl1().etat === 'expedie' && !rl1().code && !rl1().reprise && rl1().expedition.controle > 0
+    && commandes.length === envoyees && !s1.expedition && !la.w.localStorage.getItem('terrarium.atelier.v1').includes(s1.code) && /repart tel quel/.test(journalDe(rl1())));
+  await la.cliquer('[data-filtre="expedies"]');
+  verifier('la liste dit « Contrôlé le … », pas « Expédié »', await jusqua(() => /Contrôlé le \d\d\/\d\d/.test(la.texte('#liste-socles')), 2000) && !/Expédié le/.test(la.texte('#liste-socles')));
+  await la.cliquer('[data-filtre="actifs"]');
+  // Toujours alimenté : en ligne, mais sorti de l'atelier. Rangé à part, replié, hors de l'avis.
+  verifier('toujours en ligne mais sorti de l\'atelier : rangé à part, replié', await jusqua(() => !la.$('#detectes-autres').hidden && /^1 autre en ligne : expédié ou écarté$/.test(la.texte('#detectes-autres summary')), 3000)
+    && !la.$('#detectes-autres').open && la.$('#avis-en-ligne').hidden && la.texte('#detectes-grille') === '' && /Contrôler sans USB/.test(la.texte('#detectes-autres-grille')), la.texte('#detectes-autres summary'));
+  const sortie1 = { ...rl1().expedition };
+  await la.cliquer('#detectes-autres-grille [data-action="tester-en-ligne"]');
+  verifier('« Contrôler sans USB » un socle sorti : aux essais (ses sondes sont connues), ce qu\'il était reste noté', rl1().etat === 'actif' && rl1().etape === 3
+    && rl1().reprise.de === 'expedie' && rl1().reprise.expedition.controle === sortie1.controle && !rl1().expedition && !rl1().code);
+  await la.cliquer('#fiche [data-action="annuler-reprise"]');
+  verifier('« Annuler la reprise » : il retrouve sa place, à l\'identique', rl1().etat === 'expedie' && !rl1().reprise
+    && rl1().expedition.date === sortie1.date && rl1().expedition.controle === sortie1.controle && /Reprise annulée/.test(journalDe(rl1())));
+  // Sans le code d'appairage : pas d'essai de chauffe, mais le rodage, qui ne fait qu'observer.
+  await jusqua(() => !!la.$('#detectes-autres-grille [data-action="tester-en-ligne"]'), 3000);
+  await la.cliquer('#detectes-autres-grille [data-action="tester-en-ligne"]');
+  verifier('repris : ce que l\'on vient de voir de lui tient lieu d\'état (pas de « socle absent »)', la.A.vif(s1.id).enLigne === true);
+  await jusqua(() => !!la.$('#fiche [data-action="rodage-seul"]'), 3000);
+  const signees = commandes.length;
+  await la.cliquer('#fiche [data-action="rodage-seul"]');
+  verifier('sans le code : le rodage seul part, c\'est noté, aucune commande signée n\'est tentée', rl1().etape === 4 && !!rl1().rodage && rl1().chauffe.length === 0
+    && /Essais de chauffe non faits \(code d'appairage absent de ce poste\)/.test(journalDe(rl1())) && commandes.length === signees);
+  s1.uptime = 5 * 3600;
+  rl1().rodage.debut = Date.now() - 2 * 3600000; rl1().rodage.fin = Date.now() - 1000;
+  await la.A._surveiller();
+  la.A.choisir(s1.id);
+  verifier('… et se conclut sans le code (lecture de l\'état)', rl1().etat === 'pret' && rl1().rodage.verdict.ok && s1.refus === 1, rl1().rodage.verdict && rl1().rodage.verdict.texte);
+  verifier('socle qui était sorti : « Contrôle terminé » d\'abord, la préparation d\'un neuf repliée', await jusqua(() => !!la.$('#fiche [data-action="fin-controle"]'), 3000)
+    && !/btn-secondaire/.test(la.$('#fiche [data-action="fin-controle"]').className) && !!la.$('#fiche details [data-action="preparer"]')
+    && /il oubliera son Wi-Fi/.test(la.texte('#fiche details summary')));
+  await la.cliquer('#fiche [data-action="fin-controle"]');
+  verifier('contrôle terminé : sa première sortie reste datée, le contrôle aussi', rl1().etat === 'expedie' && rl1().expedition.date === sortie1.date && rl1().expedition.controle >= sortie1.controle);
+
+  // Écarter un socle en service que ce poste ne veut plus voir proposé ; débranché, il disparaît.
+  const s2 = new SocleBanc(brokerL, { id: 'terraL2L2L2', code: 'BBBBBBCCCCCCDDDDDDEEEEEE', version: '3.5.1' });
+  s2.enLigne();
+  verifier('un second socle en ligne', await jusqua(() => /terraL2L2L2/.test(la.texte('#detectes-grille')) && !la.$('#avis-en-ligne').hidden, 3000));
+  await la.cliquer('#detectes-grille [data-action="ignorer"]');
+  verifier('« Écarter » : hors de la liste et de l\'avis, replié avec les autres, retenu sur ce poste', await jusqua(() => la.texte('#detectes-grille') === '' && la.$('#avis-en-ligne').hidden, 2000)
+    && /^2 autres en ligne : expédiés ou écartés$/.test(la.texte('#detectes-autres summary')) && JSON.parse(la.w.localStorage.getItem('terrarium.atelier.v1')).ignores.includes(s2.id), la.texte('#detectes-autres summary'));
+  const lb = creerAtelier({ broker: brokerL, stockage: { 'terrarium.atelier.v1': la.w.localStorage.getItem('terrarium.atelier.v1') } });
+  verifier('… et encore après un rechargement', lb.A.registre().ignores.includes(s2.id));
+  await la.cliquer('#detectes-autres-grille [data-action="ne-plus-ignorer"]');
+  verifier('« Ne plus écarter » : de retour dans la liste', await jusqua(() => /terraL2L2L2/.test(la.texte('#detectes-grille')) && !la.$('#avis-en-ligne').hidden, 2000));
+  s2.horsLigne();
+  verifier('débranché : il quitte la liste', await jusqua(() => !/terraL2L2L2/.test(la.texte('#banc')) && la.$('#avis-en-ligne').hidden, 3000));
+  await la.cliquer('#detectes-autres-grille [data-action="tester-en-ligne"]');
+  await attendre(60);
+  s1.horsLigne();
+  verifier('un socle repris qu\'on débranche : « absent », comme les autres socles du banc', await jusqua(() => la.A.vif(s1.id).enLigne === false && /absent/.test(la.texte('#banc-grille')), 3000));
+  await la.cliquer('#fiche [data-action="annuler-reprise"]');
+  // Sa fiche est restée ouverte : rebranché, elle le propose aussitôt, sans qu'on la rouvre ; débranché, plus rien.
+  await attendre(120);
+  verifier('fiche ouverte d\'un socle sorti et débranché : rien à proposer', la.texte('#fiche-titre') === s1.id && !la.$('#fiche .reprise-proposee'));
+  s1.enLigne();
+  verifier('rebranché sur le 12 V, fiche restée ouverte : elle propose de le tester sans USB', await jusqua(() => !!la.$('#fiche .reprise-proposee [data-action="tester-en-ligne"]'), 3000));
+  s1.horsLigne();
+  verifier('débranché de nouveau : la proposition quitte la fiche', await jusqua(() => !la.$('#fiche .reprise-proposee'), 3000));
+
+  // Resté à l'étape 1 (auto-test raté à un second passage) mais réglé au premier : en ligne dès le 12 V.
+  const c50 = new ConsoleSocle({ id: 'terraL3L3L3', code: 'CCCCCCDDDDDDEEEEEEFFFFFF', firmware: '3.5.2', usineOk: false });
+  la.brancher(c50);
+  await la.cliquer('[data-action="nouveau"]');
+  const rl3 = () => la.A.registre().socles[c50.id];
+  await jusqua(() => rl3() && rl3().echec, 8000);
+  const s3 = new SocleBanc(brokerL, { id: c50.id, code: c50.code, version: '3.5.2' });
+  s3.liaisons = [...s3.roms];
+  s3.enLigne();
+  await attendre(120);
+  verifier('carte encore sur l\'USB : en ligne, mais pas proposée (elle n\'a pas son 12 V)', !la.texte('#detectes-grille').includes(c50.id) && !la.$('#fiche .reprise-proposee'));
+  la.etat.port.debrancher();
+  await jusqua(() => /Fermée/.test(la.texte('#etat-console')));
+  la.A.choisir(c50.id);
+  verifier('USB débranché, 12 V rebranché : il paraît, et sa fiche propose de le tester sans USB', await jusqua(() => !!la.$('#fiche .reprise-proposee [data-action="tester-en-ligne"]')
+    && /resté à l'étape 1/.test(la.texte('#detectes-grille')), 3000) && /auto-test usine ne sera pas refait/.test(la.texte('#fiche .reprise-proposee')),
+  `${la.texte('#detectes-grille')} || ${la.texte('#fiche .reprise-proposee')}`);
+  await la.cliquer('#fiche .reprise-proposee [data-action="tester-en-ligne"]');
+  verifier('repris avec le code lu à l\'étape 1 : droit aux essais, l\'auto-test non refait est noté', await jusqua(() => rl3().etape === 3 && rl3().sondes.length === 2, 5000)
+    && rl3().reprise.de === 'console' && /auto-test usine non refait/.test(journalDe(rl3())) && s3.refus === 0 && !la.$('#fiche form[data-form="code"]'));
+  // Prêt (rodage passé), pas encore préparé pour l'expédition : on peut encore revenir aux essais.
+  Object.assign(rl3(), { etape: 5, etat: 'pret', rodage: { debut: Date.now() - 2, fin: Date.now() - 1, incidents: [], verdict: { ok: true, texte: 'essai', t: Date.now() } } });
+  la.A.choisir(c50.id);
+  await jusqua(() => !!la.$('#fiche [data-action="refaire-essais"]'), 3000);
+  verifier('en cours de montage : pas de « Contrôle terminé » (il part par l\'étiquette)', !la.$('#fiche [data-action="fin-controle"]'));
+  await la.cliquer('#fiche [data-action="refaire-essais"]');
+  verifier('prêt, resté sur le banc : « Refaire les essais de chauffe » le ramène à l\'étape 3', rl3().etat === 'actif' && rl3().etape === 3 && !rl3().rodage);
+  // Passé par la console, il n'est plus « repris » : la fiche repart de l'identité lue sur l'USB.
+  c50.usineOk = true;
+  la.brancher(c50);
+  await la.cliquer('[data-action="nouveau"]');
+  verifier('repassé par la console : fiche d\'un montage ordinaire', await jusqua(() => rl3().etape === 2 && !rl3().echec, 8000) && !rl3().reprise);
+  la.etat.port.debrancher();
+
+  titre('21. Socles en ligne listés par le serveur ; rôle atelier ; registre que le serveur ne prend pas');
+  const SRV2 = 'https://exotic.exemple.fr';
+  const srv2 = fauxServeurAtelier(SRV2);
+  const brokerJ = new Broker();
+  // Comme le broker du serveur pour le rôle atelier : un socle ne s'ouvre qu'une fois au registre, pas expédié.
+  brokerJ.refuse = f => { const m = /^terrarium\/(terra\w{6})\/#$/.exec(f); return !!m && !(srv2.d.socles[m[1]] && srv2.d.socles[m[1]].etat !== 'expedie'); };
+  const ja = creerAtelier({ broker: brokerJ, fetch: srv2.fetch, serveur: SRV2 });
+  await connecter(ja, 'jean@exemple.fr');
+  await jusqua(() => ja.A._partage().actif && ja.A._connecte());
+  const abonnementsDe = b => [...b.clients].flatMap(c => (c.emit ? c.subs : []));
+  const s5 = new SocleBanc(brokerJ, { id: 'terraS5S5S5', code: 'MMMMMMNNNNNNPPPPPPQQQQQQ', version: '3.5.2' });
+  s5.liaisons = [...s5.roms];
+  s5.enLigne();
+  await attendre(100);
+  verifier('relié au serveur : la page n\'écoute pas tout le broker', !abonnementsDe(brokerJ).some(f => f.includes('+')) && ja.$('#avis-en-ligne').hidden);
+  srv2.options.enLigne = [{ id: s5.id, vu: Date.now(), version: '3.5.2', proto: 4, uptime: 754, rssi: -57, aMoi: true,
+    zones: [{ temp: 24.31, consigne: 32, defaut: null }, { temp: 22.02, consigne: 28, defaut: null }] }];
+  await ja.A._detecter();
+  verifier('le serveur liste le socle en ligne (demandé avec la session du compte)', await jusqua(() => /terraS5S5S5/.test(ja.texte('#detectes-grille')), 2000)
+    && srv2.requetes.some(r => r.chemin === '/api/atelier/en-ligne' && srv2.sessions.get(r.jeton) === 'jean@exemple.fr'));
+  verifier('sa carte : mesures des deux zones, firmware, durée de marche, « rattaché à ton compte »', /24\.3 °C/.test(ja.texte('#detectes-grille')) && /22\.0 °C/.test(ja.texte('#detectes-grille'))
+    && /firmware 3\.5\.2/.test(ja.texte('#detectes-grille')) && /en marche depuis 13 min/.test(ja.texte('#detectes-grille')) && /rattaché à ton compte/.test(ja.texte('#detectes-grille')), ja.texte('#detectes-grille'));
+  verifier('rôle atelier : rien n\'est dit des socles des clients', ja.$('#detectes-note').hidden);
+  await ja.cliquer('#detectes-grille [data-action="tester-en-ligne"]');
+  const r5 = () => ja.A.registre().socles[s5.id];
+  verifier('zones mesurées : repris droit aux essais de chauffe', r5() && r5().etape === 3 && r5().liaison === 'serveur' && r5().reprise.aMoi === true && /essais de chauffe/.test(journalDe(r5())));
+  verifier('la fiche part au serveur, sans secret, avec d\'où vient le socle', await jusqua(() => srv2.d.socles[s5.id] && srv2.d.socles[s5.id].reprise, 4000)
+    && srv2.d.socles[s5.id].reprise.de === 'inconnu' && !('code' in srv2.d.socles[s5.id]));
+  verifier('refusé par le broker tant que la fiche n\'y était pas, l\'abonnement est redemandé aussitôt', brokerJ.refus >= 1
+    && await jusqua(() => abonnementsDe(brokerJ).includes(`terrarium/${s5.id}/#`), 4000) && ja.A.vif(s5.id).enLigne && !ja.A.vif(s5.id).refuse);
+  await saisirCode(ja, s5.id, 'MMMMMM-NNNNNN-PPPPPP-QQQQQQ');
+  verifier('code tapé, vérifié par le socle, sondes relevées', await jusqua(() => r5().code === s5.code && r5().sondes.length === 2, 5000));
+  verifier('le code ne part pas au serveur', await jusqua(() => srv2.d.socles[s5.id].sondes && srv2.d.socles[s5.id].sondes.length === 2, 4000)
+    && !JSON.stringify(srv2.requetes.map(r => r.corps)).includes(s5.code));
+  await ja.cliquer('#fiche [data-action="essais"]');
+  verifier('essais réussis : rodage, surveillé par le serveur qui a la fiche', await jusqua(() => r5().etape === 4 && srv2.d.socles[s5.id].etape === 4, 8000)
+    && await jusqua(() => /Le serveur surveille ce rodage/.test(ja.texte('#fiche')), 3000));
+  srv2.ecrire(s5.id, { etat: 'pret', etape: 5, echec: null, rodage: { ...srv2.d.socles[s5.id].rodage, verdict: { ok: true, texte: 'En marche depuis 24 h, sans redémarrage ni défaut', t: Date.now(), par: 'serveur' } } });
+  await ja.A._synchro();
+  ja.A.choisir(s5.id);
+  verifier('verdict du serveur repris ; rattaché à son compte : « Contrôle terminé » d\'abord', await jusqua(() => r5().etat === 'pret' && !!ja.$('#fiche [data-action="fin-controle"]'), 3000)
+    && r5().reprise && r5().code === s5.code && !/btn-secondaire/.test(ja.$('#fiche [data-action="fin-controle"]').className) && /rattaché à ton compte/.test(ja.texte('#fiche')));
+  await ja.cliquer('#fiche [data-action="fin-controle"]');
+  verifier('fin de contrôle : la fiche sortie arrive au serveur', await jusqua(() => srv2.d.socles[s5.id].etat === 'expedie' && !srv2.d.socles[s5.id].reprise, 4000));
+
+  // Un administrateur : le serveur lui dit combien de socles en ligne sont chez des clients.
+  const brokerN = new Broker();
+  const na = creerAtelier({ broker: brokerN, fetch: srv2.fetch, serveur: SRV2 });
+  await connecter(na, 'noe@exemple.fr');
+  await jusqua(() => na.A._partage().actif && na.A._connecte());
+  srv2.options.enLigne = [];
+  srv2.options.clients = 2;
+  await na.cliquer('[data-action="detecter"]');
+  verifier('« Socles en ligne (12 V) » sans rien à reprendre : dit, avec le délai d\'arrivée d\'un socle', await jusqua(() => /Aucun socle en ligne hors du banc/.test(na.texte('#message')), 3000)
+    && !na.$('#banc').hidden && /Aucun socle en ligne à reprendre/.test(na.texte('#detectes-vide')));
+  verifier('administrateur : les socles des clients sont comptés, sans être montrés', !na.$('#detectes-note').hidden && /2 socles en ligne sont rattachés à un compte client/.test(na.texte('#detectes-note')));
+  // Un serveur d'avant cette route : la page le dit, et ne la redemande pas à chaque tour.
+  srv2.options.enLigne = null;
+  await na.cliquer('[data-action="detecter"]');
+  verifier('serveur d\'avant la détection : « à mettre à jour »', await jusqua(() => /à mettre à jour/.test(na.texte('#message')), 3000) && /à mettre à jour/.test(na.texte('#detectes-vide')));
+  const demandes = () => srv2.requetes.filter(r => r.chemin === '/api/atelier/en-ligne').length;
+  const avant404 = demandes();
+  await na.A._detecter(false);
+  await na.A._detecter(false);
+  verifier('… pas redemandée au tour suivant (seulement de loin en loin, ou à la main)', demandes() === avant404);
+  await na.A._detecter(true);
+  verifier('… mais « Chercher » la redemande', demandes() === avant404 + 1);
+
+  // Écritures que le serveur ne prend pas (PUT bloqué par le navigateur : serveur d'avant) : la
+  // page le dit, garde son registre et suit elle-même les rodages.
+  const s6 = new SocleBanc(brokerN, { id: 'terraS6S6S6', code: 'RRRRRRSSSSSSTTTTTTUUUUUU', version: '3.5.2' });
+  s6.liaisons = [...s6.roms];
+  s6.enLigne();
+  srv2.options.enLigne = [{ id: s6.id, vu: Date.now(), version: '3.5.2', proto: 4, uptime: 60, zones: [{ temp: 23.9, consigne: 32, defaut: null }, { temp: 22.4, consigne: 28, defaut: null }] }];
+  srv2.options.ecritureBloquee = true;
+  await na.A._detecter();
+  await jusqua(() => !!na.$('#detectes-grille [data-action="tester-en-ligne"]'), 3000);
+  await na.cliquer('#detectes-grille [data-action="tester-en-ligne"]');
+  const r6 = () => na.A.registre().socles[s6.id];
+  verifier('écriture bloquée : dite une fois, en clair', await jusqua(() => na.A._partage().panne && /ne prend pas les écritures/.test(na.texte('#message')), 4000), na.texte('#message'));
+  const tours = srv2.requetes.length;
+  await attendre(500);
+  verifier('… sans marteler le serveur', srv2.requetes.length - tours <= 2, `${srv2.requetes.length - tours} requête(s) en 0,5 s`);
+  await saisirCode(na, s6.id, s6.code);
+  await jusqua(() => r6().code === s6.code && r6().sondes.length === 2, 5000);
+  await na.cliquer('#fiche [data-action="essais"]');
+  verifier('le socle se teste quand même ; le rodage est suivi par cette page', await jusqua(() => r6().etape === 4 && r6().rodage, 8000)
+    && await jusqua(() => /Cette page note/.test(na.texte('#fiche')), 3000) && !srv2.d.socles[s6.id]);
+  brokerN.publier(`${s6.base}/zone1/etat`, JSON.stringify({ temp: 31.8, consigne: 32, defaut: '1', defaut_libelle: 'SONDE ABSENTE' }), false);
+  verifier('… qui note elle-même un défaut pendant le rodage', await jusqua(() => r6().rodage.incidents.some(i => i.grave && /SONDE ABSENTE/.test(i.texte)), 3000));
+  await na.cliquer('[data-action="reglages"]');
+  verifier('les réglages disent que le registre est lu mais pas écrit', /lu sur le serveur, mais pas écrit/.test(na.texte('#etat-partage')));
+  await na.cliquer('[data-action="fermer-reglages"]');
+  srv2.options.ecritureBloquee = false;
+  await na.A._synchro();
+  verifier('les écritures reviennent : dit, la fiche part, le serveur reprend le rodage', !na.A._partage().panne && /passent de nouveau/.test(na.texte('#message'))
+    && !!srv2.d.socles[s6.id] && srv2.d.socles[s6.id].etape === 4 && await jusqua(() => /Le serveur surveille ce rodage/.test(na.texte('#fiche')), 3000));
+
+  // Rôle atelier, fiche qui ne peut pas partir : le broker du serveur ne lui ouvre pas le socle, la fiche le dit.
+  const s7 = new SocleBanc(brokerJ, { id: 'terraS7S7S7', code: 'VVVVVVWWWWWWXXXXXXYYYYYY', version: '3.5.2' });
+  s7.enLigne();
+  srv2.options.enLigne = [{ id: s7.id, vu: Date.now(), version: '3.5.2', proto: 4, uptime: 30, zones: [{ temp: 23.1, consigne: 32, defaut: null }, { temp: 22.8, consigne: 28, defaut: null }] }];
+  srv2.options.ecritureBloquee = true;
+  await ja.A._detecter();
+  await jusqua(() => !!ja.$('#detectes-grille [data-action="tester-en-ligne"]'), 3000);
+  await ja.cliquer('#detectes-grille [data-action="tester-en-ligne"]');
+  verifier('rôle atelier, écriture bloquée : le socle reste fermé, et la fiche dit pourquoi', await jusqua(() => ja.A.vif(s7.id).refuse === true && /n'ouvre pas ce socle à l'atelier/.test(ja.texte('#fiche')), 5000)
+    && /registre du serveur/.test(ja.texte('#fiche')) && ja.A.vif(s7.id).enLigne === false, ja.texte('#fiche .barre'));
+  srv2.options.ecritureBloquee = false;
+  await ja.A._synchro();
+  verifier('… l\'écriture revenue, le socle s\'ouvre', await jusqua(() => ja.A.vif(s7.id).enLigne === true && !ja.A.vif(s7.id).refuse, 5000) && !!srv2.d.socles[s7.id]);
 
   console.log(`\n=== ATELIER (${reussites} reussite(s), ${echecs} echec(s)) ===`);
   process.exit(echecs ? 1 : 0);

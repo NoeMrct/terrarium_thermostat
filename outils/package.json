@@ -36,6 +36,7 @@
     "test:compte": "node test-compte.js",
     "test:console": "node test-console.js",
     "test:support": "node test-support.js",
+    "test:atelier:serveur": "node test-atelier-serveur.js",
     "pdf": "node construire-pdf.js"
   },
   "dependencies": {

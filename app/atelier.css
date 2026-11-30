@@ -153,6 +153,43 @@ main.atelier > * + * { margin-top: 14px; }
 .banc-carte .temps span:nth-child(1)::before { background: var(--zone-1); }
 .banc-carte .temps span:nth-child(2)::before { background: var(--zone-2); }
 
+.banc-carte .boutons { margin-top: 2px; gap: 6px; }
+/* Socles en ligne que l'atelier ne suit pas : un liseré les distingue de ceux du banc. */
+.banc-carte[data-detecte] { box-shadow: inset 0 0 0 1.5px var(--accent); }
+#detectes > h3 { font-size: 15px; }
+#detectes-autres > summary { min-height: 44px; display: flex; align-items: center; font-size: 13.5px; font-weight: 500; color: var(--texte-2); cursor: pointer; list-style: none; }
+#detectes-autres > summary::-webkit-details-marker { display: none; }
+#detectes-autres > summary::before { content: "▸"; display: inline-block; width: 1.2em; }
+#detectes-autres[open] > summary::before { transform: rotate(90deg); }
+#detectes-autres > summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 8px; }
+#detectes-autres .banc-carte[data-detecte] { box-shadow: none; }
+/* En tête de la liste des socles : il y en a en ligne, hors du banc. */
+.avis-en-ligne {
+  width: 100%; display: flex; align-items: center; gap: 8px; min-height: 44px; text-align: left;
+  border: 0; border-radius: var(--rayon-petit); padding: 9px 12px; background: var(--accent-doux); color: var(--texte);
+  font-size: 13.5px; font-weight: 500; cursor: pointer;
+}
+.avis-en-ligne[hidden] { display: none; }
+.avis-en-ligne::before { content: ""; width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--ok); }
+.avis-en-ligne::after { content: "Voir"; margin-left: auto; color: var(--texte-2); font-weight: 400; }
+.avis-en-ligne:hover { filter: brightness(.97); }
+.avis-en-ligne:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+/* Fiche : socle en ligne à reprendre, socle repris, code d'appairage à taper. */
+.reprise-proposee {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px;
+  margin-top: 12px; padding: 12px 14px; border-radius: var(--rayon-petit); background: var(--accent-doux);
+}
+.reprise-proposee p { margin: 0; flex: 1 1 260px; font-size: 14px; }
+.reprise-proposee .btn { margin-top: 0; }
+.reprise-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin-top: 4px; }
+.reprise-note p { margin: 0; }
+.reprise-note .btn { margin-top: 0; }
+.saisie-code { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+.saisie-code input { font-family: ui-monospace, Menlo, Consolas, monospace; letter-spacing: .04em; text-transform: uppercase; }
+.saisie-code input::placeholder { letter-spacing: 0; text-transform: none; }
+.saisie-code .btn { margin-top: 0; }
+#fiche details > summary { cursor: pointer; }
+
 /* ---- console ---------------------------------------------------------------- */
 .console-journal {
   margin: 10px 0 0; height: 220px; overflow: auto; padding: 10px 12px;
