@@ -44,6 +44,24 @@ serveur d'avant ignorent ce qu'il ajoute.
   socle ». La courbe de l'onglet Suivi se lit aussi au survol et au clavier.
 - **Console, dernier plantage en clair** : tâche, adresse, cause (en mots), pile, et la commande
   `addr2line` qui nomme les fonctions en cause.
+- **Atelier, rodage jugé sur les mesures** : relié au serveur, le rodage se conclut aussi sur
+  ce que le serveur a gardé à la minute — consigne tenue (±1 °C au moins 90 % du temps une fois
+  atteinte), dépassement (1,5 °C au plus), montée (90 min au plus), mesures reçues (95 % du
+  rodage), seuils réglables. La fiche montre en direct la courbe du rodage et le rapport
+  chiffré par zone (montée, tenue, dépassements, températures, chauffe, alertes ; mesures,
+  redémarrages, absences, coupures, signal, mémoire), gardé dans la fiche après le verdict. Le
+  suivi rapproché (firmware 3.6) court pendant le rodage et se coupe au verdict.
+- **Atelier, coffre des secrets** : code d'appairage, mot de passe de la page locale et du Wi-Fi
+  d'installation versés au coffre du serveur ; un autre poste reprend le code (vérifié par le
+  socle) ou les mots de passe de l'étiquette sans repasser par l'USB ; effacés à l'expédition,
+  gardés pour un prototype de l'équipe.
+- **Atelier, retrouver n'importe quel socle** : recherche par référence, lot, opérateur ou
+  raison, tous lots et états ; filtres comptés ; qualité du lot (étapes, pentes de chauffe,
+  tenue au rodage) ; fil du banc sur 24 h.
+- **Atelier, dossier de fabrication sans plafond** : le serveur garde chaque ligne du journal,
+  chaque incident et chaque changement d'étape de chaque socle (la fiche n'en garde que 200) ;
+  « Dossier de fabrication (JSON) » depuis la fiche ; « Registre complet (JSON) » de tout
+  l'atelier.
 - **Atelier, essai de chauffe « banc » et verdict chiffré** (firmware 3.6.0) : l'atelier lance
   `essai` avec `"banc":true`, qui ne regarde ni l'heure ni la consigne du moment (le soir, la
   consigne de nuit d'une zone fraîche refusait l'essai) et s'arrête par sécurité à +5 °C du

@@ -461,3 +461,59 @@ test('atelier : socles en ligne à reprendre sans USB, écritures permises depui
     for (const c of [socle, jean]) c.end(true);
   });
 });
+
+test('atelier : dossier de fabrication sans plafond, rapport de rodage chiffré et verdict sur les mesures', async () => {
+  const dossier = dossierTemp();
+  const { Historique } = require('../lib/historique');
+  const { Evenements } = require('../lib/evenements');
+  let maintenant = Date.UTC(2026, 11, 1, 8, 0, 0);
+  const historique = new Historique(dossier, { maintenant: () => maintenant });
+  const evenements = new Evenements(dossier, { maintenant: () => maintenant });
+  const flotte = {};
+  const broker = { flotte, on() {} };
+  const a = new Atelier(dossier, { cleSecrete: 'x'.repeat(32), historique, evenements, broker, maintenant: () => maintenant, delaiAlertesMs: 60000 });
+  const id = 'terraFAB001';
+  // Un journal qui déborde des 200 lignes de la fiche : le dossier garde tout.
+  const journal = [];
+  for (let i = 0; i < 250; i++) journal.push({ t: maintenant - (250 - i) * 1000, texte: `ligne ${i}` });
+  a.ecrireSocle(id, { etat: 'actif', etape: 2, journal: journal.slice(0, 200) }, 0, 'jean');
+  a.ecrireSocle(id, { etat: 'actif', etape: 3, journal: journal.slice(50) }, a.socle(id).rev, 'jean');
+  a.ecrireSocle(id, { etat: 'actif', etape: 3, journal: journal.slice(50) }, a.socle(id).rev, 'jean');
+  const d = a.dossierDe(id);
+  assert.equal(d.filter(l => l.genre === 'journal').length, 250, 'chaque ligne une fois, même sortie de la fiche');
+  assert.deepEqual(d.filter(l => l.genre === 'etape').map(l => l.etape), [2, 3], 'les étapes, une fois chacune');
+  // Une ligne arrivée en retard (poste resté hors ligne) entre quand même.
+  a.ecrireSocle(id, { etat: 'actif', etape: 3, journal: [...journal.slice(51), { t: journal[10].t + 1, texte: 'notée hors ligne' }] }, a.socle(id).rev, 'paul');
+  assert.equal(new Atelier(dossier, { cleSecrete: 'x'.repeat(32) }).dossierDe(id).filter(l => l.genre === 'journal').length, 251, 'relu du disque');
+
+  // Rodage de 4 h : zone 1 monte en 20 min puis tient sa consigne ; zone 2 dépasse de 2 °C pendant une heure.
+  const debut = maintenant;
+  a.ecrireSocle(id, { etat: 'actif', etape: 4, liaison: 'serveur', rodage: { debut, fin: debut + 4 * 3600000, incidents: [], verdict: null,
+    seuils: { tolerance: 1, dansTolerance: 90, depassement: 1.5, couverture: 95, miseEnTemperatureMin: 90 } } }, a.socle(id).rev, 'jean');
+  for (let m = 0; m < 240; m++) {
+    maintenant = debut + m * 60000 + 30000;
+    const z1 = m < 20 ? 2500 + m * 30 : 3100 + (m % 3) * 10;
+    const z2 = m >= 100 && m < 160 ? 2800 + 200 : 2810;
+    historique.noterSante(id, { rssi: -60 - (m % 4), heap: 150000 - m, uptime: m * 60 + 30 });
+    historique.noterZone(id, 0, { temp: z1 / 100, consigne: 31, demande: 50, chauffe: m % 2 ? '1' : '0' });
+    historique.noterZone(id, 1, { temp: z2 / 100, consigne: 28, demande: 0, chauffe: '0' });
+  }
+  const r = a.rapportRodage(a.socle(id));
+  assert.equal(r.couverture, 100);
+  assert.equal(r.zones[0].miseEnTemperatureMin, 18, 'consigne atteinte à ±1 °C au bout de 17 min 30 s');
+  assert.equal(r.zones[0].dansTolerance, 100);
+  assert.equal(r.zones[1].depassementMax, 2);
+  assert.ok(r.zones[1].dansTolerance < 80, `${r.zones[1].dansTolerance} %`);
+  assert.equal(r.rssi.min, -63);
+  assert.ok(r.problemes.some(p => /zone 2 : jusqu'à \+2 °C/.test(p)) && r.problemes.some(p => /zone 2 : à ±1 °C .* du temps/.test(p)), r.problemes.join(' | '));
+  // À la fin, le serveur conclut sur les mesures : échoué, chiffres à l'appui ; le rapport reste dans la fiche.
+  maintenant = debut + 4 * 3600000 + 60000;
+  flotte[id] = { statut: 'en ligne', sante: { uptime: 4 * 3600 + 60 }, santeRecue: maintenant, vu: maintenant, zones: {} };
+  a.tourner();
+  const s = a.socle(id);
+  assert.equal(s.rodage.verdict.ok, false);
+  assert.match(s.rodage.verdict.texte, /zone 2 : jusqu'à \+2 °C au-dessus de sa consigne/);
+  assert.equal(s.rodage.rapport.zones[1].depassementMax, 2);
+  assert.ok(a.dossierDe(id).some(l => l.genre === 'journal' && /Rodage : échoué/.test(l.texte)), 'le verdict au dossier');
+  a.arreter();
+});

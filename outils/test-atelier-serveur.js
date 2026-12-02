@@ -140,8 +140,10 @@ const ID = 'terraATE001', CODE = 'SIMULATIONTESTJETON00001';
     await page.click('#fiche form[data-form="code"] [type="submit"]');
     v('le bon code : accepté, essais de chauffe offerts, sondes relevées dans le socle', await page.waitForSelector('#fiche [data-action="essais"]', { timeout: 8000 }).then(() => true, () => false)
       && await jusqua(() => fiche() && (fiche().sondes || []).length === 2, 6000), fiche() && JSON.stringify(fiche().sondes));
-    v('le code d\'appairage ne quitte pas le poste', !fs.readFileSync(path.join(donnees, 'atelier.json'), 'utf8').includes(CODE)
-      && await page.evaluate(code => window.localStorage.getItem('terrarium.atelier.v1').includes(code), CODE));
+    v('le code d\'appairage : jamais au registre, au coffre du serveur chiffré', !fs.readFileSync(path.join(donnees, 'atelier.json'), 'utf8').includes(CODE)
+      && await page.evaluate(code => window.localStorage.getItem('terrarium.atelier.v1').includes(code), CODE)
+      && await jusqua(() => { const c = s.atelier.coffre.resume(ID); return !!(c && c.code); }, 8000)
+      && !fs.readFileSync(path.join(donnees, 'coffre.json'), 'utf8').includes(CODE) && s.atelier.coffre.code(ID) === CODE);
 
     titre('Essais de chauffe, puis rodage surveillé par le serveur');
     await page.click('#fiche [data-action="essais"]');

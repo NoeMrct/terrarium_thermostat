@@ -157,7 +157,7 @@ async function demarrerServeur(surcharge = {}) {
   const carnets = new Carnets({ comptes, historique, evenements, courriel: o.courriel, journal: o.journal, nomZone: nomZoneCarnet });
   // Atelier : registre partagé, rodage surveillé ici, alertes à l'équipe.
   const delaiHorsLigneMs = o.delaiHorsLigneMs !== undefined ? o.delaiHorsLigneMs : o.delaiHorsLigneMin * 60000;
-  const atelier = new Atelier(o.donnees, { cleSecrete: o.adminJeton, comptes, broker, audit, notifications, courriel: o.courriel,
+  const atelier = new Atelier(o.donnees, { cleSecrete: o.adminJeton, comptes, broker, audit, notifications, courriel: o.courriel, historique, evenements,
     journal: o.journal, lien: lienAtelier(o.origines), delaiAlertesMs: o.delaiAlertesAtelierMs !== undefined ? o.delaiAlertesAtelierMs : 120000, delaiHorsLigneMs });
   broker.atelier = atelier;
   atelier.brancher(broker);

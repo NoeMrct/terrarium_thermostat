@@ -23,6 +23,8 @@ Elle s'ouvre dans **Chrome ou Edge, sur un ordinateur** : il faut le port série
 | Liaison : **broker de l'atelier** | Le socle se rode sur votre broker (HiveMQ, Mosquitto…). À l'expédition, l'atelier peut lui faire oublier ce broker (`mqtt off`, identifiants compris) : l'acheteur réglera le sien. |
 | Liaison : **aucune** | Sans broker : les sondes, l'essai de chauffe et le rodage se font sur la page locale du socle en mode technique (`http://terraXXXXXX.local/#technique`, lien donné par l'atelier), et l'opérateur les valide dans l'atelier. |
 | Durée du rodage | 24 h par défaut, de 1 à 168 h. |
+| Seuils du rodage | Relié au serveur, le rodage se juge aussi sur les mesures qu'il garde à la minute : consigne tenue à **±1 °C au moins 90 %** du temps (une fois atteinte), **dépassement de 1,5 °C** au plus, consigne **atteinte en 90 min** au plus, mesures reçues sur **95 %** du rodage. Gardés dans la fiche au lancement du rodage. |
+| Suivi rapproché pendant le rodage | Coché d'office (firmware 3.6) : un relevé complet toutes les 5 s, que le serveur garde (console, onglet Suivi) ; coupé au verdict. |
 | Étiquette | Marque et produit imprimés en tête, adresse d'aide courte, largeur du rouleau (62 mm par défaut) ou feuille A4, nombre d'exemplaires (deux : sous le socle et sur la boîte). La plaque signalétique (fabricant, adresse, alimentation, numéro de série) s'imprime en plus quand le fabricant et son adresse sont remplis. |
 | Essais de chauffe : pente minimale | 0 par défaut : le verdict du socle suffit. Au-dessus (en °C par minute), une zone qui chauffe moins vite échoue (firmware 3.6.0 et plus). |
 | Opérateur | Ton nom ou tes initiales, sur cet ordinateur : ils signent les contrôles avant le 12 V et le contrôle de sortie. |
@@ -36,12 +38,18 @@ compte et, si on le fait retenir, le mot de passe du Wi-Fi du banc (chacun sous 
 jamais dans le registre exporté). Le mot de passe du broker de l'atelier et le jeton
 d'administration ne sont gardés que jusqu'à la fermeture de l'onglet.
 
-**Le code d'appairage et le mot de passe de la page locale ne quittent jamais le poste qui a
-monté le socle** : ni le serveur, ni les autres postes ne les voient. Un autre poste qui doit
-continuer les étapes 2 ou 3 (commandes signées par le code) clique « Reprendre sur ce poste » :
-12 V débranché, USB branché une minute, l'atelier relit le code sur la console et tire un
-nouveau mot de passe de la page locale (seule l'étiquette le portera). L'étape 5 par l'USB le
-fait d'elle-même.
+**Le code d'appairage, le mot de passe de la page locale et celui du Wi-Fi d'installation ne
+vont jamais au registre.** Connecté au serveur, le poste qui monte le socle les verse au
+**coffre du serveur** (chiffrés par une clé tirée du jeton d'administration ; chaque lecture
+entre au journal d'audit). Un autre poste qui doit continuer les étapes 2 ou 3 (commandes
+signées par le code) clique « **Reprendre le code du coffre du serveur** » : le socle vérifie le
+code avant qu'il soit pris. À l'étape 5, les mots de passe reviennent du coffre plutôt que d'en
+tirer de nouveaux. Sans serveur, « Reprendre sur ce poste » : 12 V débranché, USB branché une
+minute, l'atelier relit le code sur la console et tire un nouveau mot de passe de la page
+locale (seule l'étiquette le portera). À l'**expédition**, le coffre efface tout (le code ne vit
+plus que sur l'étiquette) ; un **prototype de l'équipe** se marque « Garder après l'expédition »
+(ligne « Coffre du serveur » de la fiche) : ses mots de passe restent relisibles, depuis
+l'atelier ou la fiche du socle dans la console.
 
 ## Les membres de l'atelier : le rôle « atelier »
 
@@ -131,7 +139,14 @@ la rend à la régulation. Le geste sûr reste de débrancher le 12 V.
 Le socle tourne seul pendant la durée réglée. **Relié au serveur Terrariums, c'est le serveur
 qui le surveille, page fermée ou non** : coupures, défauts de zone et redémarrages sont notés en
 direct ; à la fin, il compare la durée de marche du socle à celle du rodage (un redémarrage se
-voit même sans avoir été vu passer) et conclut. L'équipe reçoit une alerte (e-mail groupé,
+voit même sans avoir été vu passer), **juge les mesures qu'il a gardées à la minute** (seuils
+des réglages) et conclut. Pendant le rodage, la fiche montre **en direct** la courbe des deux
+zones et de leurs consignes, et le **rapport chiffré** : par zone, consigne atteinte en combien
+de minutes, part du temps à ±1 °C, dépassement et écart maximal sous la consigne, écart moyen,
+températures, part du temps où le tapis était alimenté, minutes en alerte ; mesures reçues,
+redémarrages, absences, coupures, signal et mémoire. Le rapport reste dans la fiche après le
+verdict (« Rapport de rodage » de l'étape 4) ; un rodage qui ne tient pas les seuils échoue,
+chiffres à l'appui. L'équipe reçoit une alerte (e-mail groupé,
 notification) : rodage réussi, échoué, incident, socle disparu plus de cinq minutes. Un socle
 hors ligne à la fin est attendu une demi-heure, puis le rodage échoue.
 
@@ -249,9 +264,20 @@ jamais ceux des clients. Avec le broker de l'atelier, la page lit la présence d
 - **Mettre de côté** (avec une raison) sort un socle de la file. « Reprendre » le remet à son
   étape. Rebrancher un socle déjà connu sur « Nouveau socle » le fait recommencer à l'étape 1
   (retour SAV, réparation).
+- **Chercher un socle** : la recherche passe outre le lot et le filtre (référence, nom de lot,
+  opérateur, raison de mise de côté, étape) ; un socle prêt ou expédié d'un autre lot se
+  retrouve aussi. Chaque filtre affiche le nombre de socles qu'il montre.
+- **Qualité du lot** (sous le lot en cours) : socles par état, étapes à reprendre, pente
+  médiane des essais de chauffe par zone, tenue moyenne des consignes au rodage.
+- **Fil du banc** (sous le banc) : le journal de tous les socles des 24 dernières heures, mêlé.
 - **Registre (CSV)** : un socle par ligne avec son lot, son firmware, ses sondes, ses verdicts,
   son rodage et ses dates. Il ne contient aucun secret. Il s'ouvre dans un tableur (séparateur
-  `;`).
+  `;`). **Registre complet (JSON)** : les lots et les fiches entières (journal, essais,
+  rodage et son rapport), sans secret.
+- **Dossier de fabrication (JSON)** (bas de la fiche) : la fiche entière, et tout ce que le
+  serveur en a gardé **sans plafond** — chaque ligne du journal (la fiche n'en garde que 200),
+  chaque incident de rodage, chaque changement d'étape, avec qui et quand. Sans serveur, le
+  journal de ce poste seul.
 - La **console série** se connecte aussi seule, pour taper des commandes (`help`, `status`,
   `sante`…). Les mots de passe envoyés y sont masqués.
 

@@ -416,7 +416,9 @@ async function regler(a, r) {
 // serveur/lib/atelier.js (conflits, secrets retirés), Wi-Fi commun, alertes.
 function fauxServeurAtelier(SERVEUR) {
   const comptes = { 'noe@exemple.fr': { admin: true, atelier: false }, 'jean@exemple.fr': { admin: false, atelier: true }, 'client@exemple.fr': { admin: false, atelier: false } };
-  const sessions = new Map(), d = { rev: 0, socles: {}, lots: {}, wifi: null }, requetes = [];
+  const sessions = new Map(), d = { rev: 0, socles: {}, lots: {}, wifi: null, coffre: {} }, requetes = [];
+  // Le coffre des secrets (lib/coffre.js) : ce qu'il garde, sans les valeurs.
+  const resumeCoffre = id => { const x = d.coffre[id]; return x ? { code: !!x.code, web: !!x.web, ap: !!x.ap, garder: !!x.garder, maj: x.maj } : null; };
   // enLigne : ce que /api/atelier/en-ligne rend (null : serveur d'avant cette
   // route). ecritureBloquee : les PUT échouent comme sous un refus CORS.
   const options = { enLigne: [], clients: undefined, ecritureBloquee: false };
@@ -455,6 +457,7 @@ function fauxServeurAtelier(SERVEUR) {
       const depuis = +u.searchParams.get('depuis') || 0;
       return rep(200, { rev: d.rev, socles: Object.values(d.socles).filter(x => x.rev > depuis), lots: Object.values(d.lots).filter(x => x.rev > depuis),
         ...(d.wifi && d.wifi.rev > depuis ? { wifi: d.wifi } : depuis === 0 && !d.wifi ? { wifi: null } : {}),
+        ...(options.sansCoffre ? {} : { coffre: Object.fromEntries(Object.keys(d.coffre).map(id => [id, resumeCoffre(id)])) }),
         moi: { login: qui, role: c.admin ? 'admin' : 'atelier', alertes: { email: c.email !== false } } });
     }
     let m = /^\/api\/atelier\/socles\/(terra\w{6})$/.exec(u.pathname);
@@ -463,7 +466,30 @@ function fauxServeurAtelier(SERVEUR) {
       delete f.code; delete f.web;
       if (cur && (corps.base || 0) !== cur.rev && !(!corps.base && (f.maj || 0) > (cur.maj || 0))) return rep(409, { erreur: 'fiche changée', socle: cur });
       d.socles[m[1]] = { ...f, id: m[1], rev: ++d.rev, par: qui };
+      if (f.etat === 'expedie' && d.coffre[m[1]] && !d.coffre[m[1]].garder) delete d.coffre[m[1]];
       return rep(200, { socle: d.socles[m[1]], rev: d.rev });
+    }
+    m = /^\/api\/atelier\/socles\/(terra\w{6})\/(rodage|historique|dossier)$/.exec(u.pathname);
+    if (m && methode === 'GET') {
+      const s = d.socles[m[1]];
+      if (!s) return rep(404, { erreur: 'socle absent du registre de l\'atelier' });
+      if (m[2] === 'rodage') return rep(200, { id: m[1], rapport: options.rapport || null });
+      if (m[2] === 'historique') return rep(200, { format: ['epoch', 't1', 'consigne1', 't2', 'consigne2'], points: options.points || [] });
+      return rep(200, { id: m[1], fiche: s, dossier: options.dossier || [] });
+    }
+    m = /^\/api\/atelier\/socles\/(terra\w{6})\/secrets$/.exec(u.pathname);
+    if (m) {
+      if (options.sansCoffre) return rep(404, { erreur: 'route inconnue' });
+      const id = m[1];
+      if (methode === 'PUT') {
+        const cur = d.coffre[id] || {};
+        for (const k of ['code', 'web', 'ap', 'garder']) if (corps[k] !== undefined) cur[k] = corps[k];
+        cur.maj = new Date().toISOString();
+        d.coffre[id] = cur;
+        return rep(200, { coffre: resumeCoffre(id) });
+      }
+      if (methode === 'GET') return d.coffre[id] ? rep(200, { secrets: { id, ...d.coffre[id], illisibles: [] } }) : rep(404, { erreur: 'rien au coffre pour ce socle' });
+      if (methode === 'DELETE') { const e = !!d.coffre[id]; delete d.coffre[id]; return rep(200, { efface: e }); }
     }
     m = /^\/api\/atelier\/lots\/(lot-[0-9a-z]+)$/.exec(u.pathname);
     if (m && methode === 'PUT') { d.lots[m[1]] = { id: m[1], nom: corps.nom, cree: corps.cree, rev: ++d.rev }; return rep(200, { lot: d.lots[m[1]], rev: d.rev }); }
@@ -653,6 +679,25 @@ async function connecter(a, email) {
   verifier('le registre liste les socles et leurs résultats', csv.replace(/^\uFEFF/, '').startsWith('"socle";"lot"') && csv.includes(c1.id) && csv.includes(c2.id) && csv.includes('28FF0000000000A1'), csv.slice(0, 40));
   verifier('nom du fichier daté', /^registre-atelier-\d{4}-\d{2}-\d{2}\.csv$/.test((a.etat.noms || []).slice(-1)[0] || ''));
   verifier('aucun secret dans le registre exporté', !csv.includes(c2.code) && !csv.includes(rec2().web.motDePasse) && !csv.includes('motdepasse8'));
+  await a.cliquer('[data-action="exporter-json"]');
+  const json = JSON.parse(await a.lireBlob(a.etat.telechargements[a.etat.telechargements.length - 1]));
+  verifier('registre complet en JSON : lots, fiches entières, sans secret', json.format === 'registre-atelier' && json.socles.length >= 2 && json.lots.length >= 1
+    && json.socles.some(s => s.id === c2.id && Array.isArray(s.journal) && s.journal.length > 0) && !JSON.stringify(json).includes(c2.code)
+    && !JSON.stringify(json).includes(rec2().web.motDePasse) && /^registre-atelier-\d{4}-\d{2}-\d{2}\.json$/.test((a.etat.noms || []).slice(-1)[0] || ''));
+  // Retrouver un socle : la recherche passe outre le lot et le filtre.
+  await a.cliquer('[data-filtre="cote"]');
+  a.$('#recherche-socles').value = c1.id.slice(-6).toLowerCase();
+  a.$('#recherche-socles').dispatchEvent(new a.w.Event('input', { bubbles: true }));
+  verifier('recherche : le socle se retrouve, quel que soit le filtre', a.texte('#liste-socles').includes(c1.id) && !a.texte('#liste-socles').includes(c2.id)
+    && ![...a.w.document.querySelectorAll('[data-filtre]')].some(x => x.getAttribute('aria-pressed') === 'true'));
+  a.$('#recherche-socles').value = 'zzz-introuvable';
+  a.$('#recherche-socles').dispatchEvent(new a.w.Event('input', { bubbles: true }));
+  verifier('recherche sans résultat : dit comme tel', !a.$('#liste-vide').hidden && /Aucun socle ne correspond à « zzz-introuvable »/.test(a.texte('#liste-vide')));
+  a.$('#recherche-socles').value = '';
+  a.$('#recherche-socles').dispatchEvent(new a.w.Event('input', { bubbles: true }));
+  await a.cliquer('[data-filtre="actifs"]');
+  verifier('les filtres comptent leurs socles', /En cours\s*\(\d+\)/.test(a.texte('.filtres')) && /Tous\s*\(\d+\)/.test(a.texte('.filtres')));
+  verifier('qualité du lot : socles, étapes', !a.$('#qualite-lot').hidden && /\d+ socles? : \d+ en cours/.test(a.texte('#qualite-lot')), a.texte('#qualite-lot'));
 
   titre('9. Rechargement de la page');
   const stockage = { 'terrarium.atelier.v1': a.w.localStorage.getItem('terrarium.atelier.v1') };
@@ -947,12 +992,20 @@ async function connecter(a, email) {
   verifier('étape 1 sur le poste A (rôle atelier) : compte d\'appareil créé', await jusqua(() => ra() && ra().etape === 2, 8000) && c20.etat.mqtt && c20.etat.mqtt.mdp === 'mdpAppareil88',
     ra() && ra().echec ? ra().echec.texte : '');
   verifier('la fiche est au serveur, sans code d\'appairage ni mot de passe', await jusqua(() => srv.d.socles[c20.id] && srv.d.socles[c20.id].etape === 2)
-    && srv.requetes.filter(r => r.chemin.startsWith('/api/atelier/socles/')).every(r => !('code' in r.corps.socle) && !('web' in r.corps.socle)));
+    && srv.requetes.filter(r => /^\/api\/atelier\/socles\/terra\w{6}$/.test(r.chemin)).every(r => !('code' in r.corps.socle) && !('web' in r.corps.socle) && !('ap' in r.corps.socle)));
+  verifier('les secrets du montage vont au coffre du serveur (route à part)', await jusqua(() => srv.d.coffre[c20.id] && srv.d.coffre[c20.id].code === c20.code)
+    && !!srv.d.coffre[c20.id].web && srv.d.coffre[c20.id].web.utilisateur === 'admin' && /^terrarium-config-/.test((srv.d.coffre[c20.id].ap || {}).ssid || ''),
+    JSON.stringify(Object.keys(srv.d.coffre[c20.id] || {})));
   const rb = () => pb.A.registre().socles[c20.id];
   verifier('le poste B voit le socle', await jusqua(() => rb() && rb().etape === 2, 20000) || (await pb.A._synchro(), !!rb()));
   pb.A.choisir(c20.id);
   await attendre(60);
   verifier('poste B, sans le code : « Reprendre sur ce poste (USB) » au lieu des commandes', !rb().code && !!pb.$('#fiche [data-action="reprendre-ici"]') && !pb.$('#fiche [data-action="identifier"]'));
+  verifier('poste B : le coffre du serveur a son code, la fiche propose de le reprendre', await jusqua(() => !!pb.$('#fiche [data-action="coffre-reprendre"]'))
+    && /Coffre du serveur : code d'appairage, page locale, Wi-Fi d'installation — effacés à l'expédition/.test(pb.texte('#fiche')));
+  await pb.cliquer('#fiche [data-action="coffre-reprendre"]');
+  verifier('repris du coffre : le code n\'est pris qu\'une fois vérifié par le socle (ici hors de son banc)', await jusqua(() => /en ligne sur le banc pour vérifier/.test(pb.texte('#fiche')) || /en ligne sur le banc/.test(pb.texte('#message')))
+    && !rb().code && !!rb().web && srv.requetes.some(r => r.methode === 'GET' && r.chemin === `/api/atelier/socles/${c20.id}/secrets` && r.jeton.includes('noe@')));
   // Banc : le socle répond au poste A, qui a le code.
   const banc20 = new SocleBanc(brokerP, { id: c20.id, code: c20.code });
   banc20.enLigne();
@@ -966,6 +1019,27 @@ async function connecter(a, email) {
   banc20.b.publier(`${banc20.base}/zone1/etat`, JSON.stringify({ temp: 31.8, consigne: 32, defaut: '1', defaut_libelle: 'SONDE ABSENTE' }), true);
   await attendre(200);
   verifier('socle relié au serveur : la page ne note pas le rodage (le serveur le fait)', ra().rodage.incidents.length === 0 && /Le serveur surveille ce rodage/.test(pa.texte('#fiche')));
+  verifier('seuils du rodage gardés dans la fiche', ra().rodage.seuils && ra().rodage.seuils.tolerance === 1 && ra().rodage.seuils.dansTolerance === 90);
+  // Le serveur a des mesures : la fiche montre la courbe et le rapport en direct.
+  const t0 = Math.floor(ra().rodage.debut / 1000);
+  srv.options.points = Array.from({ length: 30 }, (_, i) => [t0 + i * 60, 2900 + i * 10, 3200, 2500 + i * 5, 2800]);
+  srv.options.rapport = { couverture: 98.5, sansDonneesMin: 2, redemarrages: 0, horsLigne: 1, coupures: 0, rssi: { min: -71, moyenne: -63 }, memoireMin: 140000,
+    seuils: { tolerance: 1, dansTolerance: 90, depassement: 1.5, couverture: 95, miseEnTemperatureMin: 90 },
+    zones: [{ zone: 1, points: 30, miseEnTemperatureMin: 22, dansTolerance: 97.5, depassementMax: 0.4, sousConsigneMax: 0.8, ecartMoyen: 0.21, min: 29, moyenne: 31.4, max: 32.4, chauffeMoyenne: 41.2, alertesMin: {} },
+      { zone: 2, points: 30, miseEnTemperatureMin: 18, dansTolerance: 99, depassementMax: 0.2, sousConsigneMax: 0.5, ecartMoyen: 0.15, min: 25, moyenne: 27.6, max: 28.2, chauffeMoyenne: 30, alertesMin: {} }],
+    problemes: [] };
+  pa.A._rodagesServeur().clear();
+  pa.A.choisir(c20.id);
+  verifier('rodage en direct : courbe et rapport chiffré du serveur dans la fiche', await jusqua(() => pa.$$('#fiche svg.courbe-rodage polyline').length === 4, 4000)
+    && /Rodage en direct/.test(pa.texte('#fiche')) && /À ±1,0 °C de la consigne\s*97,5 % du temps\s*99,0 % du temps/.test(pa.texte('#fiche'))
+    && /Mesures sur 98,5 % du rodage \(2 min sans données\)/.test(pa.texte('#fiche')), pa.texte('#fiche .rapport-rodage').slice(0, 160));
+  srv.options.dossier = [{ t: 1, genre: 'journal', texte: 'Socle enregistré' }, { t: 2, genre: 'etape', texte: 'actif, étape 2', etat: 'actif', etape: 2 }];
+  await pa.cliquer('#fiche [data-action="dossier"]');
+  await jusqua(() => pa.etat.telechargements.length && /^dossier-/.test((pa.etat.noms || []).slice(-1)[0] || ''), 3000);
+  const dossier = JSON.parse(await pa.lireBlob(pa.etat.telechargements[pa.etat.telechargements.length - 1]));
+  verifier('dossier de fabrication : la fiche entière et tout ce que garde le serveur, sans secret', dossier.complet === true && dossier.socle === c20.id
+    && dossier.dossier.length === 2 && dossier.fiche.rodage && !JSON.stringify(dossier).includes(c20.code));
+  verifier('fil du banc : le journal des socles, mêlé, sur 24 h', !pa.$('#fil-banc').hidden && pa.$$('#fil-banc-liste li').length >= 3 && pa.texte('#fil-banc-liste').includes(c20.id));
   verifier('la fiche du rodage est au serveur', await jusqua(() => srv.d.socles[c20.id] && srv.d.socles[c20.id].etape === 4));
   // Le serveur conclut le rodage (comme lib/atelier.js) : les postes reprennent sa fiche.
   srv.ecrire(c20.id, { etat: 'pret', etape: 5, echec: null, rodage: { ...srv.d.socles[c20.id].rodage, verdict: { ok: true, texte: 'En marche depuis 24 h, sans redémarrage ni défaut', t: Date.now(), par: 'serveur' } } });
@@ -1485,8 +1559,9 @@ async function connecter(a, email) {
     && await jusqua(() => abonnementsDe(brokerJ).includes(`terrarium/${s5.id}/#`), 4000) && ja.A.vif(s5.id).enLigne && !ja.A.vif(s5.id).refuse);
   await saisirCode(ja, s5.id, 'MMMMMM-NNNNNN-PPPPPP-QQQQQQ');
   verifier('code tapé, vérifié par le socle, sondes relevées', await jusqua(() => r5().code === s5.code && r5().sondes.length === 2, 5000));
-  verifier('le code ne part pas au serveur', await jusqua(() => srv2.d.socles[s5.id].sondes && srv2.d.socles[s5.id].sondes.length === 2, 4000)
-    && !JSON.stringify(srv2.requetes.map(r => r.corps)).includes(s5.code));
+  verifier('le code ne va qu\'au coffre du serveur, jamais au registre', await jusqua(() => srv2.d.socles[s5.id].sondes && srv2.d.socles[s5.id].sondes.length === 2, 4000)
+    && !JSON.stringify(srv2.requetes.filter(r => !r.chemin.endsWith('/secrets')).map(r => r.corps)).includes(s5.code)
+    && await jusqua(() => srv2.d.coffre[s5.id] && srv2.d.coffre[s5.id].code === s5.code, 4000));
   await ja.cliquer('#fiche [data-action="essais"]');
   verifier('essais réussis : rodage, surveillé par le serveur qui a la fiche', await jusqua(() => r5().etape === 4 && srv2.d.socles[s5.id].etape === 4, 8000)
     && await jusqua(() => /Le serveur surveille ce rodage/.test(ja.texte('#fiche')), 3000));

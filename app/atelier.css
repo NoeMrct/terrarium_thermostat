@@ -220,6 +220,39 @@ main.atelier > * + * { margin-top: 14px; }
 .sortie-retenue { margin-bottom: 12px; padding: 10px 12px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--danger); }
 .apercus { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
 
+/* Retrouver un socle, qualité du lot, fil du banc, coffre, rapport de rodage. */
+#recherche-socles { width: 100%; }
+.filtres .nb { font-variant-numeric: tabular-nums; }
+.qualite-lot { margin: 8px 0 0; font-size: 13px; }
+.fil-banc { list-style: none; margin: 8px 0 0; padding: 0; max-height: 320px; overflow: auto; display: flex; flex-direction: column; gap: 3px; font-size: 13.5px; }
+.fil-banc time { color: var(--texte-2); font-variant-numeric: tabular-nums; }
+.fil-banc .lien { font: inherit; font-weight: 600; }
+.ligne-coffre { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 2px; }
+.ligne-coffre p { margin: 0; }
+.rapport-rodage { margin-top: 12px; }
+.rapport-rodage h4 { margin: 0 0 6px; font-size: 14px; }
+.cadre-rodage { overflow-x: auto; }
+.courbe-rodage { width: 100%; min-width: 420px; height: auto; display: block; background: var(--fond); border-radius: 10px; }
+.courbe-rodage polyline { fill: none; stroke-width: 1.7; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.courbe-rodage .z1, .courbe-rodage .c1 { stroke: var(--zone-1); }
+.courbe-rodage .z2, .courbe-rodage .c2 { stroke: var(--zone-2); }
+.courbe-rodage .c1, .courbe-rodage .c2 { stroke-dasharray: 5 4; stroke-width: 1.1; opacity: .8; }
+.courbe-rodage .grille { stroke: var(--ligne); stroke-width: 1; }
+.courbe-rodage .axe { fill: var(--texte-2); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.courbe-rodage .trou { fill: var(--ligne); opacity: .6; }
+.legende-rodage { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0 8px; font-size: 12.5px; color: var(--texte-2); }
+.legende-rodage span::before { content: ""; display: inline-block; width: 14px; height: 0; margin-right: 6px; vertical-align: middle; border-top: 2px solid var(--zone-1); }
+.legende-rodage .l-z2::before { border-top-color: var(--zone-2); }
+.legende-rodage .l-c::before { border-top-style: dashed; border-top-color: var(--texte-2); }
+.legende-rodage .l-trou::before { height: 8px; border: 0; background: var(--ligne); }
+.table-rapport { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.table-rapport th, .table-rapport td { padding: 5px 8px; text-align: left; border-bottom: 1px solid var(--ligne); }
+.table-rapport thead th { font-weight: 600; color: var(--texte-2); }
+.table-rapport tbody th { font-weight: 500; }
+@media (forced-colors: active) {
+  .courbe-rodage .trou { fill: GrayText; }
+}
+
 @media print {
   /* Seules les étiquettes s'impriment, chacune sur sa page à la taille du
      rouleau (réglée par la page au moment d'imprimer). */

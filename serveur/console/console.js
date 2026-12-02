@@ -1501,8 +1501,10 @@
     majSurvol(zone);
     // Santé au fil du temps : signal, mémoire, durée de marche (les points qui l'ont).
     const serie = { points: pts.map(p => [p[0], definie(p[COL.rssi]) ? p[COL.rssi] : null, definie(p[COL.mem]) ? p[COL.mem] / 1024 : null, definie(p[COL.up]) ? p[COL.up] / 3600 : null]) };
-    const sante = [[1, 'Signal Wi-Fi', v => `${Math.round(v)} dBm`], [2, 'Mémoire libre', v => `${Math.round(v)} Ko`],
-      [3, 'En marche depuis', v => (v >= 48 ? `${dec(v / 24, 1)} j` : `${dec(v, 1)} h`)]].filter(([col]) => serie.points.filter(p => definie(p[col])).length >= 2);
+    /** @type {Array<[number, string, (v: number) => string]>} */
+    const grandeurs = [[1, 'Signal Wi-Fi', v => `${Math.round(v)} dBm`], [2, 'Mémoire libre', v => `${Math.round(v)} Ko`],
+      [3, 'En marche depuis', v => (v >= 48 ? `${dec(v / 24, 1)} j` : `${dec(v, 1)} h`)]];
+    const sante = grandeurs.filter(([col]) => serie.points.filter(p => definie(p[col])).length >= 2);
     remplir(g.boite.querySelector('.graphe-sante'), sante.length ? sante.map(([col, lib, f]) => miniCourbe(serie, col, lib, f, deS, aS))
       : h('p', { class: 'discret', texte: 'Signal Wi-Fi, mémoire et durée de marche : pas encore d\'historique sur cette période.' }));
     remplir(g.boite.querySelector('.resume-graphe'),

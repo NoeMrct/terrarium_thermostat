@@ -192,6 +192,24 @@
     <label class="interrupteur" for="r-sans-rodage">Passer le rodage : après les essais de chauffe, le socle va directement à l'étiquette
       <input id="r-sans-rodage" type="checkbox"></label>
     <p class="aide">Noté au journal du socle et au registre. Un socle en rodage peut aussi le passer d'un bouton, à l'étape 4.</p>
+    <p class="aide">Relié au serveur, le rodage se juge aussi sur les mesures qu'il garde à la minute : un socle qui ne tient pas
+      ces seuils échoue, avec les chiffres.</p>
+    <div class="rangee">
+      <div><label for="r-tolerance">Consigne tenue à ± (°C)</label>
+        <input id="r-tolerance" type="number" min="0.2" max="5" step="0.1" inputmode="decimal" placeholder="1"></div>
+      <div><label for="r-dans-tolerance">au moins (% du temps)</label>
+        <input id="r-dans-tolerance" type="number" min="0" max="100" step="1" inputmode="numeric" placeholder="90"></div>
+      <div><label for="r-depassement">Dépassement maximal (°C)</label>
+        <input id="r-depassement" type="number" min="0.2" max="10" step="0.1" inputmode="decimal" placeholder="1.5"></div>
+    </div>
+    <div class="rangee">
+      <div><label for="r-montee">Consigne atteinte en (min, au plus)</label>
+        <input id="r-montee" type="number" min="5" max="600" step="5" inputmode="numeric" placeholder="90"></div>
+      <div><label for="r-couverture">Mesures reçues (% du rodage, au moins)</label>
+        <input id="r-couverture" type="number" min="0" max="100" step="1" inputmode="numeric" placeholder="95"></div>
+    </div>
+    <label class="interrupteur" for="r-rodage-suivi">Suivi rapproché pendant le rodage (firmware 3.6) : un relevé toutes les 5 s, gardé par le serveur
+      <input id="r-rodage-suivi" type="checkbox"></label>
 
     <h3 class="mt">Essais de chauffe</h3>
     <div class="rangee">
@@ -255,18 +273,22 @@
       <button type="button" class="btn btn-fantome btn-petit" data-action="nouveau-lot">Nouveau lot</button>
     </div>
     <select id="lot-courant"></select>
+    <p id="qualite-lot" class="discret qualite-lot" hidden></p>
+    <label for="recherche-socles" class="mt">Chercher un socle (tous lots, tous états)</label>
+    <input id="recherche-socles" type="search" autocomplete="off" spellcheck="false" placeholder="Référence, lot, opérateur, raison…">
     <div class="filtres mt" role="group" aria-label="Afficher">
-      <button type="button" data-filtre="actifs" aria-pressed="true">En cours</button>
-      <button type="button" data-filtre="prets" aria-pressed="false">Prêts</button>
-      <button type="button" data-filtre="expedies" aria-pressed="false">Expédiés</button>
-      <button type="button" data-filtre="cote" aria-pressed="false">De côté</button>
-      <button type="button" data-filtre="tous" aria-pressed="false">Tous</button>
+      <button type="button" data-filtre="actifs" aria-pressed="true">En cours <span class="nb"></span></button>
+      <button type="button" data-filtre="prets" aria-pressed="false">Prêts <span class="nb"></span></button>
+      <button type="button" data-filtre="expedies" aria-pressed="false">Expédiés <span class="nb"></span></button>
+      <button type="button" data-filtre="cote" aria-pressed="false">De côté <span class="nb"></span></button>
+      <button type="button" data-filtre="tous" aria-pressed="false">Tous <span class="nb"></span></button>
     </div>
     <ul id="liste-socles" class="liste-socles-atelier" aria-label="Socles du lot"></ul>
     <p id="liste-vide" class="aide">Aucun socle ici. Branche une carte en USB : l'étape 1 démarre (la première fois, « Nouveau socle » pour choisir le port). Un socle déjà réglé, rebranché sur le 12 V, se reprend sans USB : « Socles en ligne (12 V) ».</p>
     <div class="boutons">
       <button type="button" class="btn btn-secondaire btn-petit" data-action="detecter">Socles en ligne (12 V)</button>
       <button type="button" class="btn btn-secondaire btn-petit" data-action="exporter">Registre (CSV)</button>
+      <button type="button" class="btn btn-secondaire btn-petit" data-action="exporter-json">Registre complet (JSON)</button>
     </div>
   </section>
 
@@ -301,6 +323,10 @@
   <div id="banc-suivis">
     <div id="banc-grille" class="banc-grille"></div>
   </div>
+  <details id="fil-banc" class="mt" hidden>
+    <summary>Fil du banc (24 dernières heures)</summary>
+    <ol id="fil-banc-liste" class="fil-banc"></ol>
+  </details>
   <div id="detectes" hidden>
     <h3 id="t-detectes" class="mt">En ligne sur le 12 V, hors du banc</h3>
     <p class="aide">Des socles déjà réglés (montés ici ou ailleurs, réparés, de retour), rebranchés sur le 12 V : ils ont

@@ -71,9 +71,16 @@ const texteCourt = (x, n = 200) => String(x === undefined || x === null ? '' : x
 
 class Atelier {
   constructor(dossier, { cleSecrete = null, comptes = null, broker = null, audit = null, notifications = null, courriel = null,
+    historique = null, evenements = null,
     journal = () => {}, lien = null, delaiAlertesMs = 120000, delaiHorsLigneMs = 5 * 60000, maintenant = () => Date.now() } = {}) {
     this.chemin = path.join(dossier, 'atelier.json');
     this.comptes = comptes; this.broker = broker; this.audit = audit;
+    this.historique = historique; this.evenements = evenements;
+    // Le dossier de fabrication de chaque socle, sans plafond : journal, incidents,
+    // étapes, tels qu'ils passent (donnees/atelier/dossiers/<id>.ndjson).
+    this.dossierFabrication = path.join(dossier, 'atelier', 'dossiers');
+    this.archive = new Map();        // id -> lignes déjà au dossier (genre|t|texte)
+    this.etatsArchives = new Map();  // id -> dernier { etat, etape } écrit au dossier
     this.journal = journal;
     this.maintenant = maintenant;
     this.cle = Atelier.cleChiffrement(dossier, cleSecrete);
@@ -191,6 +198,7 @@ class Atelier {
     const fiche = { ...f, rev: ++this.d.rev, par: qui, recu: this.maintenant() };
     this.d.socles[id] = fiche;
     this.sauver();
+    this.archiver(fiche, cur, qui);
     if (fiche.etat === 'expedie' && (!cur || cur.etat !== 'expedie')) {
       if (this.audit) this.audit.noter({ qui, action: 'atelier.expedier', cible: id, details: fiche.lot ? { lot: fiche.lot } : null });
       // Chez un client, le code d'appairage ne vit plus que sur l'étiquette.
@@ -291,10 +299,135 @@ class Atelier {
     s.maj = this.maintenant();
   }
   publier(s) {
+    const avant = { etat: s.etat, etape: s.etape };
     s.rev = ++this.d.rev;
     s.par = 'serveur';
     s.recu = this.maintenant();
     this.sauver();
+    this.archiver(s, avant, 'serveur');
+  }
+
+  // --- dossier de fabrication -------------------------------------------------------------
+  // Ce que la fiche garde a des plafonds (200 lignes de journal, 100 incidents) :
+  // le dossier n'en a pas. Chaque ligne du journal et des incidents, et chaque
+  // changement d'étape ou d'état, y entre une fois, même arrivée en retard
+  // (poste resté hors ligne).
+  vusDuDossier(id) {
+    if (this.archive.has(id)) return this.archive.get(id);
+    const vus = new Set();
+    for (const l of this.dossierDe(id)) if (l.genre !== 'etape') vus.add(`${l.genre}|${l.t}|${l.texte}`);
+    this.archive.set(id, vus);
+    return vus;
+  }
+  archiver(s, avant, qui) {
+    if (!ID.test(String(s && s.id))) return;
+    const vus = this.vusDuDossier(s.id);
+    const lignes = [];
+    const ajouter = (genre, x, extra = {}) => {
+      if (!x || !Number.isFinite(Number(x.t))) return;
+      const l = { t: Number(x.t), genre, texte: texteCourt(x.texte, 500), ...extra, par: x.par ? texteCourt(x.par, 120) : null };
+      const cle = `${genre}|${l.t}|${l.texte}`;
+      if (vus.has(cle)) return;
+      vus.add(cle);
+      lignes.push(l);
+    };
+    for (const j of Array.isArray(s.journal) ? s.journal : []) ajouter('journal', j);
+    for (const i of s.rodage && Array.isArray(s.rodage.incidents) ? s.rodage.incidents : []) ajouter('incident', i, { grave: !!(i && i.grave) });
+    const e = { etat: s.etat || null, etape: s.etape || null };
+    const prec = this.etatsArchives.get(s.id) || (avant ? { etat: avant.etat || null, etape: avant.etape || null } : null);
+    if (!prec || prec.etat !== e.etat || prec.etape !== e.etape) {
+      lignes.push({ t: this.maintenant(), genre: 'etape', texte: `${e.etat || '—'}, étape ${e.etape || '—'}`, ...e, par: texteCourt(qui, 120) || null });
+    }
+    this.etatsArchives.set(s.id, e);
+    if (!lignes.length) return;
+    lignes.sort((a, b) => a.t - b.t);
+    try {
+      fs.mkdirSync(this.dossierFabrication, { recursive: true });
+      fs.appendFileSync(path.join(this.dossierFabrication, `${s.id}.ndjson`), lignes.map(l => JSON.stringify(l)).join('\n') + '\n');
+    } catch (err) { this.journal(`atelier : dossier de ${s.id} non écrit (${err.message})`); }
+  }
+  // Le dossier complet d'un socle, du plus ancien au plus récent.
+  dossierDe(id) {
+    if (!ID.test(String(id))) return [];
+    try {
+      return fs.readFileSync(path.join(this.dossierFabrication, `${id}.ndjson`), 'utf8').split('\n').filter(Boolean)
+        .map(l => { try { return JSON.parse(l); } catch (e) { return null; } }).filter(Boolean);
+    } catch (e) { return []; }
+  }
+
+  // --- rapport de rodage, sur les mesures que le serveur a gardées ------------------------
+  // Seuils : ceux que la page a mis dans la fiche au lancement, sinon ceux-ci.
+  static seuilsRodage(s) {
+    const x = (s && s.rodage && s.rodage.seuils) || {};
+    const n = (v, d, min, max) => (Number.isFinite(Number(v)) && Number(v) >= min && Number(v) <= max ? Number(v) : d);
+    return { tolerance: n(x.tolerance, 1, 0.2, 5), dansTolerance: n(x.dansTolerance, 90, 0, 100), depassement: n(x.depassement, 1.5, 0.2, 10),
+      couverture: n(x.couverture, 95, 0, 100), miseEnTemperatureMin: n(x.miseEnTemperatureMin, 90, 5, 600) };
+  }
+  rapportRodage(s, finMs = null) {
+    if (!this.historique || !s || !s.rodage || !Number.isFinite(s.rodage.debut)) return null;
+    const debutS = Math.floor(s.rodage.debut / 1000);
+    const finS = Math.floor(Math.min(finMs || s.rodage.fin, this.maintenant()) / 1000);
+    if (finS <= debutS) return null;
+    const seuils = Atelier.seuilsRodage(s);
+    const pts = this.historique.lire(s.id, debutS, finS, 60, Infinity);
+    const minutes = Math.max(1, Math.round((finS - debutS) / 60));
+    const trous = this.historique.trous(s.id, debutS, finS, 300);
+    const sansDonneesS = trous.reduce((n, [a, b]) => n + (b - a), 0);
+    const arrondi = (v, n = 2) => (v === null || !Number.isFinite(v) ? null : Math.round(v * 10 ** n) / 10 ** n);
+    const moyenne = t => (t.length ? t.reduce((a, b) => a + b, 0) / t.length : null);
+    const zones = [0, 1].map(z => {
+      const ti = 1 + 2 * z, ci = 2 + 2 * z;
+      const mesures = pts.filter(p => p[ti] !== null && p[ti] !== undefined && p[ci] !== null && p[ci] !== undefined);
+      if (!mesures.length) return { zone: z + 1, points: 0 };
+      // Mise en température : la première minute à la tolérance près ; ce qui
+      // précède ne compte pas dans la tenue de la consigne.
+      const atteinte = mesures.findIndex(p => Math.abs(p[ti] - p[ci]) / 100 <= seuils.tolerance);
+      const tenue = atteinte >= 0 ? mesures.slice(atteinte) : [];
+      const ecarts = tenue.map(p => (p[ti] - p[ci]) / 100);
+      const temps = mesures.map(p => p[ti] / 100);
+      const alertes = { defaut: 0, tropChaud: 0, derive: 0 };
+      for (const p of pts) { const a = p[9 + z]; if (a === 1) alertes.defaut++; else if (a === 2) alertes.tropChaud++; else if (a === 3) alertes.derive++; }
+      const chauffe = pts.map(p => p[7 + z]).filter(v => v !== null && v !== undefined);
+      const demande = pts.map(p => p[5 + z]).filter(v => v !== null && v !== undefined);
+      return {
+        zone: z + 1, points: mesures.length,
+        miseEnTemperatureMin: atteinte >= 0 ? Math.round((mesures[atteinte][0] - debutS) / 60) : null,
+        dansTolerance: tenue.length ? arrondi(100 * ecarts.filter(e => Math.abs(e) <= seuils.tolerance).length / tenue.length, 1) : null,
+        depassementMax: ecarts.length ? arrondi(Math.max(0, ...ecarts)) : null,
+        sousConsigneMax: ecarts.length ? arrondi(Math.max(0, ...ecarts.map(e => -e))) : null,
+        ecartMoyen: ecarts.length ? arrondi(moyenne(ecarts.map(Math.abs))) : null,
+        min: arrondi(Math.min(...temps)), max: arrondi(Math.max(...temps)), moyenne: arrondi(moyenne(temps)),
+        chauffeMoyenne: chauffe.length ? arrondi(moyenne(chauffe), 1) : null, demandeMoyenne: demande.length ? arrondi(moyenne(demande), 1) : null,
+        alertesMin: alertes
+      };
+    });
+    const rssi = pts.map(p => p[11]).filter(v => v !== null && v !== undefined);
+    const memoire = pts.map(p => p[12]).filter(v => v !== null && v !== undefined);
+    const evts = this.evenements ? this.evenements.lire(s.id, { depuis: new Date(s.rodage.debut).toISOString(), limite: 1000 })
+      .filter(e => Date.parse(e.t) <= finS * 1000) : [];
+    const compte = type => evts.filter(e => e.type === type).length;
+    const r = {
+      t: this.maintenant(), debut: s.rodage.debut, fin: finS * 1000, minutes, seuils,
+      couverture: arrondi(100 * Math.min(minutes, pts.length) / minutes, 1), sansDonneesMin: Math.round(sansDonneesS / 60),
+      trous: trous.slice(0, 50).map(([a, b]) => ({ de: a * 1000, a: b * 1000 })),
+      zones, redemarrages: compte('redemarrage'), horsLigne: compte('hors ligne'), coupures: compte('coupure'),
+      rssi: rssi.length ? { min: Math.min(...rssi), moyenne: arrondi(moyenne(rssi), 0) } : null,
+      memoireMin: memoire.length ? Math.min(...memoire) : null
+    };
+    // Ce qui ne passe pas, en mots : le verdict s'appuie dessus.
+    const ko = [];
+    if (pts.length && r.couverture < seuils.couverture) ko.push(`mesures sur ${r.couverture} % du rodage seulement (${duree(sansDonneesS * 1000)} sans données)`);
+    for (const z of zones) {
+      if (!z.points) continue;
+      if (z.miseEnTemperatureMin === null) ko.push(`zone ${z.zone} : jamais à sa consigne (à ±${seuils.tolerance} °C)`);
+      else if (z.miseEnTemperatureMin > seuils.miseEnTemperatureMin) ko.push(`zone ${z.zone} : consigne atteinte en ${z.miseEnTemperatureMin} min (plus de ${seuils.miseEnTemperatureMin})`);
+      if (z.dansTolerance !== null && z.dansTolerance < seuils.dansTolerance) ko.push(`zone ${z.zone} : à ±${seuils.tolerance} °C ${z.dansTolerance} % du temps (moins de ${seuils.dansTolerance} %)`);
+      if (z.depassementMax !== null && z.depassementMax > seuils.depassement) ko.push(`zone ${z.zone} : jusqu'à +${z.depassementMax} °C au-dessus de sa consigne`);
+      if (z.alertesMin.defaut) ko.push(`zone ${z.zone} : ${z.alertesMin.defaut} min en défaut`);
+    }
+    if (r.coupures) ko.push(`${r.coupures} coupure(s) de courant`);
+    r.problemes = ko;
+    return r;
   }
 
   incident(s, texte, grave) {
@@ -381,9 +514,13 @@ class Atelier {
         const redemarre = !(e.uptime >= ecouleS - 90);
         const defauts = e.zones.map((z, i) => (defautDe(z) ? `zone ${i + 1} : ${defautDe(z)}` : '')).filter(Boolean);
         const graves = (s.rodage.incidents || []).filter(i => i && i.grave).map(i => String(i.texte));
-        const problemes = [...new Set([...(redemarre ? [`a redémarré pendant le rodage (en marche depuis ${duree(e.uptime * 1000)})`] : []), ...defauts, ...graves])];
+        // Le rapport chiffré : tenue des consignes, dépassements, couverture des mesures.
+        const rapport = this.rapportRodage(s);
+        if (rapport) s.rodage.rapport = rapport;
+        const problemes = [...new Set([...(redemarre ? [`a redémarré pendant le rodage (en marche depuis ${duree(e.uptime * 1000)})`] : []), ...defauts, ...graves,
+          ...(rapport ? rapport.problemes : [])])];
         ok = !problemes.length;
-        texte = ok ? `En marche depuis ${duree(e.uptime * 1000)}, sans redémarrage ni défaut` : problemes.join(' ; ');
+        texte = ok ? `En marche depuis ${duree(e.uptime * 1000)}, sans redémarrage ni défaut${rapport ? resumeRapport(rapport) : ''}` : problemes.join(' ; ');
       }
       s.rodage.verdict = { ok, texte, t: maintenant, par: 'serveur' };
       this.noter(s, `Rodage : ${ok ? 'réussi' : 'échoué'} — ${texte} (verdict du serveur)`);
@@ -411,6 +548,19 @@ class Atelier {
       catch (e) { return api.erreur(res, 400, e.message); }
       if (r.conflit) return api.json(res, 409, { erreur: 'fiche changée entre-temps par un autre poste ou par le serveur', socle: r.socle });
       return api.json(res, 200, { socle: r.socle, rev: this.d.rev });
+    }
+    // Le dossier de fabrication complet, et le rapport du rodage (en cours ou fini).
+    const mD = /^\/api\/atelier\/socles\/(terra[0-9A-Za-z]{6})\/(dossier|rodage|historique)$/.exec(chemin);
+    if (mD && methode === 'GET') {
+      const s = this.socle(mD[1]);
+      if (!s) return api.erreur(res, 404, 'socle absent du registre de l\'atelier');
+      if (mD[2] === 'dossier') return api.json(res, 200, { id: s.id, fiche: s, dossier: this.dossierDe(s.id) });
+      if (mD[2] === 'rodage') {
+        const fin = s.rodage && s.rodage.verdict ? s.rodage.fin : this.maintenant();
+        return api.json(res, 200, { id: s.id, rapport: this.rapportRodage(s, fin) });
+      }
+      // L'historique du serveur pour un socle du registre (courbe du rodage dans la fiche).
+      return api.repondreHistorique(res, s.id, url);
     }
     // Coffre : les secrets d'un socle, versés par le poste qui l'a monté.
     // Le rôle atelier : les socles du registre, ou sans propriétaire (montage).
@@ -454,6 +604,14 @@ class Atelier {
     }
     return api.erreur(res, 404, 'route inconnue');
   }
+}
+
+// Le verdict en une ligne : ce que disent les mesures.
+function resumeRapport(r) {
+  const z = r.zones.filter(x => x.points);
+  if (!z.length) return '';
+  return ` ; ${z.map(x => `zone ${x.zone} à ±${r.seuils.tolerance} °C ${x.dansTolerance === null ? '—' : `${String(x.dansTolerance).replace('.', ',')} %`} du temps`).join(', ')}`
+    + ` ; mesures ${String(r.couverture).replace('.', ',')} % du rodage`;
 }
 
 // --- alertes de l'atelier -------------------------------------------------------------

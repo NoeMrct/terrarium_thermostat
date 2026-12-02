@@ -197,6 +197,10 @@
       sansRodage: false,         // après les essais, directement à l'étiquette
       auto: true,                // une carte branchée lance l'étape qui l'attend
       penteMin: 0,               // essai de chauffe : °C par minute au moins ; 0 : le verdict du socle suffit
+      // Rodage jugé sur les mesures que garde le serveur : consigne tenue à
+      // ±tolérance tant de % du temps, dépassement, mesures reçues, montée.
+      rodageSeuils: { tolerance: 1, dansTolerance: 90, depassement: 1.5, couverture: 95, miseEnTemperatureMin: 90 },
+      rodageSuivi: true,         // suivi rapproché (firmware 3.6) pendant le rodage : le serveur garde tout
       // Étiquette : rouleau de 62 mm (ou feuille A4 à découper), deux exemplaires
       // (sous le socle et sur la boîte). Plaque signalétique : imprimée quand
       // le fabricant et son adresse sont renseignés.
@@ -217,7 +221,7 @@
     }
     const d = reglagesParDefaut();
     r.reglages = { ...d, ...r.reglages, serveur: { ...d.serveur, ...(r.reglages || {}).serveur }, broker: { ...d.broker, ...(r.reglages || {}).broker },
-      etiquette: { ...d.etiquette, ...(r.reglages || {}).etiquette } };
+      etiquette: { ...d.etiquette, ...(r.reglages || {}).etiquette }, rodageSeuils: { ...d.rodageSeuils, ...(r.reglages || {}).rodageSeuils } };
     // Un atelier ouvert avant que le déploiement fixe le serveur, et encore
     // jamais servi : il prend le serveur du déploiement.
     if (serveurDeploye && !r.reglages.serveur.url) {
@@ -294,8 +298,8 @@
   // Ne partent jamais : le code d'appairage et le mot de passe de la page
   // locale (ils restent sur ce poste), ni ce que ce poste note pour lui.
   // panne : pourquoi la dernière écriture n'est pas passée ('' quand tout va).
-  const partage = { actif: false, rev: 0, enCours: false, relancer: false, minuteur: 0, wifi: undefined, moi: null, vu: 0, panne: '' };
-  const CHAMPS_LOCAUX = ['code', 'web', 'ap', 'rev', 'par', 'recu', '_sync'];
+  const partage = { actif: false, rev: 0, enCours: false, relancer: false, minuteur: 0, wifi: undefined, moi: null, vu: 0, panne: '', coffre: {} };
+  const CHAMPS_LOCAUX = ['code', 'web', 'ap', 'rev', 'par', 'recu', '_sync', '_coffre'];
   function publique(rec) {
     const p = {};
     for (const [k, v] of Object.entries(rec)) if (!CHAMPS_LOCAUX.includes(k)) p[k] = v;
@@ -327,6 +331,57 @@
     return rec;
   }
   const serveurRegistre = () => (reg.reglages.liaison === 'serveur' && reg.reglages.serveur.url ? origineDe(reg.reglages.serveur.url) : '');
+  // Ce que ce poste sait des secrets d'un socle, au format du coffre.
+  function secretsDe(rec) {
+    const s = {};
+    if (rec.code) s.code = String(rec.code).replace(/[^0-9A-Za-z]/g, '');
+    if (rec.web && rec.web.motDePasse) s.web = { utilisateur: rec.web.utilisateur || 'admin', motDePasse: rec.web.motDePasse };
+    if (rec.ap && rec.ap.motDePasse) s.ap = { ssid: rec.ap.ssid, motDePasse: rec.ap.motDePasse };
+    return Object.keys(s).length ? s : null;
+  }
+  const auCoffre = id => partage.actif && partage.coffre && partage.coffre[id] ? partage.coffre[id] : null;
+  // Monté sur un autre poste : ses secrets reviennent du coffre (lecture tracée).
+  async function reprendreDuCoffre(rec) {
+    const c = auCoffre(rec.id);
+    if (!c) return false;
+    const r = await appelServeur(serveurRegistre(), `/api/atelier/socles/${rec.id}/secrets`, { jeton: authServeur() });
+    if (!r.ok || !r.d.secrets) throw new Error(`Coffre du serveur : ${r.d.erreur || `HTTP ${r.status}`}.`);
+    const s = r.d.secrets, repris = [];
+    if (s.code && !rec.code) { rec.code = s.code; repris.push('code d\'appairage'); }
+    if (s.web && !rec.web) { rec.web = s.web; repris.push('page locale'); }
+    if (s.ap && !rec.ap) { rec.ap = s.ap; repris.push('Wi-Fi d\'installation'); }
+    if (s.illisibles && s.illisibles.length) message(`${rec.id} : au coffre mais illisible (${s.illisibles.join(', ')}) : jeton d'administration changé depuis.`, true);
+    if (!repris.length) return false;
+    rec._coffre = empreinte(JSON.stringify(secretsDe(rec)));
+    noter(rec, `Repris du coffre du serveur : ${repris.join(', ')}`);
+    sauver();
+    return true;
+  }
+  // Le code repris du coffre est d'abord vérifié par le socle, comme un code tapé.
+  async function reprendreCodeDuCoffre(rec) {
+    if (rec.code) {
+      if (!await reprendreDuCoffre(rec)) message(`${rec.id} : rien de plus au coffre.`);
+      else message(`${rec.id} : repris du coffre du serveur.`);
+      invalider();
+      return;
+    }
+    const r = await appelServeur(serveurRegistre(), `/api/atelier/socles/${rec.id}/secrets`, { jeton: authServeur() });
+    if (!r.ok || !r.d.secrets) throw new Error(`Coffre du serveur : ${r.d.erreur || `HTTP ${r.status}`}.`);
+    const s = r.d.secrets;
+    if (s.web && !rec.web) rec.web = s.web;
+    if (s.ap && !rec.ap) rec.ap = s.ap;
+    if (!s.code) { sauver(); invalider(); throw new Error(s.illisibles && s.illisibles.includes('code') ? 'Coffre : code illisible (jeton d\'administration changé depuis).' : 'Le coffre n\'a pas son code d\'appairage.'); }
+    noter(rec, 'Code d\'appairage repris du coffre du serveur');
+    await validerCode(rec, s.code);
+  }
+  async function garderAuCoffre(rec, garder) {
+    const r = await appelServeur(serveurRegistre(), `/api/atelier/socles/${rec.id}/secrets`, { methode: 'PUT', corps: { garder }, jeton: authServeur() });
+    if (!r.ok) throw new Error(`Coffre du serveur : ${r.d.erreur || `HTTP ${r.status}`}.`);
+    partage.coffre[rec.id] = r.d.coffre;
+    noter(rec, garder ? 'Prototype de l\'équipe : mots de passe gardés au coffre après l\'expédition' : 'Mots de passe effacés du coffre à l\'expédition');
+    sauver();
+    invalider();
+  }
   // Le serveur surveille lui-même le rodage des socles qui lui sont reliés —
   // de ceux dont il a reçu la fiche. Tant que les écritures ne passent pas
   // (serveur d'avant, réseau), c'est cette page qui note et qui conclut : un
@@ -382,6 +437,7 @@
         change = true;
       }
       if (r.d.moi) partage.moi = r.d.moi;
+      if (r.d.coffre && typeof r.d.coffre === 'object') { if (JSON.stringify(r.d.coffre) !== JSON.stringify(partage.coffre)) change = true; partage.coffre = r.d.coffre; }
       partage.rev = Math.max(partage.rev, r.d.rev || 0);
       if ('wifi' in r.d && await recevoirWifi(r.d.wifi, base, jeton)) change = true;
       // 2. Ce qui a changé ici. Une écriture qui ne passe pas (serveur qui la
@@ -413,6 +469,21 @@
           } else if (p.status === 400) cur._sync = envoye;      // refusée telle quelle : ne pas la renvoyer en boucle
           refus(p);
           if (p.d && p.d.rev) partage.rev = Math.max(partage.rev, p.d.rev);
+        }
+        // Les secrets du montage vont au coffre du serveur (chiffrés, relus par
+        // l'équipe depuis n'importe quel poste) : une fois au registre, tant
+        // que le socle n'est pas expédié.
+        for (const rec of Object.values(reg.socles)) {
+          if (!rec.rev || rec.etat === 'expedie') continue;
+          const s = secretsDe(rec);
+          if (!s) continue;
+          const sig = empreinte(JSON.stringify(s));
+          if (rec._coffre === sig) continue;
+          const p = await appelServeur(base, `/api/atelier/socles/${rec.id}/secrets`, { methode: 'PUT', corps: s, jeton });
+          if (p.status === 404 || p.status === 405) break;               // serveur d'avant le coffre
+          if (p.ok || p.status === 400) rec._coffre = sig;                // refusé tel quel : pas en boucle
+          if (p.ok && p.d.coffre) { partage.coffre[rec.id] = p.d.coffre; change = true; }
+          refus(p);
         }
       } catch (e) { panne = 'écriture bloquée : serveur à mettre à jour, ou réseau'; }
       etatEcritures(panne);
@@ -1796,9 +1867,14 @@
   function demarrerRodage(rec) {
     const debut = Date.now();
     rec.etape = 4; rec.echec = null;
-    rec.rodage = { debut, fin: debut + (+reg.reglages.rodageH || 24) * 3600000, incidents: [], verdict: null };
+    rec.rodage = { debut, fin: debut + (+reg.reglages.rodageH || 24) * 3600000, incidents: [], verdict: null, seuils: { ...reg.reglages.rodageSeuils } };
     noter(rec, `Rodage lancé (${reg.reglages.rodageH} h)`);
     sauver();
+    // Un relevé toutes les 5 s pendant le rodage : le serveur garde tout (prototype ou série).
+    if (reg.reglages.rodageSuivi !== false && suiviPossible(rec) && !suiviDe(rec)) {
+      rec.rodage.suivi = true;
+      reglerSuivi(rec, true);
+    }
   }
 
   // Passer le rodage (bouton de l'étape 4, ou réglage « sans rodage ») : c'est
@@ -1831,6 +1907,7 @@
     }
     ro.verdict = { ok, texte, t: Date.now(), force: force || undefined };
     noter(rec, `Rodage : ${ok ? 'réussi' : 'échoué'} — ${texte}`);
+    if (ro.suivi && suiviPossible(rec) && suiviDe(rec)) reglerSuivi(rec, false);
     if (ok) { rec.etat = 'pret'; rec.etape = 5; rec.echec = null; }
     else rec.echec = { etape: 4, texte, t: Date.now() };
     sauver();
@@ -1839,6 +1916,11 @@
   // Vérifie les rodages arrivés à terme (socle en ligne requis) ; ceux des
   // socles reliés au serveur, c'est le serveur qui les conclut.
   async function surveillerRodages() {
+    // Le suivi rapproché lancé pour le rodage se coupe quand le verdict est là (posé ici ou par le serveur).
+    for (const rec of Object.values(reg.socles)) {
+      const ro = rec.rodage;
+      if (ro && ro.verdict && ro.suivi && suiviPossible(rec) && suiviDe(rec) && !vivant(rec.id).tache) { ro.suivi = false; await reglerSuivi(rec, false); }
+    }
     for (const rec of Object.values(reg.socles)) {
       if (!rodageIci(rec) || rec.liaison === 'aucune' || Date.now() < rec.rodage.fin) continue;
       const v = vivant(rec.id);
@@ -2061,7 +2143,9 @@
       rec.code = ident.code;
       coche('identite', `${rec.id} : c'est bien lui`, 'fait');
       // Monté sur un autre poste : les mots de passe de la page locale et du
-      // Wi-Fi d'installation ne sont pas ici ; de nouveaux, que seule l'étiquette portera.
+      // Wi-Fi d'installation reviennent du coffre du serveur ; à défaut, de
+      // nouveaux, que seule l'étiquette portera.
+      if ((!rec.web || !rec.ap) && auCoffre(rec.id)) await reprendreDuCoffre(rec).catch(e => noter(rec, e.message));
       if (!rec.web) {
         coche('web', 'Nouveaux mots de passe (monté sur un autre poste)');
         await motDePasseWeb(rec);
@@ -2386,8 +2470,9 @@
   }
 
   // ---------------------------------------------------------------- rendu
-  let selection = null, nouveau = false, filtre = 'actifs', minuteurRendu = 0, minuteurBanc = 0;
+  let selection = null, nouveau = false, filtre = 'actifs', minuteurRendu = 0, minuteurBanc = 0, recherche = '';
   const intro = $('#fiche').cloneNode(true).childNodes;
+  const TEXTE_LISTE_VIDE = $('#liste-vide').textContent;
   const introNoeuds = [...intro].map(n => n.cloneNode(true));
 
   function invalider() { clearTimeout(minuteurRendu); minuteurRendu = setTimeout(dessiner, 30); }
@@ -2417,13 +2502,34 @@
     const e = rec.expedition || {};
     return e.controle ? `Contrôlé le ${dateCourte(e.controle)}, reparti tel quel` : `Expédié le ${dateCourte(e.date)}`;
   }
-  function filtrer(rec) {
-    if (filtre === 'tous') return true;
-    if (filtre === 'actifs') return rec.etat === 'actif';
-    if (filtre === 'prets') return rec.etat === 'pret';
-    if (filtre === 'expedies') return rec.etat === 'expedie';
+  function filtrerPar(rec, f) {
+    if (f === 'tous') return true;
+    if (f === 'actifs') return rec.etat === 'actif';
+    if (f === 'prets') return rec.etat === 'pret';
+    if (f === 'expedies') return rec.etat === 'expedie';
     return rec.etat === 'cote';
   }
+  // La qualité du lot en cours : où en sont ses socles, comment ils chauffent,
+  // comment ils ont tenu leurs consignes au rodage.
+  function dessinerQualiteLot() {
+    const el = $('#qualite-lot');
+    if (!el) return;
+    const s = Object.values(reg.socles).filter(r => r.lot === reg.lotCourant);
+    const nb = e => s.filter(r => r.etat === e).length;
+    const pentes = z => s.map(r => (r.chauffe || []).find(c => c.zone === z && c.ok && c.pente > 0)).filter(Boolean).map(c => c.pente).sort((a, b) => a - b);
+    const tenue = z => s.map(r => r.rodage && r.rodage.rapport && (r.rodage.rapport.zones || [])[z - 1]).filter(x => x && x.dansTolerance !== null && x.dansTolerance !== undefined).map(x => x.dansTolerance);
+    const echecs = s.filter(r => r.echec).length;
+    const morceaux = [`${s.length} socle${s.length > 1 ? 's' : ''} : ${nb('actif')} en cours, ${nb('pret')} prêt(s), ${nb('expedie')} sorti(s), ${nb('cote')} de côté${echecs ? `, ${echecs} étape(s) à reprendre` : ''}`];
+    const p1 = pentes(1), p2 = pentes(2);
+    if (p1.length || p2.length) morceaux.push(`chauffe médiane ${p1.length ? mediane(p1).toFixed(2) : '—'} · ${p2.length ? mediane(p2).toFixed(2) : '—'} °C/min (zones 1 · 2)`);
+    const t1 = tenue(1), t2 = tenue(2);
+    const moy = t => (t.length ? `${(t.reduce((a, b) => a + b, 0) / t.length).toFixed(1).replace('.', ',')} %` : '—');
+    if (t1.length || t2.length) morceaux.push(`rodage : consigne tenue ${moy(t1)} · ${moy(t2)} du temps en moyenne`);
+    const texte = s.length ? morceaux.join(' ; ') + '.' : '';
+    el.hidden = !texte;
+    if (el.textContent !== texte) el.textContent = texte;
+  }
+
 
   function dessinerListe() {
     const sel = $('#lot-courant');
@@ -2431,14 +2537,28 @@
       sel.replaceChildren(...reg.lots.map(l => h('option', { value: l.id }, l.nom)));
     }
     sel.value = reg.lotCourant;
-    const liste = Object.values(reg.socles).filter(r => (filtre === 'tous' || r.lot === reg.lotCourant || r.etat !== 'expedie') && filtrer(r))
+    // Une recherche passe outre le lot et le filtre : tout socle se retrouve.
+    const nomLot = id => (reg.lots.find(l => l.id === id) || { nom: '' }).nom;
+    const correspond = r => [r.id, nomLot(r.lot), r.par, r.cote && r.cote.raison, resumeSocle(r), r.firmware]
+      .some(x => x && String(x).toLowerCase().includes(recherche));
+    const visible = (r, f) => (f === 'tous' || r.lot === reg.lotCourant || r.etat !== 'expedie') && filtrerPar(r, f);
+    const liste = Object.values(reg.socles).filter(r => (recherche ? correspond(r) : visible(r, filtre)))
       .sort((a, b) => b.maj - a.maj);
+    document.querySelectorAll('[data-filtre] .nb').forEach(n => {
+      const f = /** @type {HTMLElement} */ (n.parentElement).dataset.filtre;
+      const k = Object.values(reg.socles).filter(r => visible(r, f)).length;
+      const t = k ? `(${k})` : '';
+      if (n.textContent !== t) n.textContent = t;
+    });
+    dessinerQualiteLot();
     $('#liste-socles').replaceChildren(...liste.map(r => h('li', {},
       h('button', { type: 'button', 'data-action': 'ouvrir', 'data-id': r.id, 'aria-current': r.id === selection ? 'true' : 'false' },
         h('span', { class: 'id' }, r.id), pastilles(r),
         h('span', { class: 'sous' }, resumeSocle(r))))));
     $('#liste-vide').hidden = liste.length > 0;
-    document.querySelectorAll('[data-filtre]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.filtre === filtre)));
+    const vide = recherche ? `Aucun socle ne correspond à « ${recherche} », dans aucun lot ni aucun état.` : TEXTE_LISTE_VIDE;
+    if ($('#liste-vide').textContent !== vide) $('#liste-vide').textContent = vide;
+    document.querySelectorAll('[data-filtre]').forEach(b => b.setAttribute('aria-pressed', String(!recherche && b.dataset.filtre === filtre)));
     dessinerAvis();
   }
   // En tête de la liste : des socles sont en ligne sans être suivis.
@@ -2695,8 +2815,10 @@
     const pourquoi = rec.reprise ? 'Ce socle a été repris en ligne, sans USB : son code d\'appairage n\'est pas sur ce poste.'
       : `Ce socle a été monté sur un autre poste${rec.par ? ` (${rec.par})` : ''} : son code d'appairage y est resté.`;
     if (actif) return [h('p', { class: 'aide' }, pourquoi), barreProcedure(procedure), coches(procedure.coches)];
+    const coffre = auCoffre(rec.id);
     return [
-      h('p', { class: 'aide' }, `${pourquoi} Les sondes et les essais de chauffe se commandent avec lui. Sans débrancher le 12 V : tape le code de son étiquette (quatre groupes de six), le socle le vérifie.`),
+      h('p', { class: 'aide' }, `${pourquoi} Les sondes et les essais de chauffe se commandent avec lui. Sans débrancher le 12 V : ${coffre && coffre.code ? 'reprends-le du coffre du serveur, ou ' : ''}tape le code de son étiquette (quatre groupes de six), le socle le vérifie.`),
+      coffre && coffre.code ? h('div', { class: 'boutons' }, bouton('Reprendre le code du coffre du serveur', 'coffre-reprendre', { 'data-id': rec.id, disabled: verification }, 'btn btn-petit')) : null,
       v.enLigne ? null : barreAttenteBanc(rec, v),
       h('form', { class: 'saisie-code', 'data-form': 'code', 'data-id': rec.id, novalidate: true },
         h('div', {}, h('label', { for: 'code-' + rec.id }, 'Code d\'appairage'),
@@ -2784,6 +2906,106 @@
     ];
   }
 
+  // Le rodage vu du serveur : son rapport chiffré (en cours, ou final dans la
+  // fiche) et la courbe des mesures qu'il a gardées. Relu chaque minute pour la
+  // fiche ouverte, tant que le rodage court.
+  const rodagesServeur = new Map();        // id -> { rapport, points, pas, charge, enCours }
+  function besoinRodageServeur(rec) {
+    if (!partage.actif || !rec.rodage || (rec.rodage.verdict && rec.rodage.verdict.passe) || rec.liaison === 'aucune') return false;
+    const c = rodagesServeur.get(rec.id);
+    if (c && c.enCours) return false;
+    if (!c) return true;
+    return !rec.rodage.verdict && Date.now() - c.charge > 60000;
+  }
+  async function chargerRodageServeur(rec) {
+    const base = serveurRegistre(), jeton = authServeur();
+    if (!base || !jeton) return;
+    const avant = rodagesServeur.get(rec.id);
+    rodagesServeur.set(rec.id, { ...(avant || { rapport: null, points: [], pas: 60 }), enCours: true, charge: Date.now() });
+    try {
+      const debut = Math.floor(rec.rodage.debut / 1000);
+      const fin = Math.floor((rec.rodage.verdict ? Math.min(rec.rodage.fin, rec.rodage.verdict.t || rec.rodage.fin) : Date.now()) / 1000);
+      const pas = Math.max(60, Math.ceil((fin - debut) / 720 / 60) * 60);
+      const [r, hist] = await Promise.all([appelServeur(base, `/api/atelier/socles/${rec.id}/rodage`, { jeton }),
+        appelServeur(base, `/api/atelier/socles/${rec.id}/historique?depuis=${debut}&jusqua=${fin}&pas=${pas}`, { jeton })]);
+      rodagesServeur.set(rec.id, { rapport: r.ok ? r.d.rapport || null : null, points: hist.ok && Array.isArray(hist.d.points) ? hist.d.points : [],
+        pas, debut, fin, charge: Date.now(), enCours: false });
+    } catch (e) {
+      rodagesServeur.set(rec.id, { ...(avant || { rapport: null, points: [], pas: 60 }), charge: Date.now(), enCours: false });
+    }
+    invalider();
+  }
+  const virgule = (v, n = 1) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '—' : Number(v).toFixed(n).replace('.', ','));
+  // Températures et consignes des deux zones pendant le rodage.
+  function courbeRodage(c) {
+    const pts = c.points, L = 640, H = 190, mg = 34, md = 6, mh = 8, mb = 22;
+    const vals = pts.flatMap(p => [p[1], p[2], p[3], p[4]]).filter(v => v !== null && v !== undefined).map(v => v / 100);
+    if (pts.length < 2 || !vals.length) return null;
+    const de = c.debut || pts[0][0], a = Math.max(c.fin || pts[pts.length - 1][0], de + 60);
+    const min = Math.floor(Math.min(...vals) - 0.5), max = Math.max(Math.ceil(Math.max(...vals) + 0.5), Math.floor(Math.min(...vals) - 0.5) + 2);
+    const x = t => mg + (L - mg - md) * (t - de) / (a - de), y = v => mh + (H - mh - mb) * (max - v) / (max - min);
+    const ecart = Math.max(300, 3 * c.pas);
+    const g = s('svg', { viewBox: `0 0 ${L} ${H}`, class: 'courbe-rodage', role: 'img',
+      'aria-label': `Rodage : températures de ${virgule(Math.min(...vals))} à ${virgule(Math.max(...vals))} °C, du ${dateCourte(de * 1000)} au ${dateCourte(a * 1000)}` });
+    const pasY = max - min <= 6 ? 1 : max - min <= 14 ? 2 : 5;
+    for (let v = Math.ceil(min / pasY) * pasY; v <= max; v += pasY) {
+      g.append(s('line', { class: 'grille', x1: mg, x2: L - md, y1: y(v).toFixed(1), y2: y(v).toFixed(1) }), s('text', { class: 'axe', x: mg - 4, y: (y(v) + 3).toFixed(1), 'text-anchor': 'end' }, `${v}°`));
+    }
+    for (let i = 0; i <= 4; i++) {
+      const t = de + (a - de) * i / 4;
+      g.append(s('text', { class: 'axe', x: x(t).toFixed(1), y: H - 6, 'text-anchor': i === 0 ? 'start' : i === 4 ? 'end' : 'middle' },
+        new Date(t * 1000).toLocaleString('fr-FR', a - de > 2 * 86400 ? { day: '2-digit', month: '2-digit' } : { hour: '2-digit', minute: '2-digit' })));
+    }
+    let prec = de;
+    for (const p of pts) { if (p[0] - prec > ecart) g.append(s('rect', { class: 'trou', x: x(prec).toFixed(1), y: mh, width: (x(p[0]) - x(prec)).toFixed(1), height: H - mh - mb })); prec = p[0]; }
+    for (const [col, cls] of [[2, 'c1'], [4, 'c2'], [1, 'z1'], [3, 'z2']]) {
+      let seg = [], t0 = null;
+      const finir = () => { if (seg.length > 1) g.append(s('polyline', { class: cls, points: seg.join(' ') })); seg = []; };
+      for (const p of pts) {
+        if (p[col] === null || p[col] === undefined) { finir(); t0 = null; continue; }
+        if (t0 !== null && p[0] - t0 > ecart) finir();
+        seg.push(`${x(p[0]).toFixed(1)},${y(p[col] / 100).toFixed(1)}`);
+        t0 = p[0];
+      }
+      finir();
+    }
+    return h('div', { class: 'cadre-rodage' }, g,
+      h('p', { class: 'legende-rodage' }, h('span', { class: 'l-z1' }, 'zone 1'), h('span', { class: 'l-z2' }, 'zone 2'), h('span', { class: 'l-c' }, 'consignes (pointillés)'), h('span', { class: 'l-trou' }, 'sans mesures')));
+  }
+  // Le rapport chiffré : par zone, montée, tenue de la consigne, dépassements,
+  // températures, chauffe ; et ce qui a manqué (mesures, redémarrages, coupures).
+  function tableRapport(r) {
+    const z = r.zones || [], se = r.seuils || {};
+    const ligne = (titre, f) => h('tr', {}, h('th', { scope: 'row' }, titre), ...[0, 1].map(i => h('td', {}, z[i] && z[i].points ? f(z[i]) : '—')));
+    const alertes = x => { const a = x.alertesMin || {}; const t = [a.defaut ? `${a.defaut} min en défaut` : '', a.tropChaud ? `${a.tropChaud} min trop chaud` : '', a.derive ? `${a.derive} min en dérive` : ''].filter(Boolean); return t.length ? t.join(', ') : 'aucune'; };
+    return h('div', { class: 'rapport-chiffre' },
+      h('p', { class: 'discret' }, `Mesures sur ${virgule(r.couverture)} % du rodage${r.sansDonneesMin ? ` (${r.sansDonneesMin} min sans données)` : ''} · ${r.redemarrages} redémarrage(s) · ${r.horsLigne} absence(s) du réseau · ${r.coupures} coupure(s) de courant`
+        + `${r.rssi ? ` · signal ${r.rssi.min} dBm au pire (${r.rssi.moyenne} en moyenne)` : ''}${r.memoireMin ? ` · mémoire libre ${Math.round(r.memoireMin / 1024)} Ko au plus bas` : ''}.`),
+      h('table', { class: 'table-rapport' },
+        h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, ''), h('th', { scope: 'col' }, 'Zone 1'), h('th', { scope: 'col' }, 'Zone 2'))),
+        h('tbody', {},
+          ligne('Consigne atteinte en', x => (x.miseEnTemperatureMin === null ? 'jamais' : `${x.miseEnTemperatureMin} min`)),
+          ligne(`À ±${virgule(se.tolerance)} °C de la consigne`, x => (x.dansTolerance === null ? '—' : `${virgule(x.dansTolerance)} % du temps`)),
+          ligne('Au-dessus de la consigne (max)', x => `+${virgule(x.depassementMax, 2)} °C`),
+          ligne('Sous la consigne (max)', x => `−${virgule(x.sousConsigneMax, 2)} °C`),
+          ligne('Écart moyen', x => `${virgule(x.ecartMoyen, 2)} °C`),
+          ligne('Températures (min · moy · max)', x => `${virgule(x.min)} · ${virgule(x.moyenne)} · ${virgule(x.max)} °C`),
+          ligne('Tapis alimenté (moyenne)', x => `${virgule(x.chauffeMoyenne)} % du temps`),
+          ligne('Alertes', alertes))),
+      h('p', { class: 'discret' }, `Seuils : consigne tenue à ±${virgule(se.tolerance)} °C au moins ${se.dansTolerance} % du temps, dépassement ${virgule(se.depassement)} °C au plus, consigne atteinte en ${se.miseEnTemperatureMin} min, mesures sur ${se.couverture} % du rodage (réglages de l'atelier).`),
+      r.problemes && r.problemes.length ? h('ul', { class: 'incidents' }, r.problemes.map(p => h('li', { 'data-grave': 'true' }, p))) : null);
+  }
+  function blocRodageServeur(rec) {
+    if (besoinRodageServeur(rec)) chargerRodageServeur(rec);
+    const c = rodagesServeur.get(rec.id);
+    const rapport = (rec.rodage && rec.rodage.rapport) || (c && c.rapport);
+    const courbe = c && c.points && c.points.length > 1 ? courbeRodage(c) : null;
+    if (!rapport && !courbe) return null;
+    return h('div', { class: 'rapport-rodage' },
+      h('h4', {}, rec.rodage && rec.rodage.verdict ? 'Rapport de rodage' : 'Rodage en direct (mesures gardées par le serveur)'),
+      courbe, rapport ? tableRapport(rapport) : null);
+  }
+
   function corpsRodage(rec) {
     const ro = rec.rodage;
     if (!ro) return null;
@@ -2819,6 +3041,46 @@
     }
     if (ro.incidents.length) corps.push(h('ul', { class: 'incidents' }, ro.incidents.map(i => h('li', { 'data-grave': i.grave ? 'true' : 'false' }, `${dateCourte(i.t)} — ${i.texte}`))));
     return corps;
+  }
+
+  function corpsPas4(rec) {
+    const corps = rec.etape === 4 || (rec.rodage && rec.rodage.incidents.length && rec.etat !== 'expedie') ? corpsRodage(rec) || [] : [];
+    const rapport = rec.rodage && rec.etape >= 4 ? blocRodageServeur(rec) : null;
+    if (rapport) corps.push(rec.etape === 4 ? rapport : h('details', {}, h('summary', {}, 'Rapport de rodage'), rapport));
+    return corps.length ? corps : null;
+  }
+  // Ce que le coffre du serveur garde de ce socle, et de quoi le reprendre.
+  function ligneCoffre(rec) {
+    if (!partage.actif) return null;
+    const c = auCoffre(rec.id), local = secretsDe(rec);
+    if (!c && !local) return null;
+    const quoi = c ? [c.code ? 'code d\'appairage' : '', c.web ? 'page locale' : '', c.ap ? 'Wi-Fi d\'installation' : ''].filter(Boolean).join(', ') : '';
+    const texte = c ? `Coffre du serveur : ${quoi || 'rien'}${c.garder ? ' — prototype : gardés après l\'expédition' : ' — effacés à l\'expédition'}.`
+      : rec.etat === 'expedie' ? 'Coffre du serveur : effacé à l\'expédition.' : 'Coffre du serveur : envoi en attente.';
+    const manque = c && ((c.code && !rec.code) || (c.web && !rec.web) || (c.ap && !rec.ap));
+    return h('div', { class: 'ligne-coffre' }, h('p', { class: 'discret' }, texte),
+      manque && rec.etat !== 'expedie' ? bouton('Reprendre du coffre', 'coffre-reprendre', { 'data-id': rec.id }, 'btn btn-fantome btn-petit') : null,
+      c ? bouton(c.garder ? 'Effacer à l\'expédition' : 'Garder après l\'expédition (prototype)', 'coffre-garder', { 'data-id': rec.id, 'data-garder': c.garder ? '0' : '1' }, 'btn btn-fantome btn-petit') : null);
+  }
+  // Le dossier de fabrication : la fiche (sans secret), et tout ce que le
+  // serveur en a gardé, sans plafond (journal, incidents, étapes).
+  async function exporterDossier(rec) {
+    let dossier = null;
+    if (partage.actif) {
+      const r = await appelServeur(serveurRegistre(), `/api/atelier/socles/${rec.id}/dossier`, { jeton: authServeur() });
+      if (r.ok) dossier = r.d.dossier;
+    }
+    const d = { format: 'dossier-de-fabrication', version: 1, genere: new Date().toISOString(), socle: rec.id,
+      lot: (reg.lots.find(l => l.id === rec.lot) || { nom: null }).nom, complet: !!dossier, fiche: publique(rec),
+      dossier: dossier || (rec.journal || []).map(j => ({ t: j.t, genre: 'journal', texte: j.texte })) };
+    telecharger(`dossier-${rec.id}.json`, 'application/json', JSON.stringify(d, null, 1) + '\n');
+    if (!dossier) message('Dossier de ce poste seul (200 dernières lignes) : le serveur n\'est pas joignable.', true);
+  }
+  function exporterJson() {
+    const d = new Date();
+    const contenu = { format: 'registre-atelier', version: 1, genere: d.toISOString(), lots: reg.lots,
+      socles: Object.values(reg.socles).sort((a, b) => a.cree - b.cree).map(publique) };
+    telecharger(`registre-atelier-${d.getFullYear()}-${deux(d.getMonth() + 1)}-${deux(d.getDate())}.json`, 'application/json', JSON.stringify(contenu, null, 1) + '\n');
   }
 
   function corpsEtiquette(rec) {
@@ -2930,7 +3192,7 @@
         pasCarte(1, 'Console', etatPas(rec, 1), resume1, rec.etape === 1 && rec.etat === 'actif' ? corpsConsole(rec, 1) : (usine.length ? [h('details', {}, h('summary', {}, 'Auto-test usine'), h('ul', { class: 'verdicts' }, usine))] : null)),
         pasCarte(2, 'Sondes', etatPas(rec, 2), [resumeControles(rec), ...(rec.sondes || []).map(x => `zone ${x.zone} : ${x.rom}`)].filter(Boolean).join(' · '), rec.etape === 2 && rec.etat === 'actif' ? corpsSondes(rec) : null),
         pasCarte(3, 'Chauffe', etatPas(rec, 3), rec.etape > 3 ? (rec.chauffe || []).map(c => `zone ${c.zone} ${c.ok ? 'OK' : 'ÉCHEC'}${c.pente ? ` (${c.pente.toFixed(2)} °C/min)` : ''}${c.ecart ? ' — hors du lot' : ''}`).join(' · ') : '', rec.etape === 3 && rec.etat === 'actif' ? corpsChauffe(rec) : null),
-        pasCarte(4, 'Rodage', etatPas(rec, 4), rec.rodage && rec.rodage.verdict && rec.etape > 4 ? rec.rodage.verdict.texte : '', rec.etape === 4 || (rec.rodage && rec.rodage.incidents.length && rec.etat !== 'expedie') ? corpsRodage(rec) : null),
+        pasCarte(4, 'Rodage', etatPas(rec, 4), rec.rodage && rec.rodage.verdict && rec.etape > 4 ? rec.rodage.verdict.texte : '', corpsPas4(rec)),
         pasCarte(5, 'Étiquette et expédition', etatPas(rec, 5), rec.etat === 'expedie' ? texteSortie(rec) : '', rec.etat === 'pret' ? corpsEtiquette(rec) : null)
       ];
       const echec = rec.echec && rec.etat !== 'expedie' ? h('p', { class: 'erreur-code', role: 'alert' }, rec.echec.texte) : null;
@@ -2944,9 +3206,11 @@
       f.replaceChildren(...[
         h('div', { class: 'fiche-tete' }, h('h2', { id: 'fiche-titre' }, rec.id), h('span', { class: 'badge' + badge[0] }, badge[1])),
         h('p', { class: 'discret' }, `${lot} · enregistré le ${dateCourte(rec.cree)}`),
+        ligneCoffre(rec),
         boutonsArret(rec),
         repris, aReprendre, echec, ...pas, cote,
-        h('details', { class: 'mt' }, h('summary', {}, 'Journal du socle'), h('ul', { class: 'incidents' }, (rec.journal || []).slice().reverse().map(j => h('li', {}, `${dateCourte(j.t)} — ${j.texte}`))))
+        h('details', { class: 'mt' }, h('summary', {}, 'Journal du socle'), h('ul', { class: 'incidents' }, (rec.journal || []).slice().reverse().map(j => h('li', {}, `${dateCourte(j.t)} — ${j.texte}`)))),
+        h('div', { class: 'boutons' }, bouton('Dossier de fabrication (JSON)', 'dossier', { 'data-id': rec.id }, 'btn btn-fantome btn-petit'))
       ].filter(Boolean));
     }
     if (ouverts.size) f.querySelectorAll('details > summary').forEach(x => { if (ouverts.has(x.textContent)) /** @type {HTMLDetailsElement} */ (x.parentElement).open = true; });
@@ -3009,6 +3273,7 @@
     note.hidden = !texteNote;
     if (note.textContent !== texteNote) note.textContent = texteNote;
     dessinerAvis();
+    dessinerFilBanc();
     const arret = $('#banc-arret');
     if (arret) arret.disabled = !liste.some(r => r.code && vivant(r.id).enLigne);
     $('#banc-grille').replaceChildren(...liste.map(r => {
@@ -3022,6 +3287,23 @@
           + (coupeEnCours(r) ? ' · chauffe suspendue' : '')),
         h('div', { class: 'boutons' }, bouton('Ouvrir', 'ouvrir', { 'data-id': r.id }, 'btn btn-secondaire btn-petit'), boutonsArret(r, true)));
     }));
+  }
+
+  // Ce qui s'est passé sur le banc depuis hier : le journal de tous les socles, mêlé.
+  function dessinerFilBanc() {
+    const fil = $('#fil-banc');
+    if (!fil) return;
+    const depuis = Date.now() - 86400000;
+    const lignes = [];
+    for (const r of Object.values(reg.socles)) for (const j of r.journal || []) if (j.t >= depuis) lignes.push({ t: j.t, id: r.id, texte: j.texte });
+    lignes.sort((a, b) => b.t - a.t);
+    fil.hidden = !lignes.length;
+    const cle = lignes.length ? `${lignes.length}:${lignes[0].t}` : '';
+    if (fil.dataset.cle === cle) return;
+    fil.dataset.cle = cle;
+    $('#fil-banc-liste').replaceChildren(...lignes.slice(0, 150).map(l => h('li', {},
+      h('time', { datetime: new Date(l.t).toISOString() }, new Date(l.t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })), ' ',
+      h('button', { type: 'button', class: 'lien', 'data-action': 'ouvrir', 'data-id': l.id }, l.id), ` — ${l.texte}`)));
   }
 
   function dessiner() { dessinerListe(); dessinerFiche(); }
@@ -3189,6 +3471,10 @@
     $('#r-b-oublier').checked = r.broker.oublier !== false;
     v('#r-rodage', r.rodageH);
     $('#r-sans-rodage').checked = !!r.sansRodage;
+    const se = r.rodageSeuils;
+    v('#r-tolerance', se.tolerance); v('#r-dans-tolerance', se.dansTolerance); v('#r-depassement', se.depassement);
+    v('#r-montee', se.miseEnTemperatureMin); v('#r-couverture', se.couverture);
+    $('#r-rodage-suivi').checked = r.rodageSuivi !== false;
     $('#r-auto').checked = r.auto !== false;
     const e = r.etiquette;
     v('#r-e-marque', e.marque); v('#r-e-produit', e.produit); v('#r-e-aide', e.aide);
@@ -3227,6 +3513,9 @@
     const email = val('#r-e-email');
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return erreur('Adresse électronique du fabricant invalide.');
     const penteMin = Math.min(5, Math.max(0, parseFloat(val('#r-pente-min').replace(',', '.')) || 0));
+    const reel = (id, min, max, defaut) => { const n = parseFloat(val(id).replace(',', '.')); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : defaut; };
+    const rodageSeuils = { tolerance: reel('#r-tolerance', 0.2, 5, 1), dansTolerance: reel('#r-dans-tolerance', 0, 100, 90), depassement: reel('#r-depassement', 0.2, 10, 1.5),
+      miseEnTemperatureMin: reel('#r-montee', 5, 600, 90), couverture: reel('#r-couverture', 0, 100, 95) };
     const entier = (id, min, max, defaut) => { const n = parseInt(val(id), 10); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : defaut; };
     const etiquette = { marque: val('#r-e-marque'), produit: val('#r-e-produit'), aide: val('#r-e-aide'),
       largeurMm: entier('#r-e-largeur', 30, 110, 62), hauteurMm: entier('#r-e-hauteur', 20, 300, 0), exemplaires: entier('#r-e-exemplaires', 1, 4, 2),
@@ -3237,7 +3526,8 @@
       urlApp: url || new URL('./', location.href).href, ssid, liaison,
       serveur: { url: val('#r-serveur'), hote: val('#r-s-hote'), port: parseInt(val('#r-s-port'), 10) || 8883, ws: val('#r-s-ws') },
       broker: { ws: val('#r-b-ws'), hote: val('#r-b-hote'), port: parseInt(val('#r-b-port'), 10) || 8883, prefixe: val('#r-b-prefixe') || 'terrarium', utilisateur: val('#r-b-user'), oublier: $('#r-b-oublier').checked },
-      rodageH, sansRodage: $('#r-sans-rodage').checked, auto: $('#r-auto').checked, penteMin, etiquette
+      rodageH, sansRodage: $('#r-sans-rodage').checked, auto: $('#r-auto').checked, penteMin, etiquette,
+      rodageSeuils, rodageSuivi: $('#r-rodage-suivi').checked
     };
     memo.operateur = val('#r-operateur');
     secrets = { wifiMdp, adminJeton: $('#r-admin').value.trim(), brokerMdp: $('#r-b-mdp').value };
@@ -3316,6 +3606,10 @@
       case 'preparer': if (rec) preparerExpedition(rec); break;
       case 'preparer-reseau': if (rec) preparerParReseau(rec); break;
       case 'suivi-activer': if (rec) reglerSuivi(rec, true); break;
+      case 'coffre-reprendre': if (rec) reprendreCodeDuCoffre(rec).catch(err => message(err.message || String(err), true)); break;
+      case 'coffre-garder': if (rec) garderAuCoffre(rec, b.dataset.garder === '1').catch(err => message(err.message || String(err), true)); break;
+      case 'dossier': if (rec) exporterDossier(rec).catch(err => message(err.message || String(err), true)); break;
+      case 'exporter-json': exporterJson(); break;
       case 'suivi-couper': if (rec) reglerSuivi(rec, false); break;
       case 'reprendre-ici': if (rec) reprendreIci(rec); break;
       case 'wifi-reseau':
@@ -3343,7 +3637,10 @@
     }
     if (e.target.id === 'r-alertes-email') reglerAlertesEmail(e.target.checked);
   });
-  document.addEventListener('input', e => { if (e.target.id === 'r-serveur') montrerCompte(); });
+  document.addEventListener('input', e => {
+    if (e.target.id === 'r-serveur') montrerCompte();
+    if (e.target.id === 'recherche-socles') { recherche = String(e.target.value || '').trim().toLowerCase(); dessinerListe(); }
+  });
   // Entrée dans le champ du code : se connecter (et non enregistrer tout le formulaire).
   document.addEventListener('keydown', e => {
     if (e.key !== 'Enter') return;
@@ -3417,6 +3714,7 @@
     _session: () => session,
     _synchro: synchroniser,
     _partage: () => partage,
+    _rodagesServeur: () => rodagesServeur,
     _branchement: auBranchement,
     _reseaux: () => reseauxCaptes,
     _choixWifi: reseaux => { reseauxCaptes = reseaux; return demanderWifi({ reseaux, texte: 'Choisis le Wi-Fi du banc.', forcer: true }); },
