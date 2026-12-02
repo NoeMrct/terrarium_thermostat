@@ -43,6 +43,7 @@
       filtre: 'evenements', pause: false, flux: null, branche: false, charge: 0 },
     fiche: null,              // { type: 'socle' | 'compte', id }
     graphe: /** @type {any} */ (null),   // courbes de la fiche ouverte : période, données, point lu
+    chrono: /** @type {any} */ (null),   // chronologie de la fiche ouverte : filtres, pages lues
     lecture: null,            // nom du rapport ouvert
     emailEnCours: null,
     minuteur: null
@@ -334,7 +335,7 @@
     const f = $('#fiche');
     const actif = document.activeElement;
     if (actif && f.contains(actif) && /^(INPUT|TEXTAREA|SELECT)$/.test(actif.tagName)) return true;
-    return [...f.querySelectorAll('input:not(.champ-date), textarea')].some(x => /** @type {HTMLInputElement} */ (x).value.trim() !== '');
+    return [...f.querySelectorAll('input:not(.champ-date):not(.champ-filtre), textarea')].some(x => /** @type {HTMLInputElement} */ (x).value.trim() !== '');
   }
 
   function rerendre() {
@@ -532,17 +533,110 @@
     $('#demandes-vide').hidden = etat.demandes.length > 0;
   }
 
-  // La frise d'un socle : socle, client, support, serveur, du plus récent au plus ancien.
-  function frise(elements) {
+  // La frise d'un socle : socle, commandes, client, support, serveur, atelier,
+  // du plus récent au plus ancien. `json` : chaque ligne se déplie en JSON.
+  const TONS_SOURCE = { socle: 'neutre', commande: 'neutre', client: 'ok', support: 'warn', serveur: 'neutre', atelier: 'neutre' };
+  function frise(elements, json = false) {
     if (!elements.length) return h('p', { class: 'aide', texte: 'Rien encore sur la frise de ce socle.' });
-    const ton = { socle: 'neutre', client: 'ok', support: 'warn', serveur: 'neutre' };
-    return h('ol', { class: 'journal-console frise' }, elements.map(e => h('li', { 'data-source': e.source },
-      h('time', { datetime: e.t, texte: date(e.t) }),
-      h('span', {}, badge(e.source, ton[e.source] || 'neutre'), ' ',
-        h('span', { class: 'quoi', texte: e.source === 'socle' || e.type === 'message' ? (EVENEMENTS[e.type] || e.type) : (ACTIONS[e.type] || e.type) }),
-        e.qui && e.source === 'support' ? h('span', { class: 'discret', texte: ` · ${quiAffiche(e.qui)}` }) : null),
-      e.details ? h('span', { class: 'detail', texte: e.type === 'message' ? `demande n°${e.details.demande} : ${e.details.extrait}`
-        : texteDetails(Object.fromEntries(Object.entries(e.details).filter(([k]) => !['t', 'type'].includes(k)))) }) : null)));
+    return h('ol', { class: 'journal-console frise' }, elements.map(e => {
+      const quoi = EVENEMENTS[e.type] || ACTIONS[e.type] || e.type;
+      const detail = detailChrono(e);
+      return h('li', { 'data-source': e.source, 'data-type': e.type },
+        h('time', { datetime: e.t, texte: date(e.t) }),
+        h('span', {}, badge(e.source, TONS_SOURCE[e.source] || 'neutre'), ' ', h('span', { class: 'quoi', texte: quoi }),
+          e.qui && e.source !== 'client' && e.type !== 'commande' ? h('span', { class: 'discret', texte: ` · ${quiAffiche(e.qui)}` }) : null),
+        detail ? h('span', { class: 'detail', texte: detail }) : null,
+        json ? h('details', { class: 'json-ligne' }, h('summary', { texte: 'JSON' }),
+          // Les comptes restent masqués dans le JSON aussi (données personnelles).
+          h('pre', { class: 'bloc-texte', texte: JSON.stringify({ ...e, ...(e.qui ? { qui: quiAffiche(e.qui) } : {}) }, null, 1) })) : null);
+    }));
+  }
+  // Ce qu'une ligne dit, en une phrase.
+  function detailChrono(e) {
+    const d = e.details || {};
+    const t = x => (x ? new Date(x).toLocaleString('fr-FR') : '?');
+    switch (e.type) {
+      case 'message': case 'note': return `demande n°${d.demande} : ${d.extrait}${d.longueur > 200 ? '…' : ''}`;
+      case 'commande': return texteCommande(d);
+      case 'coupure': return `du ${t(d.de)} au ${t(d.a)} (${duree(d.dureeS)})${d.cause ? ` — ${d.cause}` : ''}`;
+      case 'redemarrage': return [d.reset, d.pendant ? `pendant : ${d.pendant}` : '', Number.isFinite(d.marcheAvantS) ? `après ${duree(d.marcheAvantS)} de marche` : '',
+        d.demarrage ? `démarré le ${t(d.demarrage)}` : '', d.version ? `firmware ${d.version}` : '', d.plantage ? `coredump : ${d.plantage}` : ''].filter(Boolean).join(' · ');
+      case 'plantage': return [`le ${t(d.quand)}`, d.etape ? `pendant : ${d.etape}` : '', d.reset, Number.isFinite(d.marcheS) ? `après ${duree(d.marcheS)} de marche` : '',
+        d.version ? `firmware ${d.version}` : '', d.resume ? `coredump : ${d.resume}` : ''].filter(Boolean).join(' · ');
+      case 'notification': return `« ${d.corps || ''} »${d.urgent ? ' (urgente)' : ''} — ${d.envois ? `${d.envois} téléphone(s) atteint(s)` : 'aucun téléphone atteint'}`;
+      case 'rapatriement': return texteDetails(d);
+      default:
+        if (e.source === 'atelier') return [d.texte, d.grave ? 'grave' : ''].filter(Boolean).join(' — ');
+        return texteDetails(Object.fromEntries(Object.entries(d).filter(([k]) => !['t', 'type'].includes(k))));
+    }
+  }
+  // ------------------------------------------------------------------ chronologie d'un socle
+  // Tout ce que le serveur sait d'un socle, du plus récent au plus ancien, par
+  // pages de 200 : ses événements (en ligne, redémarrages et ce qu'il faisait,
+  // coupures datées, défauts, mises à jour, minutes rapatriées), les commandes
+  // reçues et sa réponse, les gestes du client, du support et du serveur, les
+  // messages des demandes d'aide, son dossier de fabrication. Filtre par
+  // source, recherche dans tout le contenu, chaque ligne lisible en JSON.
+  const SOURCES_CHRONO = { tout: 'Tout', socle: 'Socle', commande: 'Commandes', client: 'Client', support: 'Support', serveur: 'Serveur', atelier: 'Atelier' };
+  function etatChrono(id) {
+    if (!etat.chrono || etat.chrono.id !== id) etat.chrono = { id, source: 'tout', q: '', elements: null, suite: null, total: 0, charge: 0, plus: false };
+    return etat.chrono;
+  }
+  function parametresChrono(c, avant) {
+    const p = new URLSearchParams({ limite: '200' });
+    if (c.source !== 'tout') p.set('sources', c.source);
+    if (c.q) p.set('q', c.q);
+    if (avant) p.set('avant', avant);
+    return p;
+  }
+  async function chargerChrono(c, plus = false) {
+    const r = await admin('GET', `/api/admin/socles/${c.id}/chronologie?${parametresChrono(c, plus ? c.suite : null)}`);
+    c.elements = plus ? [...(c.elements || []), ...r.elements] : r.elements;
+    c.suite = r.suite;
+    c.total = r.total;
+    c.charge = Date.now();
+    c.plus = c.plus || plus;
+  }
+  function blocChrono(id) {
+    const c = etatChrono(id);
+    const boite = h('div', { class: 'chrono' },
+      h('div', { class: 'barre-graphe' },
+        h('div', { class: 'filtres', role: 'group', 'aria-label': 'Sources de la chronologie' },
+          Object.entries(SOURCES_CHRONO).map(([k, lib]) => h('button', { type: 'button', 'data-source-chrono': k, 'aria-pressed': String(k === c.source), texte: lib }))),
+        h('form', { class: 'dates-graphe', 'data-form': 'chrono-chercher', novalidate: true },
+          h('label', { for: 'chrono-q', class: 'sr-only', texte: 'Chercher dans la chronologie' }),
+          h('input', { id: 'chrono-q', type: 'search', class: 'champ-filtre', placeholder: 'Chercher : action, cause, compte…', value: c.q || null, autocomplete: 'off' }),
+          h('button', { type: 'submit', class: 'btn btn-secondaire btn-petit', texte: 'Chercher' }))),
+      h('p', { class: 'discret resume-chrono', role: 'status' }),
+      h('div', { class: 'liste-chrono' }, h('p', { class: 'aide', texte: 'Chargement…' })),
+      h('div', { class: 'boutons' },
+        h('button', { type: 'button', class: 'btn btn-secondaire btn-petit', 'data-action': 'chrono-plus', hidden: true, texte: 'Plus ancien' }),
+        h('button', { type: 'button', class: 'btn btn-secondaire btn-petit', 'data-action': 'chrono-export', 'data-id': id, texte: 'Exporter la chronologie (NDJSON)' }),
+        h('button', { type: 'button', class: 'btn btn-secondaire btn-petit', 'data-action': 'tout-exporter', 'data-id': id, texte: 'Tout exporter (NDJSON)' })));
+    c.boite = boite;
+    // Ce qui est déjà lu s'affiche tout de suite (pas de clignotement), puis la
+    // première page se relit : un geste fait dans la fiche y apparaît. Des
+    // pages plus anciennes ouvertes (« Plus ancien ») restent telles quelles.
+    if (c.elements) dessinerChrono(c);
+    if (!c.plus) {
+      chargerChrono(c).then(() => { if (c.boite === boite) dessinerChrono(c); })
+        .catch(() => { if (!c.elements) remplir(boite.querySelector('.liste-chrono'), h('p', { class: 'aide', texte: 'Chronologie indisponible.' })); });
+    }
+    return boite;
+  }
+  function dessinerChrono(c) {
+    if (!c.boite) return;
+    remplir(c.boite.querySelector('.liste-chrono'), c.elements.length ? frise(c.elements, true)
+      : h('p', { class: 'aide', texte: c.q ? `Rien ne correspond à « ${c.q} ».` : 'Rien encore pour ce socle.' }));
+    remplir(c.boite.querySelector('.resume-chrono'), c.elements.length ? `${nombre(c.elements.length)} ligne(s) sur ${nombre(c.total)}${c.source !== 'tout' ? ` (${SOURCES_CHRONO[c.source].toLowerCase()})` : ''}${c.q ? `, avec « ${c.q} »` : ''}.` : '');
+    /** @type {HTMLButtonElement} */ (c.boite.querySelector('[data-action="chrono-plus"]')).hidden = !c.suite;
+    for (const b of c.boite.querySelectorAll('[data-source-chrono]')) b.setAttribute('aria-pressed', String(/** @type {HTMLElement} */ (b).dataset.sourceChrono === c.source));
+  }
+  // Une commande en une phrase : quoi, avec quels paramètres, par qui, et la réponse.
+  function texteCommande(d) {
+    const params = Object.entries(d.params || {}).map(([k, v]) => `${k} ${v && typeof v === 'object' ? JSON.stringify(v) : v}`).join(', ');
+    const reponse = d.sansReponse ? 'sans réponse du socle' : d.ok === false ? `refusée : ${d.erreur || 'refus'}` : 'acceptée';
+    return `${d.action}${params ? ` (${params})` : ''} — par ${quiAffiche(d.qui || 'serveur')}${d.signee ? ', signée' : ''} — ${reponse}`;
   }
 
   // ------------------------------------------------------------------ suivi complet
@@ -1194,11 +1288,15 @@
     'support.reponse.creer': 'Réponse type créée', 'support.reponse.modifier': 'Réponse type modifiée', 'support.reponse.supprimer': 'Réponse type supprimée',
     'support.relance.programmer': 'Relance programmée', 'support.relance.annuler': 'Relance annulée', 'support.relance.envoyee': 'Relance envoyée au client',
     'support.relance.abandonnee': 'Relance abandonnée',
-    'suivi.debut': 'Suivi complet lancé', 'suivi.fin': 'Suivi complet arrêté', 'suivi.export': 'Suivi exporté (JSON)', 'suivi.effacement': 'Suivi effacé'
+    'suivi.debut': 'Suivi complet lancé', 'suivi.fin': 'Suivi complet arrêté', 'suivi.export': 'Suivi exporté (JSON)', 'suivi.effacement': 'Suivi effacé',
+    'coffre.lire': 'Mots de passe du coffre affichés', 'coffre.ecrire': 'Mots de passe mis au coffre', 'coffre.effacer': 'Mots de passe effacés du coffre',
+    'historique.rapatrier': 'Historique redemandé au socle', 'socle.chronologie.export': 'Chronologie exportée', 'socle.export': 'Tout exporté (NDJSON)'
   };
   // Ce que le serveur a vu du socle lui-même (frise).
   const EVENEMENTS = { 'en ligne': 'Revenu en ligne', 'hors ligne': 'Hors ligne', redemarrage: 'Redémarrage', defaut: 'Défaut',
-    trop_chaud: 'Trop chaud', derive: 'Dérive', retabli: 'Retour à la normale', maj: 'Mise à jour', message: 'Message' };
+    trop_chaud: 'Trop chaud', derive: 'Dérive', retabli: 'Retour à la normale', maj: 'Mise à jour', 'maj disponible': 'Mise à jour disponible', message: 'Message',
+    note: 'Note interne', coupure: 'Coupure de courant', plantage: 'Plantage', commande: 'Commande', notification: 'Notification envoyée',
+    rapatriement: 'Minutes rapatriées du socle', 'atelier.journal': 'Atelier', 'atelier.incident': 'Atelier : incident de rodage', 'atelier.etape': 'Atelier : étape' };
   const LIBELLES_DETAILS = { compte: 'compte', admin: 'administrateur', sessions: 'sessions', socles: 'socles', historiquesEffaces: 'historiques effacés',
     motDePasse: 'mot de passe', proprietairesDetaches: 'propriétaires détachés', nom: 'nom', fichier: 'fichier', lignes: 'lignes', raison: 'raison', teteAttendue: 'tête attendue',
     support: 'support', jusqua: 'jusqu\'au', heures: 'heures', action: 'action', valeurs: 'valeurs', ok: 'réussie', erreur: 'erreur', demande: 'demande n°',
@@ -1356,15 +1454,18 @@
     if (!forcer && g.donnees && g.cleDonnees === cle && Date.now() - g.charge < (etendue <= 86400 ? 0 : 300000)) return;
     // 1 500 points au plus : au-delà, l'écran n'en montre pas plus.
     const pas = Math.max(60, Math.ceil(etendue / 1500 / 60) * 60);
-    const d = await admin('GET', `/api/admin/socles/${g.id}/historique?depuis=${de}&jusqua=${a}&pas=${pas}`).catch(() => null);
-    Object.assign(g, { donnees: d, charge: Date.now(), cleDonnees: cle, de, a, pas });
+    // Les repères : la chronologie de la période (une coupure de la veille finit dedans).
+    const [d, ch] = await Promise.all([admin('GET', `/api/admin/socles/${g.id}/historique?depuis=${de}&jusqua=${a}&pas=${pas}`).catch(() => null),
+      admin('GET', `/api/admin/socles/${g.id}/chronologie?depuis=${de - 86400}&jusqua=${a}&sources=socle,serveur&limite=2000`).catch(() => null)]);
+    // Une coupure se place à son début, un redémarrage à l'instant où le socle a démarré, un plantage à son dernier signe de vie.
+    const instant = e => { const x = e.details || {}; const v = e.type === 'coupure' ? x.de : e.type === 'redemarrage' ? x.demarrage : e.type === 'plantage' ? x.quand : null; return Math.floor(Date.parse(v || e.t) / 1000); };
+    Object.assign(g, { donnees: d, charge: Date.now(), cleDonnees: cle, de, a, pas, reperesTronques: !!(ch && ch.suite),
+      evenements: (ch ? ch.elements : []).filter(e => REPERES[e.type]).map(e => ({ t: instant(e), type: e.type, details: e.details || {} })) });
   }
 
-  function grapheSocle(id, frise) {
+  function grapheSocle(id) {
     const g = etatGraphe(id);
-    // Une coupure se place à son début, un redémarrage à l'instant où le socle a démarré.
-    const instant = e => { const d = e.details || {}; const x = e.type === 'coupure' ? d.de : e.type === 'redemarrage' ? d.demarrage : null; return Math.floor(Date.parse(x || e.t) / 1000); };
-    g.evenements = (frise || []).filter(e => e.source === 'socle' && REPERES[e.type]).map(e => ({ t: instant(e), type: e.type, details: e.details || {} }));
+    if (!g.evenements) g.evenements = [];
     const champDate = (idc, libelle, valeur) => [h('label', { for: idc, texte: libelle }),
       h('input', { id: idc, type: 'datetime-local', class: 'champ-date', value: valeur ? versDateLocale(valeur) : null })];
     const boite = h('div', { class: 'graphe-socle' },
@@ -1482,7 +1583,7 @@
     const sansDonnees = trous.reduce((n, [d, f]) => n + (f - d), 0);
     svg.setAttribute('aria-label', `Températures de ${dec(Math.min(...valeurs), 1)} à ${dec(Math.max(...valeurs), 1)} °C du ${new Date(deS * 1000).toLocaleString('fr-FR')} au ${new Date(aS * 1000).toLocaleString('fr-FR')} ;`
       + ` dernières mesures : zone 1 ${dec(derniere(COL.t1), 1)} °C pour ${dec(derniere(COL.c1), 1)}, zone 2 ${dec(derniere(COL.t2), 1)} °C pour ${dec(derniere(COL.c2), 1)} ;`
-      + ` ${trous.length ? `${trous.length} période(s) sans données (${duree(sansDonnees)})` : 'aucun trou'} ; ${reperes.length} événement(s).`);
+      + ` ${trous.length ? `${trous.length} période(s) sans données (${duree(sansDonnees)})` : 'aucun trou'} ; ${reperes.length} événement(s)${g.reperesTronques ? ' (les 2 000 plus récents seulement)' : ''}.`);
     remplir(zone, svg);
     zone._survol = {
       points: pts, de: deS, a: aS, L, mg, md, haut: mh, bas: H - mb, x, cle: g.cle, clavier: false,
@@ -1616,8 +1717,7 @@
   }
 
   async function ficheSocle(id, ouvrir = true) {
-    const [x, fr] = await Promise.all([admin('GET', `/api/admin/socles/${id}`),
-      admin('GET', `/api/admin/socles/${id}/frise`).catch(() => null)]);
+    const x = await admin('GET', `/api/admin/socles/${id}`);
     etat.fiche = { type: 'socle', id };
     if (!ouvrir && !$('#fiche').open) return;
     const corps = ouvrirFiche(id);
@@ -1642,7 +1742,7 @@
           h('span', { class: 'discret', texte: `demande ${z.demande !== undefined ? z.demande + ' %' : '—'} · ${z.chauffe === '1' || z.chauffe === 1 ? 'chauffe' : 'au repos'}` })),
         z.defaut && z.defaut !== '0' && z.defaut !== 0 ? badge(z.defaut_libelle || 'défaut', 'ko') : badge('normal', 'ok')))) : h('p', { class: 'aide', texte: 'Aucun état de zone reçu depuis le démarrage du serveur.' })),
       section('Câblage, en direct', schemaCablage(x)),
-      section('Historique', grapheSocle(id, fr ? fr.frise : []),
+      section('Historique', grapheSocle(id),
         x.historique ? h('p', { class: 'discret', texte: `Gardé par le serveur : ${nombre(x.historique.jours)} jour(s), ${octets(x.historique.octets)} sur le disque.` }) : null),
       sa.plantage || sa.avantRedemarrage ? section('Dernier plantage', blocPlantage(sa)) : null,
       sa.plantages ? section(`Plantages gardés par le socle (${sa.plantages})`,
@@ -1684,7 +1784,7 @@
         : h('div', {}, h('p', { class: 'aide', texte: 'Aucun : ce socle se connecte ailleurs (broker amont) ou n\'a pas encore été monté.' }),
           h('div', { class: 'boutons' }, h('button', { type: 'button', class: 'btn btn-secondaire btn-petit', 'data-action': 'creer-appareil', 'data-id': id, texte: 'Créer le compte d\'appareil' })))),
       x.sante ? h('details', {}, h('summary', { texte: 'Santé publiée par le socle (JSON)' }), h('pre', { class: 'bloc-texte json-sante', texte: JSON.stringify(x.sante, null, 1) })) : null,
-      section('Frise', fr ? frise(fr.frise) : h('p', { class: 'aide', texte: 'Frise indisponible.' })));
+      section('Chronologie', blocChrono(id)));
   }
 
   // ------------------------------------------------------------------ fiche d'une demande
@@ -2127,6 +2227,29 @@
         if (g.boite && g.boite.isConnected) dessinerGraphe(g);
       } else dire(`Rapatriement : ${t ? t.erreur || t.etat : 'sans réponse'}.`);
     },
+    async 'chrono-plus'() {
+      const c = etat.chrono;
+      if (!c || !c.suite) return;
+      await chargerChrono(c, true);
+      dessinerChrono(c);
+    },
+    // La chronologie entière, avec les filtres choisis, du plus ancien au plus récent.
+    async 'chrono-export'(el) {
+      const c = etatChrono(el.dataset.id);
+      const p = parametresChrono(c, null);
+      p.set('format', 'ndjson');
+      p.delete('limite');
+      const r = await admin('GET', `/api/admin/socles/${c.id}/chronologie?${p}`, undefined, { brut: true });
+      telechargerBlob(`chronologie-${c.id}-${new Date().toISOString().slice(0, 10)}.ndjson`, await r.blob());
+    },
+    // Tout ce que le serveur sait du socle : fiche, chronologie, minutes, atelier (sans aucun secret).
+    async 'tout-exporter'(el) {
+      const id = el.dataset.id;
+      message(`Export de ${id} en cours : chaque minute gardée par le serveur y est, cela peut prendre un moment.`);
+      const r = await admin('GET', `/api/admin/socles/${id}/tout`, undefined, { brut: true });
+      telechargerBlob(`socle-${id}-tout-${new Date().toISOString().slice(0, 10)}.ndjson`, await r.blob());
+      message(`Export de ${id} prêt.`);
+    },
     async 'plantages-lire'(el) {
       const id = el.dataset.id;
       const r = await admin('GET', `/api/admin/socles/${id}/plantages`);
@@ -2137,7 +2260,8 @@
           h('thead', {}, h('tr', {}, ['Dernier signe', 'En marche depuis', 'Pendant', 'Cause', 'Coredump', 'Version'].map(t => h('th', { scope: 'col', texte: t })))),
           h('tbody', {}, r.plantages.slice().reverse().map(p => h('tr', {},
             h('td', { texte: p.t ? new Date(p.t * 1000).toLocaleString('fr-FR') : 'heure inconnue' }), h('td', { texte: duree(p.marche) }),
-            h('td', { texte: p.etape || '—' }), h('td', { texte: p.reset || '—' }), h('td', { class: 'extrait', texte: p.resume || '—' }), h('td', { texte: p.version || '—' }))))))
+            h('td', { texte: p.etape || '—' }), h('td', { texte: p.reset || '—' }), h('td', { class: 'extrait', texte: p.resume || '—' }), h('td', { texte: p.version || '—' }))))),
+          h('p', { class: 'discret', texte: r.archives ? `${r.archives} nouveau(x) plantage(s) archivé(s) à la chronologie du socle.` : 'Tous déjà archivés à la chronologie du socle.' }))
         : h('p', { class: 'aide', texte: 'Le socle ne garde aucun plantage.' }));
     },
     async 'coffre-voir'(el) {
@@ -2276,6 +2400,14 @@
       chargerGraphe(g, true).then(() => { if (g.boite && g.boite.isConnected) dessinerGraphe(g); }).catch(echec);
       return;
     }
+    if (el.dataset.sourceChrono) {
+      const c = etat.chrono;
+      if (!c) return;
+      c.source = el.dataset.sourceChrono;
+      c.plus = false;
+      chargerChrono(c).then(() => dessinerChrono(c)).catch(echec);
+      return;
+    }
     if (el.dataset.demande && !el.dataset.action) { ficheDemande(el.dataset.demande).catch(echec); return; }
     if (el.dataset.socle && el.classList.contains('lien')) { ficheSocle(el.dataset.socle).catch(echec); return; }
     if (el.dataset.compte) { ficheCompte(el.dataset.compte).catch(echec); return; }
@@ -2316,6 +2448,12 @@
         await chargerSuivi();
         await ouvrirSuivi(id);
       }).catch(echec);
+    } else if (f.dataset.form === 'chrono-chercher') {
+      const c = etat.chrono;
+      if (!c) return;
+      c.q = /** @type {HTMLInputElement} */ (f.querySelector('input')).value.trim().slice(0, 200);
+      c.plus = false;
+      chargerChrono(c).then(() => dessinerChrono(c)).catch(echec);
     } else if (f.dataset.form === 'graphe-dates') {
       const g = etat.graphe;
       const lire = sel => { const v = /** @type {HTMLInputElement} */ (f.querySelector(sel)).value; return v ? Math.floor(new Date(v).getTime() / 1000) : NaN; };

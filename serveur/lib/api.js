@@ -69,6 +69,8 @@ class Api {
     this.audit = audit || { noter() {}, lire: () => [], verifier: () => ({ ok: true, n: 0 }) };
     this.support = support || null;          // demandes et accès support (V11)
     this.evenements = evenements || null;    // ce que les socles ont vécu (frise, alertes)
+    this.rapatriement = null;                // minutes redemandées au socle (lib/rapatriement.js), branché par le serveur
+    this.commandes = null;                   // commandes reçues par chaque socle (lib/commandes.js), branché par le serveur
     this.o = options;
     this.demarre = Date.now();
     this.admin = new Admin(this);
@@ -205,9 +207,11 @@ class Api {
   async apresEffacement(login, orphelins) {
     for (const id of orphelins) {
       this.historique.supprimer(id);
-      if (this.evenements) this.evenements.supprimer(id);
       if (this.suivi) this.suivi.supprimer(id);          // le suivi complet d'un prototype part avec le reste
       if (this.support && this.support.acces.has(id)) await this.routesSupport.fermer(id, 'serveur', 'compte du propriétaire effacé');
+      // Après la fermeture : la commande qui ferme l'accès n'entre pas à une chronologie effacée.
+      if (this.commandes) this.commandes.oublier(id);
+      if (this.evenements) this.evenements.supprimer(id);
     }
     if (this.support) this.support.oublierCompte(login);
     const suffixe = `-${compteDansNom(login)}.txt`;
@@ -565,7 +569,7 @@ class Api {
       // La preuve : le socle lui-même accepte le code sur une action protégée
       // mais sans effet (lecture des réglages globaux).
       let r;
-      try { r = await this.broker.commander(d.id, 'globaux', { jeton: d.jeton }); }
+      try { r = await this.broker.commander(d.id, 'globaux', { jeton: d.jeton }, 8000, { qui: refCompte(u.login) }); }
       catch (e) { return this.erreur(res, 504, 'le socle ne répond pas (hors ligne, ou pas encore relié à ce serveur)'); }
       if (!r.ok) return this.erreur(res, 403, 'code d\'appairage refusé par le socle');
       this.comptes.attribuerSocle(u.login, d.id);

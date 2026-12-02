@@ -78,6 +78,7 @@ const { Atelier } = require('./lib/atelier');
 const { Tunnels } = require('./lib/tunnel');
 const { Suivi } = require('./lib/suivi');
 const { Rapatriement } = require('./lib/rapatriement');
+const { Commandes } = require('./lib/commandes');
 
 const VERSION = require('./package.json').version;
 
@@ -183,12 +184,21 @@ async function demarrerServeur(surcharge = {}) {
 
   // --- ce que le trafic déclenche ---------------------------------------------------
   broker.on('trafic', (id, reste, texte, meta) => suivi.surTrafic(id, reste, texte, meta));
+  // Chaque commande qui change quelque chose, de tous les socles, entre à leur
+  // chronologie : qui l'a envoyée, signée ou non, et ce que le socle a répondu.
+  const commandes = new Commandes({ evenements, auteur: req => broker.auteurs.get(req) || null, delaiMs: o.delaiCommandesMs || 20000 });
+  api.commandes = commandes;
+  broker.on('trafic', (id, reste, texte, meta) => commandes.surTrafic(id, reste, texte, meta));
   broker.on('appareil', (id, evenement, details) => suivi.surServeur(id, evenement, details));
   // Ce que le serveur a dit au propriétaire entre au suivi : on saura, au
   // bilan, ce qui a sonné chez lui et quand (« envois » : téléphones atteints).
+  // Et à la chronologie de chaque socle, ce qu'on a fait sonner chez ses propriétaires.
   if (notifications) {
-    notifications.surNotification = (id, n, envois) => suivi.surServeur(id, 'notification',
-      { genre: n.genre || null, urgent: !!n.urgent, corps: String(n.corps || '').slice(0, 200), envois });
+    notifications.surNotification = (id, n, envois) => {
+      const d = { genre: n.genre || null, urgent: !!n.urgent, corps: String(n.corps || '').slice(0, 200), envois };
+      evenements.noter(id, 'notification', d);
+      suivi.surServeur(id, 'notification', d);
+    };
   }
   // Premier signe d'un socle depuis le démarrage du serveur : s'il avait déjà
   // un historique ici, le trou de l'arrêt (ou de son absence) se rapatrie.
@@ -199,7 +209,6 @@ async function demarrerServeur(surcharge = {}) {
       if (o.rapatriement && historique.dernierPoint(id)) rapatriement.surRetour(id);
     }
     historique.noterZone(id, zone, etat);
-    if (!notifications) return;
     const defaut = x => !!x && x.defaut !== undefined && x.defaut !== '0' && x.defaut !== 0 && x.defaut !== null && x.defaut !== false;
     const drapeau = v => v === '1' || v === 1 || v === true;
     // Du plus grave au plus doux, comme dans l'application : le défaut coupe la
@@ -213,6 +222,7 @@ async function demarrerServeur(surcharge = {}) {
     if (avant !== undefined) {
       evenements.noter(id, a || 'retabli', { zone: zone + 1, ...(a === 'defaut' ? { libelle: String(etat.defaut_libelle || etat.defaut) } : {}) });
     }
+    if (!notifications) return;
     const envoyer = (n, cle) => notifications.notifierProprietaires(comptes, id, { ...n, socle: id }, `${cle}:${id}:${zone}`).catch(() => {});
     // Le titre : le nom du socle chez chaque titulaire ; le corps : une phrase (U35).
     if (a === 'defaut') {
@@ -231,6 +241,7 @@ async function demarrerServeur(surcharge = {}) {
   // Hors ligne (U34) : annoncé après un délai de grâce, puis le retour en ligne
   // aussi ; un socle revenu avant la fin du délai ne fait rien sonner.
   const absences = new Map();          // id -> { minuteur, annonce, depuis }
+  const lecturesPlantages = new Set();
   // Signal, mémoire et durée de marche : dans le point minute de l'historique.
   broker.on('sante', (id, sante) => historique.noterSante(id, sante));
   broker.on('enLigne', id => {
@@ -251,6 +262,18 @@ async function demarrerServeur(surcharge = {}) {
     evenements.noter(id, 'redemarrage', { reset: sante.reset || null, version: sante.version || null, demarrage: info.demarrage || null,
       ...(sante.plantage ? { plantage: String(sante.plantage).slice(0, 300) } : {}),
       ...(av ? { pendant: String(av.etape || '').slice(0, 60) || null, marcheAvantS: Number.isFinite(av.marche) ? av.marche : null } : {}) });
+    // Un socle qui garde des plantages (firmware 3.6) : relus une minute plus
+    // tard (le temps qu'il se remette en route) et archivés à sa chronologie.
+    if (Number(sante.plantages) > 0 && o.lirePlantages !== false) {
+      const m = setTimeout(() => {
+        lecturesPlantages.delete(m);
+        broker.commander(id, 'plantages', {}, 10000)
+          .then(r => { const n = r && r.ok !== false ? api.admin.archiverPlantages(id, r.plantages) : 0; if (n) o.journal(`${id} : ${n} plantage(s) archivé(s)`); })
+          .catch(() => {});
+      }, o.delaiPlantagesMs || 60000);
+      if (m.unref) m.unref();
+      lecturesPlantages.add(m);
+    }
   });
   // Une coupure de courant datée par le socle : du dernier signe de vie au retour.
   broker.on('coupure', (id, c) => {
@@ -328,15 +351,17 @@ async function demarrerServeur(surcharge = {}) {
   if (!o.rpId) o.journal('RP_ID et ORIGINES absents : chaque clé d\'accès se lie au domaine de la page qui la crée');
 
   return {
-    port, portMqtt, comptes, broker, historique, notifications, api, audit, support, evenements, carnets, atelier, tunnels, suivi, rapatriement,
+    port, portMqtt, comptes, broker, historique, notifications, api, audit, support, evenements, carnets, atelier, tunnels, suivi, rapatriement, commandes,
     async arreter() {
       clearInterval(purge); clearInterval(echeances); clearInterval(tourCarnets); clearInterval(tourAtelier); clearInterval(tourSuivi);
       clearInterval(tourFlotte); clearTimeout(compression);
       rapatriement.arreter();
+      commandes.arreter();
       broker.sauverFlotte();
       atelier.arreter();
       suivi.fermer();
       for (const a of absences.values()) clearTimeout(a.minuteur);
+      for (const m of lecturesPlantages) clearTimeout(m);
       // Les flux du tunnel d'abord : ouverts, ils retiendraient la fermeture du serveur HTTP.
       tunnels.arreter();
       await broker.arreter(); await new Promise(r => serveurHttp.close(r));

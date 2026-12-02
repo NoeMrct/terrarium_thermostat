@@ -196,7 +196,38 @@ const JETON = 'admin-console-test';
     await page.click('[data-form="rattacher"] [type="submit"]');
     await attendreTexte('#fiche-corps', /compte à mot de passe/);
     v('« Rattacher » à un compte', s.comptes.utilisateur('noe@exemple.fr').socles.includes('terraA1B2C3'));
-    v('le journal du socle montre les deux gestes', /Socle détaché.*Socle rattaché|Socle rattaché[\s\S]*Socle détaché/.test(await texte('#fiche-corps')));
+    await attendreTexte('#fiche-corps .chrono', /Socle rattaché[\s\S]*Socle détaché/);
+    v('la chronologie du socle montre les deux gestes, le plus récent d\'abord', /Socle rattaché[\s\S]*Socle détaché/.test(await texte('#fiche-corps .chrono')));
+
+    titre('Chronologie du socle');
+    await attendreTexte('#fiche-corps .chrono .resume-chrono', /ligne\(s\) sur/);
+    const chrono = await texte('#fiche-corps .chrono');
+    v('la chronologie : le socle et l\'équipe, du plus récent au plus ancien', /Socle rattaché/.test(chrono) && /Défaut|Revenu en ligne|Redémarrage/.test(chrono), chrono.replace(/\s+/g, ' ').slice(0, 90));
+    v('chaque ligne se déplie en JSON', (await page.$$('#fiche-corps .chrono details.json-ligne')).length >= 2);
+    if (process.env.CAPTURE_CHRONO) {
+      await page.click('#fiche-corps .chrono details.json-ligne summary');
+      await page.locator('#fiche-corps .chrono').screenshot({ path: process.env.CAPTURE_CHRONO });
+    }
+    await page.click('#fiche-corps [data-source-chrono="support"]');
+    await page.waitForFunction(() => { const l = [...document.querySelectorAll('#fiche-corps .chrono .frise li')]; return l.length > 0 && l.every(x => x.dataset.source === 'support'); }, null, { timeout: 4000 }).catch(() => {});
+    v('filtre « Support » : seulement les gestes de l\'équipe', await page.getAttribute('#fiche-corps [data-source-chrono="support"]', 'aria-pressed') === 'true'
+      && (await page.$$eval('#fiche-corps .chrono .frise li', l => l.length > 0 && l.every(x => x.getAttribute('data-source') === 'support'))));
+    await page.click('#fiche-corps [data-source-chrono="tout"]');
+    await page.fill('#chrono-q', 'détaché');
+    await page.click('#fiche-corps [data-form="chrono-chercher"] [type="submit"]');
+    await attendreTexte('#fiche-corps .chrono .resume-chrono', /avec « détaché »/);
+    v('la recherche, sans accents ni majuscules', /^1 ligne\(s\) sur 1/.test(await texte('#fiche-corps .chrono .resume-chrono')) && /Socle détaché/.test(await texte('#fiche-corps .chrono .frise')),
+      await texte('#fiche-corps .chrono .resume-chrono'));
+    const [nd] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }).catch(() => null), page.click('#fiche-corps [data-action="chrono-export"]')]);
+    const lignesNd = nd ? fs.readFileSync(await nd.path(), 'utf8').trim().split('\n').map(l => JSON.parse(l)) : [];
+    v('export NDJSON de la chronologie, filtre compris', lignesNd.length === 1 && lignesNd[0].type === 'socle.detacher' && /^chronologie-terraA1B2C3-.*\.ndjson$/.test(nd.suggestedFilename()),
+      nd ? `${nd.suggestedFilename()} : ${lignesNd.length} ligne(s)` : 'aucun');
+    await page.fill('#chrono-q', '');
+    await page.click('#fiche-corps [data-form="chrono-chercher"] [type="submit"]');
+    const [tout] = await Promise.all([page.waitForEvent('download', { timeout: 8000 }).catch(() => null), page.click('#fiche-corps [data-action="tout-exporter"]')]);
+    const parties = tout ? fs.readFileSync(await tout.path(), 'utf8').trim().split('\n').map(l => JSON.parse(l)) : [];
+    v('« Tout exporter » : fiche, chronologie, minutes, sans secret', parties.length > 3 && parties[0].partie === 'entete' && parties.some(p => p.partie === 'minute')
+      && parties.some(p => p.partie === 'chronologie') && !JSON.stringify(parties).includes('noe@exemple.fr'), tout ? `${tout.suggestedFilename()} : ${parties.length} ligne(s)` : 'aucun');
     await page.click('[data-action="fermer-fiche"]');
     v('la fiche se ferme', !(await page.isVisible('#fiche')));
 
@@ -437,7 +468,7 @@ const JETON = 'admin-console-test';
     await page.click('[data-onglet="socles"]');
     await page.waitForSelector('#corps-socles button[data-socle="terraA1B2C3"]', { timeout: 5000 }).catch(() => {});
     await page.click('#corps-socles button[data-socle="terraA1B2C3"]');
-    await attendreTexte('#fiche-corps', /Frise/);
+    await attendreTexte('#fiche-corps', /Chronologie/);
     const ficheSupport = await texte('#fiche-corps');
     v('la fiche d\'un socle, sans rattacher ni compte d\'appareil', !(await page.$('#fiche-corps [data-form="rattacher"]')) && !/Compte d'appareil \(MQTT\)/.test(ficheSupport) && /Accès support/.test(ficheSupport),
       `${!!(await page.$('#fiche-corps [data-form="rattacher"]'))} ${/Compte d'appareil/.test(ficheSupport)} ${/Accès support/.test(ficheSupport)}`);

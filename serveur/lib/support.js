@@ -183,7 +183,7 @@ class RoutesSupport {
   async fermer(id, qui, raison) {
     const a = this.s.fermerAcces(id);
     if (!a) return false;
-    try { await this.api.broker.commander(id, 'service', { op: 'fermer' }, 5000, { cle: a.cle }); } catch (e) { /* hors ligne : il expirera de lui-même */ }
+    try { await this.api.broker.commander(id, 'service', { op: 'fermer' }, 5000, { cle: a.cle, qui }); } catch (e) { /* hors ligne : il expirera de lui-même */ }
     this.noter(qui, 'support.acces.fermer', id, raison ? { raison } : null);
     return true;
   }
@@ -192,7 +192,7 @@ class RoutesSupport {
     const a = this.s.accesActif(id);
     if (!a) throw Object.assign(new Error('aucun accès support ouvert sur ce socle'), { statut: 409 });
     let r;
-    try { r = await this.api.broker.commander(id, action, params, 10000, { cle: a.cle }); }
+    try { r = await this.api.broker.commander(id, action, params, 10000, { cle: a.cle, qui }); }
     catch (e) {
       this.noter(qui, 'support.commande', id, { action, valeurs: valeursPourJournal(params), ok: false, erreur: 'pas de réponse' });
       throw Object.assign(new Error('le socle ne répond pas'), { statut: 504 });
@@ -528,7 +528,7 @@ class RoutesSupport {
         if (!(heures >= 1 && heures <= 168)) return a.erreur(res, 400, 'durée : 1 à 168 h');
         const acc = this.s.accesActif(id);
         let r;
-        try { r = await b.commander(id, 'service', { op: 'prolonger', heures }, 8000, { cle: acc.cle }); }
+        try { r = await b.commander(id, 'service', { op: 'prolonger', heures }, 8000, { cle: acc.cle, qui: quiNom }); }
         catch (e) { return a.erreur(res, 504, 'le socle ne répond pas'); }
         if (!r.ok || !r.service) return a.erreur(res, 502, r.erreur || 'prolongation refusée par le socle');
         acc.jusqua = new Date(r.service.jusqua * 1000).toISOString();

@@ -41,6 +41,20 @@ serveur d'avant ignorent ce qu'il ajoute.
   d'une minute, un point par tranche (moyennes, l'alerte la plus grave). Exports **CSV** (tableur
   français) et **NDJSON** de toute une période, sans plafond ; la réponse JSON dit quand elle
   est tronquée. Les jours passés sont compressés.
+- **Serveur et console, chronologie complète d'un socle** : tout ce que le serveur sait de lui,
+  sans plafond — ce qu'il a vécu, **chaque commande reçue** (qui, signée ou non, acceptée,
+  refusée et pourquoi, ou restée sans réponse), ce qui a sonné chez ses propriétaires, les
+  gestes du client, du support et du serveur, les messages et notes des demandes, son dossier
+  de fabrication. Filtres par source, recherche dans tout le contenu (sans accents), pages
+  « Plus ancien », chaque ligne lisible en JSON, export NDJSON. Remplace la frise (400 lignes)
+  dans la fiche du socle ; les repères de la courbe viennent de la chronologie de la période.
+- **Serveur, plantages archivés** : relus au socle une minute après chaque redémarrage (et à
+  chaque lecture depuis la console), chacun entre une fois à la chronologie, daté de son dernier
+  signe de vie : rien ne se perd quand le socle en garde de plus récents.
+- **Console, « Tout exporter »** : un fichier NDJSON avec la fiche, la santé, toute la
+  chronologie, chaque minute de l'historique depuis la première, la fiche, le dossier et le
+  rapport de rodage de l'atelier. Aucun secret ; comptes des clients pseudonymisés ; noté au
+  journal d'audit.
 - **Serveur, rapatriement** : au retour d'un socle (Wi-Fi perdu, box redémarrée, serveur
   arrêté), le serveur lui redemande les minutes qu'il n'a pas reçues — le socle en garde
   quatorze jours — et les range à leur place, sans jamais remplacer un point qu'il avait. Ce
@@ -188,6 +202,8 @@ serveur d'avant ignorent ce qu'il ajoute.
   panne « aucun tapis ne chauffe » d'un socle câblé sur D25 et D26 d'après un ancien schéma.
 
 ### Corrigé
+- Serveur : les changements d'alerte d'une zone (défaut, trop chaud, dérive, retour à la
+  normale) n'étaient notés à la frise que si les notifications étaient actives.
 - **Firmware, redémarrages par le chien de garde pendant une connexion** (3.6.0) : une connexion
   au broker (DNS, TCP, TLS, réponse) ou un envoi HTTPS pouvaient cumuler plus que les 15 s du
   chien de garde quand le réseau traîne (deux WATCHDOG le 30/11 après des coupures du réseau).

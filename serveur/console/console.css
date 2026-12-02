@@ -191,6 +191,16 @@ label.case input { width: 18px; height: 18px; min-height: 0; margin: 0; }
 .sortie-support { max-height: 260px; }
 .frise li[data-source="client"] { box-shadow: inset 3px 0 0 var(--ok); }
 .frise li[data-source="support"] { box-shadow: inset 3px 0 0 var(--attention); }
+.frise li[data-type="plantage"], .frise li[data-type="defaut"], .frise li[data-type="coupure"] { box-shadow: inset 3px 0 0 var(--danger); }
+.frise .json-ligne { grid-column: 2; font-size: 12.5px; }
+.frise .json-ligne summary { cursor: pointer; color: var(--texte-2); width: max-content; }
+.frise .json-ligne pre { margin: 6px 0 0; max-height: 320px; overflow: auto; }
+@media (max-width: 640px) { .frise .json-ligne { grid-column: 1; } }
+/* Chronologie de la fiche d'un socle : sources, recherche, pages. */
+.chrono { display: flex; flex-direction: column; gap: 10px; }
+.chrono .champ-filtre { width: min(320px, 100%); min-height: 36px; padding: 4px 8px; font-size: 13.5px; }
+.chrono .resume-chrono { margin: 0; }
+.chrono .resume-chrono:empty { display: none; }
 
 /* ---- réponses types et relances ------------------------------------------------ */
 .ligne-modele { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }

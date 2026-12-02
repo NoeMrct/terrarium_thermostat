@@ -21,14 +21,16 @@ const fs = require('fs');
 const path = require('path');
 const { Comptes } = require('./comptes');
 const { refCompte, empreinteCompte } = require('./audit');
+const { lireInstant } = require('./suivi');
+const { COLONNES, parMinute } = require('./historique');
 
 const NOM_RAPPORT = /^(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z-([A-Za-z0-9_]{1,80})\.txt$/;
-const R_SOCLE = /^\/api\/admin\/socles\/(terra[0-9A-Za-z]{6})(\/historique(?:\/rapatrier)?|\/frise|\/plantages|\/proprietaires(?:\/([^/]+))?)?$/;
+const R_SOCLE = /^\/api\/admin\/socles\/(terra[0-9A-Za-z]{6})(\/historique(?:\/rapatrier)?|\/frise|\/chronologie|\/tout|\/plantages|\/proprietaires(?:\/([^/]+))?)?$/;
 // Ce qu'un compte « support » peut faire : lire la flotte, les rapports et le
 // journal, et tout ce qui touche aux demandes et aux accès ouverts.
 const PERMIS_SUPPORT = [
   ['GET', /^\/api\/admin\/(moi|tableau|socles|rapports|audit)$/],
-  ['GET', /^\/api\/admin\/socles\/terra[0-9A-Za-z]{6}(\/historique|\/frise|\/plantages)?$/],
+  ['GET', /^\/api\/admin\/socles\/terra[0-9A-Za-z]{6}(\/historique|\/frise|\/chronologie|\/tout|\/plantages)?$/],
   // Redemander au socle les minutes que le serveur n'a pas eues : une lecture.
   ['*', /^\/api\/admin\/socles\/terra[0-9A-Za-z]{6}\/historique\/rapatrier$/],
   ['GET', /^\/api\/admin\/rapports\/[^/]+$/],
@@ -44,6 +46,16 @@ const permis = (liste, methode, chemin) => liste.some(([m, r]) => (m === '*' || 
 const R_APPAREIL = /^\/api\/admin\/appareils\/(terra[0-9A-Za-z]{6})(\/renouveler)?$/;
 const R_UTILISATEUR = /^\/api\/admin\/utilisateurs\/([^/]+)(\/admin|\/support|\/atelier|\/sessions\/fermer|\/mot-de-passe|\/export|\/socles(?:\/(terra[0-9A-Za-z]{6}))?|\/cles\/([A-Za-z0-9_-]{16,1400}))?$/;
 const R_RAPPORT = /^\/api\/admin\/rapports\/([^/]+)$/;
+
+// La chronologie d'un socle : d'où vient chaque ligne. L'ordre départage deux
+// lignes du même instant (une page suivante reprend exactement où l'autre s'arrête).
+const SOURCES = ['socle', 'commande', 'serveur', 'client', 'support', 'atelier'];
+const SOURCE_EVENEMENT = { commande: 'commande', notification: 'serveur', rapatriement: 'serveur' };
+// Ce que la console affiche pour un type : une recherche « mise à jour » trouve « maj ».
+const LIBELLES_CHRONO = { maj: 'mise à jour', 'maj disponible': 'mise à jour disponible', retabli: 'retour à la normale', trop_chaud: 'trop chaud',
+  'en ligne': 'revenu en ligne', coupure: 'coupure de courant', notification: 'notification envoyée', rapatriement: 'minutes rapatriées' };
+const CURSEUR = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)~(\d{1,7})$/;
+const pourChercher = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/_/g, ' ');
 
 // Une route reçoit un identifiant venu de l'adresse : décodé une fois, et
 // refusé s'il est mal encodé plutôt que de lever une exception.
@@ -150,21 +162,154 @@ class Admin {
     return alertes.sort((x, y) => ordre[x.gravite] - ordre[y.gravite]);
   }
 
-  // La frise d'un socle : ce qu'il a vécu (vu par le serveur), ce que son
-  // propriétaire et l'équipe ont fait, et les messages des demandes.
-  frise(id) {
+  // La chronologie d'un socle : tout ce que le serveur sait de lui, sans
+  // plafond, du plus récent au plus ancien. Ce qu'il a vécu (en ligne,
+  // redémarrages et ce qu'il faisait, coupures datées, plantages, défauts,
+  // mises à jour), les commandes reçues et sa réponse, ce qu'on a fait sonner
+  // chez ses propriétaires, les gestes du client, du support et du serveur,
+  // les messages et notes des demandes, son dossier de fabrication.
+  elementsChrono(id) {
     const a = this.api, elements = [];
-    if (a.evenements) for (const e of a.evenements.lire(id, { limite: 300 })) elements.push({ t: e.t, source: 'socle', type: e.type, details: e });
-    for (const e of a.audit.lire({ limite: 300, filtre: x => x.cible === id })) {
-      elements.push({ t: e.t, source: e.qui === 'titulaire' ? 'client' : (e.qui === 'serveur' ? 'serveur' : 'support'), type: e.action, qui: e.qui, details: e.details });
+    if (a.evenements) {
+      for (const e of a.evenements.lire(id, { limite: Infinity })) {
+        const { t, type, ...details } = e;
+        elements.push({ t, source: SOURCE_EVENEMENT[type] || 'socle', type, qui: type === 'commande' ? details.qui || null : null, details });
+      }
+    }
+    for (const e of a.audit.lire({ limite: Infinity, filtre: x => x.cible === id })) {
+      elements.push({ t: e.t, source: e.qui === 'titulaire' ? 'client' : (e.qui === 'serveur' ? 'serveur' : 'support'), type: e.action, qui: e.qui, details: e.details || null, audit: e.n });
     }
     if (a.support) {
       for (const d of a.support.demandes.values()) {
         if (d.socle !== id) continue;
-        for (const m of d.messages) elements.push({ t: m.t, source: m.de === 'client' ? 'client' : 'support', type: 'message', qui: m.qui, details: { demande: d.n, extrait: m.texte.slice(0, 200) } });
+        for (const m of d.messages) {
+          elements.push({ t: m.t, source: m.de === 'client' ? 'client' : 'support', type: 'message', qui: m.qui || null, details: { demande: d.n, extrait: m.texte.slice(0, 200), longueur: m.texte.length } });
+        }
+        for (const n of d.notes || []) elements.push({ t: n.t, source: 'support', type: 'note', qui: n.qui || null, details: { demande: d.n, extrait: n.texte.slice(0, 200), longueur: n.texte.length } });
       }
     }
-    return elements.sort((x, y) => (x.t < y.t ? 1 : x.t > y.t ? -1 : 0)).slice(0, 400);
+    if (a.atelier) {
+      for (const l of a.atelier.dossierDe(id)) {
+        const { t, genre, par, ...details } = l;
+        if (!Number.isFinite(t)) continue;
+        elements.push({ t: new Date(t).toISOString(), source: 'atelier', type: `atelier.${genre}`, qui: par || null, details });
+      }
+    }
+    // Du plus récent au plus ancien ; à instant égal, toujours dans le même ordre.
+    for (const e of elements) e.texte = JSON.stringify(e);
+    elements.sort((x, y) => (x.t < y.t ? 1 : x.t > y.t ? -1 : SOURCES.indexOf(x.source) - SOURCES.indexOf(y.source) || (x.texte < y.texte ? -1 : x.texte > y.texte ? 1 : 0)));
+    return elements;
+  }
+
+  // Une page de la chronologie, filtrée par source, période et mots cherchés
+  // (sans accents ni majuscules, tous les mots). `curseur` (« <instant>~<n> »)
+  // reprend après la page précédente.
+  chronologie(id, { curseur = null, depuis = null, jusqua = null, limite = 200, sources = null, q = '' } = {}) {
+    const mots = pourChercher(q || '').split(/\s+/).filter(Boolean).slice(0, 8);
+    const tout = this.elementsChrono(id).filter(e => (!sources || sources.has(e.source)) && (!depuis || e.t >= depuis) && (!jusqua || e.t <= jusqua)
+      && (!mots.length || ((s) => mots.every(m => s.includes(m)))(pourChercher(`${e.texte} ${LIBELLES_CHRONO[e.type] || ''}`))));
+    let debut = 0;
+    const c = curseur ? CURSEUR.exec(curseur) : null;
+    if (c) {
+      debut = tout.findIndex(e => e.t <= c[1]);
+      if (debut < 0) debut = tout.length;
+      for (let k = +c[2]; k > 0 && debut < tout.length && tout[debut].t === c[1]; k--) debut++;
+    }
+    const page = tout.slice(debut, debut + limite);
+    let suite = null;
+    if (debut + page.length < tout.length && page.length) {
+      const der = page[page.length - 1].t;
+      let k = 0;
+      for (let i = debut + page.length - 1; i >= 0 && tout[i].t === der; i--) k++;
+      suite = `${der}~${k}`;
+    }
+    return { elements: page.map(({ texte, ...e }) => e), total: tout.length, suite };
+  }
+
+  // Les paramètres d'une lecture de la chronologie, depuis l'adresse.
+  optionsChrono(url) {
+    const p = url.searchParams;
+    const iso = v => { const ms = lireInstant(v, null); return ms === null ? null : new Date(ms).toISOString(); };
+    const sources = new Set(String(p.get('sources') || '').split(',').filter(s => SOURCES.includes(s)));
+    return { curseur: p.get('avant') || null, depuis: iso(p.get('depuis')), jusqua: iso(p.get('jusqua')),
+      sources: sources.size ? sources : null, q: String(p.get('q') || '').slice(0, 200),
+      limite: Math.min(2000, Math.max(1, parseInt(p.get('limite'), 10) || 200)) };
+  }
+
+  // La frise d'avant (fiche d'une demande, scripts) : les 400 lignes les plus récentes.
+  frise(id) { return this.chronologie(id, { limite: 400 }).elements; }
+
+  // Les plantages lus au socle (cinq au plus) : chacun entre une fois à sa
+  // chronologie, daté du dernier signe de vie, pour qu'aucun ne se perde
+  // quand le socle en garde de plus récents.
+  archiverPlantages(id, liste) {
+    const a = this.api;
+    if (!a.evenements || !Array.isArray(liste)) return 0;
+    const connus = new Set(a.evenements.lire(id, { limite: Infinity }).filter(e => e.type === 'plantage').map(e => `${e.quand}|${e.code}|${e.resume}`));
+    let n = 0;
+    for (const p of liste) {
+      if (!p || typeof p !== 'object' || !Number.isFinite(p.t) || p.t <= 0) continue;
+      const d = { quand: new Date(p.t * 1000).toISOString(), marcheS: Number.isFinite(p.marche) ? p.marche : null, tasMin: Number.isFinite(p.tasMin) ? p.tasMin : null,
+        etape: typeof p.etape === 'string' ? p.etape.slice(0, 60) : null, code: Number.isFinite(p.code) ? p.code : null,
+        reset: typeof p.reset === 'string' ? p.reset.slice(0, 40) : null, resume: typeof p.resume === 'string' ? p.resume.slice(0, 300) : null,
+        version: typeof p.version === 'string' ? p.version.slice(0, 20) : null };
+      const cle = `${d.quand}|${d.code}|${d.resume}`;
+      if (connus.has(cle)) continue;
+      connus.add(cle);
+      a.evenements.noter(id, 'plantage', d);
+      n++;
+    }
+    return n;
+  }
+
+  // Tout ce que le serveur sait d'un socle, en un fichier NDJSON : une ligne
+  // par élément, « partie » dit lequel. Fiche, santé, câblage vu, chronologie
+  // complète, minutes de l'historique depuis la première, fiche, dossier et
+  // rapport de rodage de l'atelier. Aucun secret : ni coffre, ni code, ni
+  // mot de passe d'appareil.
+  async exporterTout(res, id) {
+    const a = this.api, b = a.broker;
+    const maintenant = new Date();
+    res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store',
+      'Content-Disposition': `attachment; filename="socle-${id}-tout-${maintenant.toISOString().slice(0, 10)}.ndjson"` });
+    let tampon = '';
+    const ecrire = async o => {
+      tampon += JSON.stringify(o) + '\n';
+      if (tampon.length < 65536) return;
+      const plein = !res.write(tampon);
+      tampon = '';
+      if (plein) await new Promise(r => res.once('drain', r));
+    };
+    try {
+      const detail = b.detailSocle(id);
+      const jours = a.historique.jours(id);
+      await ecrire({ partie: 'entete', id, genere: maintenant.toISOString(), serveur: a.o.version || null,
+        parties: ['fiche', 'chronologie', 'minute', 'atelier', 'rodage'], colonnes: COLONNES, unite: 'centiemes de degre (températures et consignes), pour cent (demande, chauffe)' });
+      await ecrire({ partie: 'fiche', ...this.ligneSocle(id), sante: detail ? detail.sante : null, etatsZones: detail ? detail.etatsZones : [],
+        proprietaires: a.comptes.proprietaires(id).map(u => refCompte(u.login)), coffre: a.atelier && a.atelier.coffre ? a.atelier.coffre.resume(id) : null,
+        suivi: a.suivi && a.suivi.estSuivi(id) ? a.suivi.config.socles[id] : null, historique: { jours: jours.length, premier: jours.length ? jours[0].jour : null, octets: a.historique.octets(id) } });
+      for (const e of this.chronologie(id, { limite: Infinity }).elements.reverse()) await ecrire({ partie: 'chronologie', ...e });
+      if (jours.length) {
+        const de = Math.floor(Date.parse(jours[0].jour + 'T00:00:00Z') / 1000);
+        for (const p of parMinute(a.historique.parcourir(id, de, Math.floor(maintenant.getTime() / 1000)))) {
+          await ecrire({ partie: 'minute', p });
+          if (res.destroyed) return;
+        }
+      }
+      const fiche = a.atelier ? a.atelier.socle(id) : null;
+      if (fiche) {
+        // Déjà sans secret à l'écriture (atelier.js) ; retirés encore, au cas où.
+        const sansSecrets = Object.fromEntries(Object.entries(fiche).filter(([k]) => !['code', 'web', 'ap', 'jeton', 'motDePasse', 'secrets'].includes(k)));
+        await ecrire({ partie: 'atelier', fiche: sansSecrets, dossier: a.atelier.dossierDe(id) });
+        const r = a.atelier.rapportRodage(fiche);
+        if (r) await ecrire({ partie: 'rodage', ...r });
+      }
+      if (tampon) res.write(tampon);
+      res.end();
+    } catch (e) {
+      a.o.journal(`export complet de ${id} interrompu (${e.message})`);
+      res.destroy(e);
+    }
   }
 
   // --- aiguillage -----------------------------------------------------------------------
@@ -207,7 +352,8 @@ class Admin {
         let r;
         try { r = await b.commander(id, 'plantages', {}, 8000); } catch (e) { return a.erreur(res, 504, e.message); }
         if (!r || r.ok === false) return a.erreur(res, 502, (r && r.erreur) || 'le socle refuse');
-        return a.json(res, 200, { id, plantages: Array.isArray(r.plantages) ? r.plantages : [] });
+        const plantages = Array.isArray(r.plantages) ? r.plantages : [];
+        return a.json(res, 200, { id, plantages, archives: this.archiverPlantages(id, plantages) });
       }
       if (mS[2] === '/historique/rapatrier') {
         if (!a.rapatriement) return a.erreur(res, 404, 'rapatriement indisponible sur ce serveur');
@@ -219,6 +365,25 @@ class Admin {
         }
       }
       if (mS[2] === '/frise' && methode === 'GET') return a.json(res, 200, { id, frise: this.frise(id), acces: a.support ? a.support.vueAcces(id) : null });
+      if (mS[2] === '/chronologie' && methode === 'GET') {
+        const o = this.optionsChrono(url);
+        if (o.curseur && !CURSEUR.test(o.curseur)) return a.erreur(res, 400, 'avant : « <instant ISO>~<n> », tel que rendu dans « suite »');
+        if (url.searchParams.get('format') === 'ndjson') {
+          // Toute la chronologie (filtres compris), du plus ancien au plus récent.
+          const { elements } = this.chronologie(id, { ...o, curseur: null, limite: Infinity });
+          this.noter(qui, 'socle.chronologie.export', id, { lignes: elements.length, ...(o.q ? { filtre: o.q } : {}) });
+          res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store',
+            'Content-Disposition': `attachment; filename="chronologie-${id}-${new Date().toISOString().slice(0, 10)}.ndjson"` });
+          return res.end(elements.reverse().map(e => JSON.stringify(e)).join('\n') + (elements.length ? '\n' : ''));
+        }
+        return a.json(res, 200, { id, ...this.chronologie(id, o) });
+      }
+      if (mS[2] === '/tout' && methode === 'GET') {
+        const ligne = this.ligneSocle(id);
+        if (ligne.jamaisVu && !ligne.appareil && !ligne.proprietaires.length && !a.historique.jours(id).length) return a.erreur(res, 404, 'socle inconnu de ce serveur');
+        this.noter(qui, 'socle.export', id, null);
+        return this.exporterTout(res, id);
+      }
       if (mS[2] && mS[2].startsWith('/proprietaires')) {
         if (methode === 'POST' && !mS[3]) {
           const d = await a.lireJson(req);

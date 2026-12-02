@@ -188,6 +188,34 @@ de sa durée de marche, est plus récent que celui connu). Le redémarrage est d
 où le socle a démarré ; une coupure de courant que le socle date lui-même (`coupure` dans sa
 santé, firmware 3.6) a sa ligne à la frise.
 
+## Chronologie d'un socle
+
+Tout ce que le serveur sait d'un socle, sans plafond, du plus récent au plus ancien
+(`GET /api/admin/socles/:id/chronologie`) : ce qu'il a vécu (en ligne, hors ligne,
+redémarrages avec ce qu'il faisait, coupures datées, plantages, défauts, trop chaud, dérive,
+retour à la normale, mises à jour), **chaque commande** qu'il a reçue (consigne, réglage,
+essai, mise à jour… : qui l'a envoyée — compte pseudonymisé, membre du support, administration —,
+signée ou non, et sa réponse : acceptée, refusée et pourquoi, ou rien en 20 s ; les lectures
+ne sont pas notées), ce qu'on a fait sonner chez ses propriétaires (texte, urgence,
+téléphones atteints), les gestes du client, du support et du serveur (journal d'audit), les
+messages et notes des demandes, son dossier de fabrication. Les plantages qu'un socle garde
+(firmware 3.6) sont relus une minute après chaque redémarrage et archivés une fois chacun :
+ils restent quand le socle en garde de plus récents.
+
+- Filtres : `sources=socle,commande,serveur,client,support,atelier`, `q` (tous les mots, sans
+  accents ni majuscules, dans tout le contenu et les libellés), `depuis` et `jusqua`
+  (secondes, millisecondes, date ISO ou `-24h`) ;
+- pages : `limite` (200 par défaut, 2 000 au plus) ; la réponse donne `total` et `suite`, à
+  repasser en `avant` pour la page d'après (deux lignes du même instant ne se perdent pas) ;
+- `format=ndjson` : toute la chronologie filtrée, du plus ancien au plus récent (notée au
+  journal d'audit).
+
+**Tout exporter** (`GET /api/admin/socles/:id/tout`) : un fichier NDJSON, une ligne par
+élément (`partie` : `entete`, `fiche`, `chronologie`, `minute` — chaque minute gardée depuis
+la première —, `atelier`, `rodage`). Aucun secret (ni coffre, ni code, ni mot de passe
+d'appareil), comptes des clients pseudonymisés ; noté au journal d'audit. Ouvert au rôle
+support.
+
 ## Coffre des secrets
 
 Le poste de l'atelier qui monte un socle verse au serveur ce que lui seul connaissait : mot de
@@ -258,7 +286,9 @@ la feuille de style et la police de l'application.
 
 Routes (`/api/admin/…`) : `GET moi`, `GET tableau` ; `GET socles`,
 `GET socles/:id`, `GET socles/:id/historique?depuis&jusqua&pas&format`, `GET|POST
-socles/:id/historique/rapatrier`, `GET socles/:id/frise`, `POST socles/:id/proprietaires
+socles/:id/historique/rapatrier`, `GET socles/:id/chronologie?sources&q&depuis&jusqua&limite&avant&format`,
+`GET socles/:id/tout`, `GET socles/:id/plantages`, `GET socles/:id/frise` (les 400 lignes les
+plus récentes de la chronologie), `POST socles/:id/proprietaires
 {login}`, `DELETE socles/:id/proprietaires/:login` ; `GET|POST appareils`,
 `POST appareils/:id/renouveler`, `DELETE appareils/:id {confirmation: id}` ;
 `GET|POST utilisateurs`, `GET utilisateurs/:login`, `POST
@@ -499,7 +529,7 @@ donnees/
   support/acces.json                accès ouverts (clés de session, 0600, effacées à l'échéance)
   support/demandes.json             demandes, messages, notes internes et relances
   support/reponses.json             réponses types de l'équipe
-  evenements/<id>/AAAA-MM.ndjson    ce que chaque socle a vécu (frise, alertes)
+  evenements/<id>/AAAA-MM.ndjson    ce que chaque socle a vécu, ses commandes, plantages et notifications (chronologie, alertes)
   atelier.json                      registre de l'atelier (fiches de montage, lots, Wi-Fi du banc chiffré) ; aucun secret de socle
   suivi/config.json                 socles en suivi complet (prototype, bêta-test)
   suivi/<id>/AAAA-MM-JJ.ndjson      tout ce qu'un socle suivi a échangé, une entrée par ligne (.gz après deux jours), sans secret
@@ -517,7 +547,8 @@ e-mail, clés d'accès signées par un authentificateur logiciel, sessions,
 export, effacement), client SMTP contre un faux serveur, journal d'audit
 (chaîne, ruptures, purge), routes de la console et support (demandes, accès
 par clé de session contre un socle factice aux règles du firmware, transfert,
-échéance, rôles, frise), carnet du mois par e-mail (mois couvert, résumé,
+échéance, rôles, frise), chronologie d'un socle (commandes et réponses, plantages
+archivés une fois, notifications, filtres, pages sans trou, exports sans secret), carnet du mois par e-mail (mois couvert, résumé,
 texte, envoi du 1er, routes du titulaire), atelier (rôle, registre partagé,
 conflits, Wi-Fi chiffré, broker, rodage surveillé, alertes groupées, socles en
 ligne à reprendre, pré-vérification CORS des écritures), suivi complet d'un

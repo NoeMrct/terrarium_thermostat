@@ -47,6 +47,7 @@ class Broker extends EventEmitter {
     this.adminJeton = options.adminJeton || null;
     this.flotte = {};                // id -> { statut, sante, vu, zones: {}, maj }
     this.attentes = {};              // req -> { resoudre, minuteur }
+    this.auteurs = new Map();        // req -> qui : l'auteur d'une commande que le serveur envoie pour quelqu'un (chronologie)
     this.amont = null;
     this.optionsAmont = options.amont || null;
     this.journal = options.journal || (() => {});
@@ -291,6 +292,10 @@ class Broker extends EventEmitter {
   commander(id, action, params = {}, delaiMs = 8000, options = {}) {
     return new Promise((resoudre, rejeter) => {
       const req = 'srv' + Math.random().toString(36).slice(2, 10);
+      if (options.qui) {
+        this.auteurs.set(req, String(options.qui).slice(0, 80));
+        if (this.auteurs.size > 500) this.auteurs.delete(this.auteurs.keys().next().value);
+      }
       this.attentes[req] = { resoudre, minuteur: setTimeout(() => { delete this.attentes[req]; rejeter(new Error('le socle ne répond pas')); }, delaiMs) };
       // Un socle au protocole 4 reçoit la commande signée (HMAC-SHA256 du code
       // d'appairage) : le code ne part pas en clair, vers un broker amont non plus.
