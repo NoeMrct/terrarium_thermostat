@@ -92,6 +92,17 @@
   [headers.values]
     Cache-Control = "public, max-age=604800"
 
+# Ancienne adresse de l'application : tout renvoie à l'adresse définitive,
+# chemin compris. Les étiquettes déjà imprimées (QR vers
+# https://soclechauffant.netlify.app/#a/…) suivent : le navigateur garde la
+# partie après « # » à travers la redirection. Règle en premier : la première
+# qui correspond l'emporte.
+[[redirects]]
+  from = "https://soclechauffant.netlify.app/*"
+  to = "https://app.exotic-world.fr/:splat"
+  status = 301
+  force = true
+
 # Pages retirées : le socle se vend monté. Le firmware s'installe à l'atelier
 # (« Flasher un socle » n'avait plus lieu d'être) et la fiche de démarrage
 # rapide, faite pour qui câblait son socle, ne servait plus. Les anciennes
