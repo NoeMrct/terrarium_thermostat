@@ -195,6 +195,12 @@ serveur d'avant ignorent ce qu'il ajoute.
   envoie chaque socle à l'étiquette après ses essais ; noté au journal et au registre.
 - **Atelier, lever les défauts** à l'étape 3 (action `reset`, signée) : un défaut survit au
   redémarrage du socle, il fallait la console USB pour le lever.
+- **Serveur, couverture des tests exigée à 100 %** : `npm run couverture` (c8) mesure les lignes,
+  les fonctions et les branches de `serveur.js` et de `lib/` ; la vérification continue échoue
+  dès qu'une seule n'est pas parcourue par un test.
+- **Serveur, `SMTP_CA`** : l'autorité d'un relais SMTP à certificat privé, acceptée en plus de
+  celles du système ; **`FICHIER_ENV`** désigne un autre fichier de configuration que
+  `serveur/.env`.
 
 ### Modifié
 - **Adresses définitives (exotic-world.fr)** : l'application et l'atelier sur
@@ -259,6 +265,26 @@ serveur d'avant ignorent ce qu'il ajoute.
 - **Console** : les textes discrets des tableaux gardent leur contraste sur une ligne survolée.
 - **Atelier** : après une installation du firmware ratée, la fiche restait sans bouton
   (« Identité du socle » restait en cours) ; elle rend la main avec « Reprendre la console ».
+- **Serveur, arrêt** (SIGTERM, mise à jour) : un socle resté connecté en MQTT le retenait
+  indéfiniment, une connexion HTTP gardée ouverte par un navigateur jusqu'à son expiration. Les
+  clients sont fermés d'abord, l'arrêt est immédiat.
+- **Serveur, `node serveur.js aide`** n'affichait rien ; il redonne la configuration et la ligne
+  de commande.
+- **Serveur, codes d'erreur** : une erreur qui porte son code (socle muet 504, refus du socle 502,
+  conflit 409…) revenait en 400 au support et à la console.
+- **Serveur, corps trop grand** (API, tunnel MQTT) : la connexion était coupée avant la réponse,
+  le navigateur voyait une panne réseau au lieu du « 413 ». Le serveur répond, puis ferme.
+- **Serveur, suivi d'un socle** : la santé retenue par le broker, rejouée à chaque abonnement,
+  était reprise comme neuve ; la raison du dernier redémarrage et les compteurs s'en trouvaient
+  faussés. Une santé identique rejouée est ignorée.
+- **Serveur, exports** (historique, suivi, sauvegarde complète) : un client parti pendant que le
+  serveur attendait de pouvoir écrire laissait l'export bloqué pour toujours ; il s'arrête.
+- **Serveur, plantages d'un socle** : une relecture qui échoue (socle muet) passait sous silence ;
+  elle est notée au journal.
+- **Serveur, port déjà pris** (HTTP ou MQTT) : le démarrage échoue avec une erreur claire au lieu
+  d'un plantage, sans rien laisser ouvert derrière lui.
+- **Serveur, notifications** : un défaut signalé `true` par le socle se lisait « en défaut
+  (true) ».
 
 ## [3.5.2] — 2026-11-21
 

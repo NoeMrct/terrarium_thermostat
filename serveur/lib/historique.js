@@ -97,13 +97,9 @@ const ALERTES = ['', 'défaut', 'trop chaud', 'dérive'];
 const ENTETE_CSV = ['epoch', 'date (heure de Paris)', 'zone 1 (°C)', 'consigne 1 (°C)', 'zone 2 (°C)', 'consigne 2 (°C)',
   'demande 1 (%)', 'demande 2 (%)', 'chauffe 1 (%)', 'chauffe 2 (%)', 'alerte 1', 'alerte 2',
   'signal Wi-Fi (dBm)', 'mémoire libre (octets)', 'en marche depuis (s)'];
-let formatParis = null;
-function dateParis(epoch) {
-  try {
-    formatParis = formatParis || new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    return formatParis.format(new Date(epoch * 1000)).replace(',', '');
-  } catch (e) { return new Date(epoch * 1000).toISOString(); }
-}
+// Node (ICU complet, le seul publié) connaît Europe/Paris : pas de repli à prévoir.
+const formatParis = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const dateParis = epoch => formatParis.format(new Date(epoch * 1000)).replace(',', '');
 const degreCsv = v => (v === null || v === undefined ? '' : (v / 100).toFixed(2).replace('.', ','));
 const brutCsv = v => (v === null || v === undefined ? '' : String(v));
 const alerteCsv = v => (v === null || v === undefined ? '' : ALERTES[v] !== undefined ? ALERTES[v] : String(v));
@@ -123,8 +119,6 @@ class Historique {
     this.courant = {};          // id -> { zones: [ {t, c, d, al, chauffe, chauffeMs, vu} ], sante, debut }
     this.derniere = {};         // id -> instant (ms) du dernier point écrit
   }
-
-  static get COLONNES() { return COLONNES.slice(); }
 
   courantDe(id) {
     return this.courant[id] || (this.courant[id] = { zones: [], sante: null, debut: this.maintenant() });
@@ -200,8 +194,8 @@ class Historique {
       if (!parJour.has(m[1])) parJour.set(m[1], []);
       parJour.get(m[1]).push(path.join(d, f));
     }
-    return [...parJour.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1))
-      .map(([jour, fichiers]) => ({ jour, fichiers: fichiers.sort((a, b) => (a.endsWith('.gz') === b.endsWith('.gz') ? 0 : a.endsWith('.gz') ? -1 : 1)) }));
+    return [...parJour.entries()].sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([jour, fichiers]) => ({ jour, fichiers: fichiers.sort((a, b) => b.endsWith('.gz') - a.endsWith('.gz')) }));
   }
 
   // Les points d'un jour, dans l'ordre, une minute ne comptant qu'une fois.

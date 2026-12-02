@@ -264,7 +264,9 @@ test('atelier : rôle, registre partagé, Wi-Fi, broker, rodage surveillé, aler
     await publier(socle, `${base}/sante`, JSON.stringify({ proto: 4, uptime: 7300, reset: 'chien de garde' }), true);
     await attendre(80);
     r = await appel(P, 'PUT', '/api/atelier/socles/terraC3D4E5', { base: g.rev, socle: { ...g, echec: null,
-      rodage: { debut: Date.now() - 7200000, fin: Date.now() - 1000, incidents: [], verdict: null } } }, jJean);
+      // Fini il y a une heure : aucune mesure du banc dans la fenêtre (elles sont de maintenant),
+      // le verdict ne dépend pas de la vitesse de la machine.
+      rodage: { debut: Date.now() - 7200000, fin: Date.now() - 3600000, incidents: [], verdict: null } } }, jJean);
     assert.equal(r.status, 200);
     s.atelier.tourner();
     assert.ok(fiche().rodage.verdict.ok, fiche().rodage.verdict.texte);

@@ -148,7 +148,6 @@ class Agregat {
   }
   zone(z, temp, consigne, chauffe, demande) {
     const x = this.z[z];
-    if (!x) return;
     if (temp !== null) { x.n++; x.temp += temp; }
     if (consigne !== null) { x.nc++; x.consigne += consigne; }
     if (chauffe !== null) { x.nh++; x.chauffe += chauffe; }
@@ -217,11 +216,12 @@ const RAISON_COURANT = /mise sous tension/i;
 
 class Suivi {
   constructor(dossier, { retentionJours = 400, maintenant = () => Date.now(), journal = () => {}, auto = true, compresser = true,
-    max = 25, maxOctetsJour = 64 * 1024 * 1024, maxFlux = 8, minLibreOctets = 300 * 1024 * 1024 } = {}) {
+    max = 25, maxOctetsJour = 64 * 1024 * 1024, maxFlux = 8, minLibreOctets = 300 * 1024 * 1024, battementMs = 20000 } = {}) {
     this.dossier = path.join(dossier, 'suivi');
     this.max = max;                         // socles suivis à la fois : le disque d'une petite machine n'est pas sans fond
     this.maxOctetsJour = maxOctetsJour;     // par socle et par jour ; au-delà, les entrées sont comptées mais plus gardées
     this.maxFlux = maxFlux;                 // directs ouverts à la fois
+    this.battementMs = battementMs;         // un direct muet garde sa connexion (proxys qui coupent les flux silencieux)
     this.minLibreOctets = minLibreOctets;   // place à laisser sur le disque : en dessous, plus rien n'est gardé
     this.disquePlein = false;
     this.fluxOuverts = 0;
@@ -375,7 +375,7 @@ class Suivi {
         id, jour, resume,
         presence: null, presenceDepuis: t,
         zones: Array.from({ length: NB_ZONES }, () => ({ prec: null, consigneRef: null, saut: null, transitionDepuis: 0, transitionSens: 0, defaut: null })),
-        sante: null, etats: [], suivi: null, statut: null, vu: 0,
+        sante: null, texteSante: null, etats: [], suivi: null, statut: null, vu: 0,
         uptime: reprise && typeof reprise.uptime === 'number' ? reprise.uptime : null,
         // undefined : compteurs jamais vus (la première santé sert de référence) ;
         // null : le socle vient de redémarrer (ses compteurs repartent de zéro).
@@ -561,13 +561,11 @@ class Suivi {
   }
 
   // Durée de marche annoncée par le socle : si elle recule, il a redémarré.
+  // La santé et le relevé annoncent le même redémarrage : le premier arrivé le
+  // note (une entrée), la santé qui suit un relevé en donne la raison.
   marche(s, r, uptime, t, sante) {
     if (s.uptime !== null && uptime + 5 < s.uptime) {
-      const derniere = r.redemarrages[r.redemarrages.length - 1];
-      // La santé et le relevé annoncent le même redémarrage à quelques secondes d'écart : une seule entrée.
-      if (derniere && t - derniere.t < 120000 && derniere.marcheS === s.uptime) {
-        if (sante && !derniere.raison) { derniere.raison = String(sante.reset || '').slice(0, 60); derniere.version = sante.version || null; }
-      } else if (r.redemarrages.length < 500) {
+      if (r.redemarrages.length < 500) {
         r.redemarrages.push({ t, raison: sante ? String(sante.reset || '').slice(0, 60) : '', version: sante ? sante.version || null : null, marcheS: s.uptime });
       }
       s.cpt = null;                 // les compteurs du socle repartent de zéro
@@ -582,6 +580,12 @@ class Suivi {
   }
 
   integrerSante(s, r, v, t) {
+    // La même santé redonnée (message retenu qu'un pont amont rejoue en se
+    // reconnectant, parfois juste après un redémarrage) n'apprend rien : sa
+    // durée de marche, ses compteurs et sa raison de démarrage sont d'avant.
+    const texte = JSON.stringify(v);
+    if (texte === s.texteSante) return;
+    s.texteSante = texte;
     s.sante = v;
     if (typeof v.uptime === 'number') this.marche(s, r, v.uptime, t, v);
     statAjouter(r.rssi, v.rssi < 0 ? nombre(v.rssi) : null);
@@ -721,7 +725,9 @@ class Suivi {
   fichiers(id) {
     try {
       return fs.readdirSync(path.join(this.dossier, id)).map(f => ({ f, m: FICHIER_JOUR.exec(f) })).filter(x => x.m)
-        .map(x => ({ jour: x.m[1], gz: !!x.m[2], chemin: path.join(this.dossier, id, x.f) })).sort((a, b) => (a.jour < b.jour ? -1 : a.jour > b.jour ? 1 : (a.gz ? -1 : 1)));
+        .map(x => ({ jour: x.m[1], gz: !!x.m[2], chemin: path.join(this.dossier, id, x.f) }))
+        // Par jour ; d'un même jour, l'archive (plus ancienne) avant le fichier en cours.
+        .sort((a, b) => `${a.jour}${a.gz ? 0 : 1}`.localeCompare(`${b.jour}${b.gz ? 0 : 1}`));
     } catch (e) { return []; }
   }
 
@@ -842,7 +848,7 @@ class Suivi {
       if (r) { sortie.push(r); vus.add(jour); }
     }
     if (s && !vus.has(s.jour) && s.jour >= premier && s.jour <= dernier) sortie.push(s.resume);
-    return sortie.sort((x, y) => (x.jour < y.jour ? -1 : 1));
+    return sortie.sort((x, y) => x.jour.localeCompare(y.jour));
   }
 
   // --- bilan -----------------------------------------------------------------------
@@ -947,7 +953,7 @@ class Suivi {
       const n = heapParJour.length, mx = (n - 1) / 2, my = heapParJour.reduce((x, h) => x + h.moyenne, 0) / n;
       let num = 0, den = 0;
       heapParJour.forEach((h, i) => { num += (i - mx) * (h.moyenne - my); den += (i - mx) * (i - mx); });
-      pente = den ? Math.round(num / den) : 0;
+      pente = Math.round(num / den);         // trois jours au moins : den > 0
     }
     controle('fuite', 'Mémoire : tendance par jour', pente, 'octets/jour', '≥ -500', pente === null ? null : pente >= -500);
     const rssiMoyen = arrondi(statMoyenne(total.rssi), 1);
@@ -1152,8 +1158,7 @@ class Suivi {
         ...(filtre.sujets || filtre.types || filtre.sauf ? { filtre } : {}) } });
       return this.exporter(id, { ...p, ...filtre }, req, res, url.searchParams.get('format') === 'ndjson');
     }
-    if (quoi === 'flux') return this.flux(id, req, res);
-    return api.erreur(res, 404, 'route inconnue');
+    return this.flux(id, req, res);                     // le dernier sujet que la route admet
   }
 
   // Tout ce qui a été enregistré sur la période, en un seul document JSON (ou
@@ -1167,7 +1172,13 @@ class Suivi {
     let sortie = res, ferme = false;
     if (gzip) { sortie = zlib.createGzip({ level: 6 }); sortie.pipe(res); }
     res.on('close', () => { ferme = true; });
-    const ecrire = texte => new Promise(resoudre => { if (ferme || sortie.write(texte)) resoudre(); else sortie.once('drain', resoudre); });
+    // Un client parti ne videra plus rien : sa fermeture finit l'attente aussi.
+    const ecrire = texte => new Promise(resoudre => {
+      if (ferme || sortie.write(texte)) return resoudre();
+      const suite = () => { sortie.off('drain', suite); res.off('close', suite); resoudre(); };
+      sortie.on('drain', suite);
+      res.on('close', suite);
+    });
     let premier = true, n = 0;
     if (!ndjson) {
       await ecrire(`{"format":"${FORMAT}","socle":"${id}","de":${JSON.stringify(de > 0 ? new Date(de).toISOString() : null)},"a":${JSON.stringify(new Date(a).toISOString())},` +
@@ -1210,9 +1221,10 @@ class Suivi {
       desabonner();
       res.end();
     };
-    const envoyer = texte => { if (fini) return; if (res.writableLength > 1048576) return fin(); res.write(texte); };
+    // Fermé, il n'est plus abonné ni appelé par le battement : pas de garde à refaire ici.
+    const envoyer = texte => { if (res.writableLength > 1048576) return fin(); res.write(texte); };
     const desabonner = this.abonner(id, e => envoyer(`data: ${JSON.stringify(e)}\n\n`));
-    const battement = setInterval(() => envoyer(': vivant\n\n'), 20000);
+    const battement = setInterval(() => envoyer(': vivant\n\n'), this.battementMs);
     if (battement.unref) battement.unref();
     req.on('close', fin);
     res.on('error', fin);

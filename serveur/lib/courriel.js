@@ -18,7 +18,8 @@ const crypto = require('crypto');
 const LOCAL = /^(localhost|127\.0\.0\.1|::1|\[::1\])$/;
 
 class Courriel {
-  constructor(adresse, { de, delaiMs = 20000, hoteEhlo = 'terrariums' } = {}) {
+  // `ca` : l'autorité d'un relais à certificat privé (PEM), en plus de celles du système.
+  constructor(adresse, { de, delaiMs = 20000, hoteEhlo = 'terrariums', ca = null } = {}) {
     const u = new URL(adresse);
     if (!/^smtps?:$/.test(u.protocol)) throw new Error('SMTP_URL : smtp:// ou smtps:// attendu');
     this.hote = u.hostname;
@@ -29,6 +30,7 @@ class Courriel {
     this.de = de || `Terrariums <ne-pas-repondre@${this.hote}>`;
     this.delaiMs = delaiMs;
     this.hoteEhlo = hoteEhlo;
+    this.ca = ca;
   }
 
   static adresseDe(entete) {
@@ -68,7 +70,7 @@ class Courriel {
         if (fini) return;
         fini = true;
         clearTimeout(minuteur);
-        try { socket.end(); } catch (e) { /* déjà fermé */ }
+        socket.end();                       // sans effet sur une connexion déjà fermée
         err ? rejeter(err) : resoudre();
       };
       // Une réponse SMTP : lignes « 250-… » puis une ligne « 250 … ».
@@ -110,7 +112,7 @@ class Courriel {
             const brut = socket;
             socket = null;
             await new Promise((ok, ko) => {
-              const s = tls.connect({ socket: brut, servername: this.hote }, () => ok());
+              const s = tls.connect({ socket: brut, servername: this.hote, ...(this.ca ? { ca: this.ca } : {}) }, () => ok());
               brancher(s);
               s.once('error', ko);
             });
@@ -130,11 +132,11 @@ class Courriel {
         // Point en tête de ligne doublé (RFC 5321, 4.5.2).
         const texte_ = this.message({ a, sujet, texte }).replace(/(^|\r\n)\./g, '$1..');
         await commande(texte_ + '\r\n.', [250]);
-        try { socket.write('QUIT\r\n'); } catch (e) { /* tant pis */ }
+        socket.write('QUIT\r\n');
       };
       const demarrer = () => dialogue().then(() => terminer(), terminer);
       if (this.implicite) {
-        const s = tls.connect({ host: this.hote, port: this.port, servername: this.hote }, demarrer);
+        const s = tls.connect({ host: this.hote, port: this.port, servername: this.hote, ...(this.ca ? { ca: this.ca } : {}) }, demarrer);
         brancher(s);
       } else {
         const s = net.connect({ host: this.hote, port: this.port }, demarrer);

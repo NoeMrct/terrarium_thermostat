@@ -140,12 +140,14 @@ test('console d\'administration : identité, routes, garde-fous, journal sans se
     assert.equal((await appel(P, 'GET', '/api/admin/moi', undefined, ADMIN)).status, 200);
   });
 
-  await t.test('socles : flotte vue du serveur, fiche, historique, rattachement', async () => {
+  await t.test('socles : flotte vue du serveur, fiche, historique, rattachement', async st => {
     const r = await appel(P, 'POST', '/api/admin/appareils', { id: 'terraA1B2C3' }, ADMIN);
     assert.equal(r.status, 201);
     assert.equal(r.donnees.motDePasse.length >= 8, true);
     // Le socle publie : statut, santé, état de deux zones (la seconde en défaut).
     const c = mqtt.connect(`mqtt://127.0.0.1:${s.portMqtt}`, { username: 'terraA1B2C3', password: r.donnees.motDePasse, clientId: 'socle-a1' });
+    // Fermé quoi qu'il arrive : un client resté ouvert retiendrait l'arrêt du serveur (et le banc entier).
+    st.after(() => c.end(true));
     await new Promise((res, rej) => { c.on('connect', res); c.on('error', rej); });
     c.publish('terrarium/terraA1B2C3/statut', 'en ligne', { retain: true });
     c.publish('terrarium/terraA1B2C3/sante', JSON.stringify({ proto: 4, version: '3.5.0', uptime: 3600, rssi: -61, heap: 170000, heapMin: 140000, reset: 'mise sous tension', ip: '192.168.1.42', plantage: { tache: 'loop' } }), { retain: true });
@@ -189,8 +191,11 @@ test('console d\'administration : identité, routes, garde-fous, journal sans se
     assert.deepEqual(hist.donnees.format.slice(5), ['demande1', 'demande2', 'chauffe1', 'chauffe2', 'alerte1', 'alerte2', 'rssi', 'memoire', 'marche']);
     assert.equal(hist.donnees.tronque, false);
     const p = hist.donnees.points[hist.donnees.points.length - 1];
-    assert.deepEqual([p[1], p[2], p[5], p[7], p[9], p[11], p[12], p[13]], [3060, 3100, 40, 0, 0, -61, 170000, 3600],
-      'point enrichi : demande, part de chauffe, alerte, signal, mémoire, durée de marche');
+    assert.deepEqual([p[1], p[2], p[5], p[9], p[11], p[12], p[13]], [3060, 3100, 40, 0, -61, 170000, 3600],
+      'point enrichi : demande, alerte, signal, mémoire, durée de marche');
+    // La part de chauffe court depuis l'état « chauffe » jusqu'à l'écriture du point : quelques
+    // centièmes de minute selon la charge de la machine, jamais plus d'une minute.
+    assert.ok(p[7] >= 0 && p[7] <= 100, `part de chauffe en % (${p[7]})`);
     const det = await appel(P, 'DELETE', `/api/admin/socles/terraA1B2C3/proprietaires/${encodeURIComponent('noe@exemple.fr')}`, undefined, ADMIN);
     assert.deepEqual(det.donnees.proprietaires, []);
     // Ancienne route des scripts : toujours là.

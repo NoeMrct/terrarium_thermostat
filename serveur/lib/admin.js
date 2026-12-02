@@ -60,6 +60,10 @@ const pourChercher = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,
 // Une route reçoit un identifiant venu de l'adresse : décodé une fois, et
 // refusé s'il est mal encodé plutôt que de lever une exception.
 function decoder(x) { try { return decodeURIComponent(x); } catch (e) { return null; } }
+// Deux textes dans l'ordre de leurs octets : un ordre total, le même partout.
+const ordreOctets = (x, y) => Buffer.compare(Buffer.from(x), Buffer.from(y));
+// Deux instants ISO, du plus récent au plus ancien.
+const plusRecentDabord = (x, y) => Date.parse(y) - Date.parse(x);
 
 class Admin {
   constructor(api) { this.api = api; }
@@ -98,7 +102,7 @@ class Admin {
       let octets;
       try { octets = fs.statSync(path.join(this.api.dossierRapports, nom)).size; } catch (e) { return null; }
       return { nom, date: `${m[1]}T${m[2]}:${m[3]}:${m[4]}.${m[5]}Z`, compte: m[6], octets };
-    }).filter(Boolean).sort((x, y) => (x.nom < y.nom ? 1 : -1));
+    }).filter(Boolean).sort((x, y) => ordreOctets(y.nom, x.nom));
   }
 
   tableau() {
@@ -112,7 +116,7 @@ class Admin {
     if (o.amont && o.amont.url) { try { amont = { hote: new URL(o.amont.url).host, connecte: b.amontConnecte() }; } catch (e) { amont = { hote: '?', connecte: false }; } }
     return {
       serveur: { version: o.version, demarre: new Date(a.demarre).toISOString(), push: !!a.notifications, email: !!a.courriel,
-        rpId: o.rpId || null, origines: o.origines, amont, mqtt: { clients: b.clientsConnectes(), tcp: o.portMqttEcoute !== undefined ? o.portMqttEcoute : o.portMqtt } },
+        rpId: o.rpId || null, origines: o.origines, amont, mqtt: { clients: b.clientsConnectes(), tcp: o.portMqttEcoute } },
       socles: {
         total: socles.length, enLigne: socles.filter(s => s.enLigne).length,
         horsLigne: socles.filter(s => !s.enLigne && !s.jamaisVu).length, jamaisVus: socles.filter(s => s.jamaisVu).length,
@@ -210,7 +214,7 @@ class Admin {
         for (const m of d.messages) {
           elements.push({ t: m.t, source: m.de === 'client' ? 'client' : 'support', type: 'message', qui: m.qui || null, details: { demande: d.n, extrait: m.texte.slice(0, 200), longueur: m.texte.length } });
         }
-        for (const n of d.notes || []) elements.push({ t: n.t, source: 'support', type: 'note', qui: n.qui || null, details: { demande: d.n, extrait: n.texte.slice(0, 200), longueur: n.texte.length } });
+        for (const n of d.notes) elements.push({ t: n.t, source: 'support', type: 'note', qui: n.qui || null, details: { demande: d.n, extrait: n.texte.slice(0, 200), longueur: n.texte.length } });
       }
     }
     if (a.atelier) {
@@ -222,7 +226,7 @@ class Admin {
     }
     // Du plus récent au plus ancien ; à instant égal, toujours dans le même ordre.
     for (const e of elements) e.texte = JSON.stringify(e);
-    elements.sort((x, y) => (x.t < y.t ? 1 : x.t > y.t ? -1 : SOURCES.indexOf(x.source) - SOURCES.indexOf(y.source) || (x.texte < y.texte ? -1 : x.texte > y.texte ? 1 : 0)));
+    elements.sort((x, y) => plusRecentDabord(x.t, y.t) || SOURCES.indexOf(x.source) - SOURCES.indexOf(y.source) || ordreOctets(x.texte, y.texte));
     return elements;
   }
 
@@ -294,7 +298,7 @@ class Admin {
         parSocle[id] = (parSocle[id] || 0) + 1;
       }
     }
-    tous.sort((x, y) => (x.t < y.t ? 1 : x.t > y.t ? -1 : 0));
+    tous.sort((x, y) => plusRecentDabord(x.t, y.t));
     return { resultats: tous.slice(0, o.limite), total: tous.length, parSocle };
   }
 
@@ -315,8 +319,9 @@ class Admin {
         if (!x.derniere || e.t > x.derniere) x.derniere = e.t;
       }
     }
-    const nombres = t => String(t).split(/[.-]/).map(n => parseInt(n, 10) || 0);
-    const comparer = (x, y) => { const p = nombres(x), q = nombres(y); for (let i = 0; i < Math.max(p.length, q.length); i++) if ((p[i] || 0) !== (q[i] || 0)) return (p[i] || 0) - (q[i] || 0); return 0; };
+    // Six nombres par version (« 3.6 » vaut « 3.6.0 »), comparés dans l'ordre.
+    const nombres = t => { const l = String(t).split(/[.-]/); return Array.from({ length: 6 }, (_, i) => parseInt(l[i], 10) || 0); };
+    const comparer = (x, y) => { const p = nombres(x), q = nombres(y); for (let i = 0; i < 6; i++) if (p[i] !== q[i]) return p[i] - q[i]; return 0; };
     return [...versions.values()].sort((x, y) => comparer(y.version, x.version)).map(x => {
       const l = [...x.parSocle.values()];
       return { version: x.version, actuels: x.actuels, premiere: x.premiere, derniere: x.derniere,
@@ -377,7 +382,14 @@ class Admin {
       if (tampon.length < 65536) return;
       const plein = !res.write(tampon);
       tampon = '';
-      if (plein) await new Promise(r => res.once('drain', r));
+      // Un client parti ne videra plus rien : sa fermeture finit l'attente aussi.
+      if (plein) {
+        await new Promise(r => {
+          const suite = () => { res.off('drain', suite); res.off('close', suite); r(); };
+          res.on('drain', suite);
+          res.on('close', suite);
+        });
+      }
     };
     try {
       const detail = b.detailSocle(id);
@@ -640,7 +652,7 @@ class Admin {
         }
       }
       if (quoi.startsWith('/cles/') && methode === 'DELETE') {
-        const cle = (u.cles || []).find(x => x.id === mU[4]);
+        const cle = u.cles.find(x => x.id === mU[4]);
         if (!cle) return a.erreur(res, 404, 'clé d\'accès inconnue');
         c.retirerCle(u.login, cle.id);
         this.noter(qui, 'compte.cle.retirer', ref, { nom: cle.nom });

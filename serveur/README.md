@@ -78,7 +78,8 @@ s'il répond. Un socle appartient à tous ceux qui ont prouvé son code.
 
 ## Configuration
 
-Variables d'environnement, ou `serveur/.env` :
+Variables d'environnement, ou `serveur/.env` (`FICHIER_ENV=/chemin/fichier.env` en désigne un
+autre ; une variable déjà posée dans l'environnement l'emporte sur le fichier) :
 
 | Variable | Défaut | Rôle |
 |---|---|---|
@@ -97,6 +98,7 @@ Variables d'environnement, ou `serveur/.env` :
 | `PREFIXE` | terrarium | racine des sujets |
 | `SMTP_URL` | — | envoi des codes de connexion : `smtps://utilisateur:motdepasse@smtp.fournisseur:465`, ou `smtp://…:587` (STARTTLS exigé). Sans lui, pas de comptes en libre-service |
 | `COURRIEL_DE` | `Terrariums <ne-pas-repondre@hôte SMTP>` | expéditeur des e-mails |
+| `SMTP_CA` | — | fichier PEM de l'autorité d'un relais SMTP à certificat privé, acceptée en plus de celles du système |
 | `COURRIEL_JOURNAL` | 0 | `1` : sans SMTP, l'e-mail (et son code) est écrit dans le journal — développement seulement |
 | `RP_ID` | domaine de la première origine de `ORIGINES` | domaine des clés d'accès : celui où tourne l'application (`app.exemple.fr`, ou `exemple.fr` pour tous ses sous-domaines). Le changer rend inutilisables les clés déjà créées |
 | `RP_NOM` | Terrariums | nom affiché par le téléphone à la création d'une clé |

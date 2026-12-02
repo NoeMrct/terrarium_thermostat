@@ -53,7 +53,7 @@ const texteBorne = t => String(t || '').replace(/\r\n?/g, '\n').trim().slice(0, 
 // résumée, pas recopiée.
 function valeursPourJournal(params) {
   const v = {};
-  for (const [k, x] of Object.entries(params || {})) {
+  for (const [k, x] of Object.entries(params)) {
     if (k === 'sauvegarde') v[k] = x && typeof x === 'object' ? `sauvegarde de ${x.appareil || '?'} (${x.date || '?'})` : '?';
     else if (typeof x === 'string') v[k] = x.slice(0, 120);
     else v[k] = x;
@@ -93,7 +93,7 @@ class Support {
   // Vue sans la clé (console, application).
   vueAcces(id) {
     const a = this.accesActif(id);
-    return a ? { actif: true, ouvert: a.ouvert, jusqua: a.jusqua, prolonge: (a.prolongations || []).length > 0,
+    return a ? { actif: true, ouvert: a.ouvert, jusqua: a.jusqua, prolonge: a.prolongations.length > 0,
       copie: a.copie ? a.copie.t : null } : { actif: false };
   }
   ouvrirAcces(id, { cle, ouvert, jusqua, par }) {
@@ -321,7 +321,7 @@ class RoutesSupport {
     if (chemin === '/api/support/demandes') {
       if (methode === 'GET') {
         const miennes = [...this.s.demandes.values()].filter(d => d.compte && d.compte.toLowerCase() === u.login.toLowerCase());
-        return a.json(res, 200, { demandes: miennes.sort((x, y) => (x.maj < y.maj ? 1 : -1)).map(d => this.s.vueClient(d)) });
+        return a.json(res, 200, { demandes: miennes.sort((x, y) => Date.parse(y.maj) - Date.parse(x.maj)).map(d => this.s.vueClient(d)) });
       }
       if (methode === 'POST') {
         const d = await a.lireJson(req);
@@ -535,7 +535,7 @@ class RoutesSupport {
         catch (e) { return a.erreur(res, 504, 'le socle ne répond pas'); }
         if (!r.ok || !r.service) return a.erreur(res, 502, r.erreur || 'prolongation refusée par le socle');
         acc.jusqua = new Date(r.service.jusqua * 1000).toISOString();
-        acc.prolongations = (acc.prolongations || []).concat({ t: new Date().toISOString(), jusqua: acc.jusqua, par: quiNom });
+        acc.prolongations = acc.prolongations.concat({ t: new Date().toISOString(), jusqua: acc.jusqua, par: quiNom });
         this.s.sauverAcces();
         this.noter(quiNom, 'support.acces.prolonger', id, { jusqua: acc.jusqua, heures });
         this.notifier(id, { titre: 'Accès support prolongé', corps: `${id} : jusqu'au ${new Date(acc.jusqua).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' })}. Vous pouvez le fermer depuis l'application.`, tag: 'acces-prolonge' });

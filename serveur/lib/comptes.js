@@ -138,7 +138,7 @@ class Comptes {
       compte: { identifiant: u.login, email: u.email || null, cree: u.cree, administrateur: !!u.admin, motDePasse: !!u.empreinte,
         ...(u.support ? { roleSupport: true } : {}), ...(u.atelier ? { roleAtelier: true } : {}) },
       socles: u.socles.slice(),
-      clesAcces: (u.cles || []).map(c => ({ nom: c.nom, cree: c.cree, derniereUtilisation: c.vu || null, synchronisee: !!c.synchronisee })),
+      clesAcces: u.cles.map(c => ({ nom: c.nom, cree: c.cree, derniereUtilisation: c.vu || null, synchronisee: !!c.synchronisee })),
       sessions: [...this.donnees.sessions.values()].filter(s_ => s_.login === cle).map(s_ => ({ ouverte: s_.cree || null, expire: s_.expire, appareil: s_.agent || '' })),
       notificationsPush: (this.donnees.abonnementsPush.get(cle) || []).map(a => ({ appareil: a.agent, cree: a.cree })),
       nomsDesSocles: { ...(u.noms || {}) },
@@ -248,7 +248,7 @@ class Comptes {
     return [...this.donnees.utilisateurs.values()].map(u => {
       const x = parLogin.get(u.login.toLowerCase()) || { n: 0, derniere: null };
       return { login: u.login, email: u.email || null, type: u.empreinte ? 'motdepasse' : 'email', admin: !!u.admin, support: !!u.support, atelier: !!u.atelier,
-        socles: u.socles.slice(), cles: (u.cles || []).length, sessions: x.n, derniereConnexion: x.derniere, cree: u.cree || null };
+        socles: u.socles.slice(), cles: u.cles.length, sessions: x.n, derniereConnexion: x.derniere, cree: u.cree || null };
     });
   }
 
@@ -258,7 +258,7 @@ class Comptes {
     if (!u) return null;
     const ligne = this.utilisateursDetail().find(x => x.login === u.login);
     return { ...ligne,
-      clesAcces: (u.cles || []).map(c => ({ id: c.id, nom: c.nom, cree: c.cree, vu: c.vu || null, synchronisee: !!c.synchronisee })),
+      clesAcces: u.cles.map(c => ({ id: c.id, nom: c.nom, cree: c.cree, vu: c.vu || null, synchronisee: !!c.synchronisee })),
       sessionsOuvertes: this.sessionsDe(u.login),
       notificationsPush: this.abonnementsPush(u.login).map(a => ({ appareil: a.agent, cree: a.cree })) };
   }
@@ -325,7 +325,6 @@ class Comptes {
     const u = this.utilisateur(login);
     if (!u) throw new Error('utilisateur inconnu');
     if (this.cleParId(cle.id)) throw new Error('clé déjà enregistrée');
-    u.cles = u.cles || [];
     if (u.cles.length >= 10) throw new Error('dix clés d\'accès au plus par compte');
     u.cles.push({ id: cle.id, jwk: cle.jwk, alg: cle.alg, compteur: cle.compteur || 0, synchronisee: !!cle.synchronisee,
       nom: String(cle.nom || 'Clé d\'accès').slice(0, 60), cree: new Date().toISOString(), vu: null });
@@ -334,7 +333,7 @@ class Comptes {
 
   cleParId(id) {
     for (const u of this.donnees.utilisateurs.values()) {
-      const c = (u.cles || []).find(x => x.id === id);
+      const c = u.cles.find(x => x.id === id);
       if (c) return { u, cle: c };
     }
     return null;
@@ -351,8 +350,8 @@ class Comptes {
   retirerCle(login, id) {
     const u = this.utilisateur(login);
     if (!u) return false;
-    const avant = (u.cles || []).length;
-    u.cles = (u.cles || []).filter(c => c.id !== id);
+    const avant = u.cles.length;
+    u.cles = u.cles.filter(c => c.id !== id);
     if (u.cles.length === avant) return false;
     this.sauver();
     return true;
@@ -475,7 +474,7 @@ class Comptes {
     return [...this.donnees.utilisateurs.values()].filter(u => u.socles.includes(id) && !this.partageEchu(u, id)).map(u => {
       const p = this.partage(u, id);
       return { login: u.login, email: u.email || null, droit: p ? p.droit : 'titulaire', jusqua: p ? p.jusqua : null, depuis: p ? p.depuis : null };
-    }).sort((a, b) => (a.droit === 'titulaire' ? 0 : 1) - (b.droit === 'titulaire' ? 0 : 1));
+    }).sort((a, b) => (b.droit === 'titulaire') - (a.droit === 'titulaire'));     // les titulaires d'abord
   }
 
   invitationsDe(id) {
@@ -606,7 +605,7 @@ class Comptes {
   resume() {
     return {
       utilisateurs: [...this.donnees.utilisateurs.values()].map(u => ({ login: u.login, socles: u.socles, admin: u.admin, cree: u.cree,
-        email: !!u.email, motDePasse: !!u.empreinte, cles: (u.cles || []).length })),
+        email: !!u.email, motDePasse: !!u.empreinte, cles: u.cles.length })),
       appareils: [...this.donnees.appareils.values()].map(a => ({ id: a.id, cree: a.cree }))
     };
   }

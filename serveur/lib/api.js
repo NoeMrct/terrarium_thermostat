@@ -66,7 +66,7 @@ class Api {
     this.suivi = suivi || null;              // suivi complet d'un prototype (lib/suivi.js)
     this.atelier = atelier || null;          // registre partagé de l'atelier (lib/atelier.js)
     this.carnets = carnets || null;         // carnet du mois par e-mail (F16)
-    this.audit = audit || { noter() {}, lire: () => [], verifier: () => ({ ok: true, n: 0 }) };
+    this.audit = audit;
     this.support = support || null;          // demandes et accès support (V11)
     this.evenements = evenements || null;    // ce que les socles ont vécu (frise, alertes)
     this.rapatriement = null;                // minutes redemandées au socle (lib/rapatriement.js), branché par le serveur
@@ -148,8 +148,15 @@ class Api {
 
   lireCorps(req) {
     return new Promise((res, rej) => {
-      let taille = 0; const morceaux = [];
-      req.on('data', c => { taille += c.length; if (taille > LIMITE_CORPS) { rej(new Error('corps trop grand')); req.destroy(); return; } morceaux.push(c); });
+      // Au-delà de la limite, le reste est lu sans être gardé : la réponse 413
+      // part (puis la connexion se ferme) au lieu d'une connexion coupée net.
+      let taille = 0, trop = false; const morceaux = [];
+      req.on('data', c => {
+        if (trop) return;
+        taille += c.length;
+        if (taille > LIMITE_CORPS) { trop = true; rej(Object.assign(new Error('corps trop grand'), { statut: 413 })); return; }
+        morceaux.push(c);
+      });
       req.on('end', () => res(Buffer.concat(morceaux).toString('utf8')));
       req.on('error', rej);
     });
@@ -188,7 +195,6 @@ class Api {
   }
   // Ce que l'application et l'atelier savent des droits d'un compte.
   static droits(u) { return { admin: !!u.admin, equipe: !!(u.admin || u.support), atelier: !!(u.admin || u.atelier) }; }
-  estAdmin(req) { return !!this.identiteAdmin(req); }
 
   // Dix échecs par adresse et par quart d'heure sur l'ouverture de session.
   tropDEssais(ip) {
@@ -294,10 +300,16 @@ class Api {
     let tampon = format === 'csv' ? `\ufeff${ENTETE_CSV.join(';')}\r\n` : `${JSON.stringify({ format: COLONNES, unite: 'centiemes de degre', pas, depuis, jusqua })}\n`;
     const fin = format === 'csv' ? '\r\n' : '\n';
     const vider = async () => {
-      if (!tampon) return;
       const plein = !res.write(tampon);
       tampon = '';
-      if (plein) await new Promise(r => res.once('drain', r));
+      // Un client parti ne videra plus rien : sa fermeture finit l'attente aussi.
+      if (plein) {
+        await new Promise(r => {
+          const suite = () => { res.off('drain', suite); res.off('close', suite); r(); };
+          res.on('drain', suite);
+          res.on('close', suite);
+        });
+      }
     };
     try {
       // Un point par minute du calendrier, comme la réponse JSON.
@@ -307,8 +319,7 @@ class Api {
         if (tampon.length > 65536) await vider();
         if (res.destroyed) return;
       }
-      await vider();
-      res.end();
+      res.end(tampon);
     } catch (e) {
       // L'en-tête est parti : un export coupé net plutôt qu'un fichier qui paraîtrait complet.
       this.o.journal(`historique : export de ${id} interrompu (${e.message})`);
@@ -375,14 +386,18 @@ class Api {
       if (chemin === '/') { res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Serveur Terrariums ' + this.o.version + ' — API sur /api/, MQTT sur /mqtt\n'); return; }
       this.erreur(res, 404, 'page inconnue');
     } catch (e) {
-      this.erreur(res, e.message === 'corps trop grand' ? 413 : 400, e.message);
+      // Une erreur qui porte son code (socle muet : 504, refus du socle : 502,
+      // accès fermé entre-temps : 409) le garde ; sinon, la requête était fautive.
+      const code = Number.isInteger(e.statut) && e.statut >= 400 && e.statut < 600 ? e.statut : 400;
+      if (code === 413) res.setHeader('Connection', 'close');
+      this.erreur(res, code, e.message);
     }
   }
 
   async api(req, res, methode, chemin, url, ip) {
     // Public
     if (methode === 'GET' && chemin === '/api/infos') {
-      return this.json(res, 200, { serveur: 'terrariums', version: this.o.version, mqtt: { ws: '/mqtt', tunnel: '/mqtt/tunnel', tcp: this.o.portMqttEcoute !== undefined ? this.o.portMqttEcoute : this.o.portMqtt }, push: !!this.notifications, prefixe: this.broker.prefixe,
+      return this.json(res, 200, { serveur: 'terrariums', version: this.o.version, mqtt: { ws: '/mqtt', tunnel: '/mqtt/tunnel', tcp: this.o.portMqttEcoute }, push: !!this.notifications, prefixe: this.broker.prefixe,
         comptes: { email: !!this.courriel, clesAcces: true, carnet: !!(this.courriel && this.carnets) } });
     }
     if (chemin === '/api/session') {
@@ -438,7 +453,7 @@ class Api {
       const { u, nouveau } = this.comptes.obtenirParEmail(email);
       const jeton = this.comptes.ouvrirSession(u.login, { agent: req.headers['user-agent'] });
       if (nouveau) { this.o.journal(`compte ouvert : ${masquerEmail(email)}`); this.noterTitulaire('compte.ouvrir', refCompte(email)); }
-      return this.json(res, 200, { jeton, login: u.login, socles: u.socles, ...Api.droits(u), nouveau, clesAcces: (u.cles || []).length });
+      return this.json(res, 200, { jeton, login: u.login, socles: u.socles, ...Api.droits(u), nouveau, clesAcces: u.cles.length });
     }
     // Connexion par clé d'accès : clés découvrables, aucune liste de clés
     // envoyée (elle dirait quelles adresses ont un compte).
@@ -497,7 +512,7 @@ class Api {
     const u = this.utilisateurDe(req);
     if (!u) return this.erreur(res, 401, 'session requise');
     if (methode === 'GET' && chemin === '/api/moi') {
-      return this.json(res, 200, { login: u.login, email: u.email || null, socles: u.socles, ...Api.droits(u), motDePasse: !!u.empreinte, clesAcces: (u.cles || []).length,
+      return this.json(res, 200, { login: u.login, email: u.email || null, socles: u.socles, ...Api.droits(u), motDePasse: !!u.empreinte, clesAcces: u.cles.length,
         partages: Object.fromEntries(Object.entries(u.partages || {}).map(([id, p]) => [id, { droit: p.droit, jusqua: p.jusqua || null }])) });
     }
     // Partage (F12) : accepter une invitation reçue.
@@ -571,11 +586,11 @@ class Api {
         pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -8 }, { type: 'public-key', alg: -257 }],
         timeout: 120000, attestation: 'none',
         authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'preferred' },
-        excludeCredentials: (u.cles || []).map(c => ({ type: 'public-key', id: c.id }))
+        excludeCredentials: u.cles.map(c => ({ type: 'public-key', id: c.id }))
       });
     }
     if (chemin === '/api/cles') {
-      if (methode === 'GET') return this.json(res, 200, { cles: (u.cles || []).map(c => ({ id: c.id, nom: c.nom, cree: c.cree, vu: c.vu, synchronisee: !!c.synchronisee })) });
+      if (methode === 'GET') return this.json(res, 200, { cles: u.cles.map(c => ({ id: c.id, nom: c.nom, cree: c.cree, vu: c.vu, synchronisee: !!c.synchronisee })) });
       if (methode === 'POST') {
         const d = await this.lireJson(req);
         const defi = this.prendreDefi(d.defi, 'creation');
@@ -591,7 +606,7 @@ class Api {
     }
     const mCle = /^\/api\/cles\/([A-Za-z0-9_-]{16,1400})$/.exec(chemin);
     if (methode === 'DELETE' && mCle) {
-      const cle = (u.cles || []).find(x => x.id === mCle[1]);
+      const cle = u.cles.find(x => x.id === mCle[1]);
       const retiree = this.comptes.retirerCle(u.login, mCle[1]);
       if (retiree) this.noterTitulaire('compte.cle.retirer', refCompte(u.login), { nom: cle.nom });
       return this.json(res, 200, { retiree });
@@ -677,7 +692,7 @@ class Api {
     if (!f) { this.erreur(res, 404, 'fichier inconnu'); return; }
     fs.readFile(f, (e, d) => {
       if (e) { this.erreur(res, 404, 'fichier inconnu'); return; }
-      res.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream', 'Cache-Control': 'no-cache',
+      res.writeHead(200, { 'Content-Type': TYPES[path.extname(f)], 'Cache-Control': 'no-cache',
         'Content-Security-Policy': CSP_CONSOLE, 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
         'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Resource-Policy': 'same-origin',
         'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), serial=(), usb=()' });

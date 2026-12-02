@@ -142,7 +142,8 @@ class Tunnels {
     req.on('data', m => {
       if (trop) return;
       taille += m.length;
-      if (taille > this.o.envoiMax) { trop = true; json(res, 413, { erreur: 'envoi trop grand' }); req.destroy(); return; }
+      // Le reste de l'envoi est lu sans être gardé : la réponse 413 arrive, puis la connexion se ferme.
+      if (taille > this.o.envoiMax) { trop = true; res.setHeader('Connection', 'close'); json(res, 413, { erreur: 'envoi trop grand' }); return; }
       morceaux.push(m);
     });
     req.on('end', () => {

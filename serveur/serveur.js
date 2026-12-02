@@ -25,7 +25,8 @@
        gardé en JSON, avec ses statistiques par jour, le direct et un bilan
        chiffré (console, onglet Suivi ; docs/suivi-prototype.md).
 
-   Configuration par variables d'environnement (ou serveur/.env chargé ici) :
+   Configuration par variables d'environnement (ou serveur/.env chargé ici ;
+   FICHIER_ENV=… en désigne un autre) :
      PORT=8080                 HTTP, API et MQTT sur WebSocket (/mqtt)
      PORT_MQTT=1883            MQTT TCP pour les socles (off = désactivé)
      DONNEES=./donnees         comptes, historique, clés, rapports
@@ -41,6 +42,7 @@
      RAPATRIEMENT=0            ne redemande pas au socle qui revient les minutes manquées
      SMTP_URL=smtps://u:m@h    envoi des codes de connexion (smtps:// 465, ou smtp:// avec STARTTLS)
      COURRIEL_DE="Terrariums <ne-pas-repondre@domaine>"   expéditeur des e-mails
+     SMTP_CA=/chemin/ca.pem    autorité d'un relais SMTP à certificat privé (en plus de celles du système)
      COURRIEL_JOURNAL=1        sans SMTP, écrit les e-mails dans le journal (développement)
      RP_ID=exemple.fr          domaine des clés d'accès (défaut : celui de la première origine)
      RP_NOM=Terrariums         nom montré par le téléphone à l'inscription d'une clé
@@ -84,8 +86,7 @@ const { FlotteHistorique } = require('./lib/flotte-historique');
 
 const VERSION = require('./package.json').version;
 
-function chargerEnv(dossier) {
-  const f = path.join(dossier, '.env');
+function chargerEnv(f) {
   if (!fs.existsSync(f)) return;
   for (const l of fs.readFileSync(f, 'utf8').split('\n')) {
     const m = /^\s*([A-Z_]+)\s*=\s*(.*)\s*$/.exec(l);
@@ -123,7 +124,8 @@ function configuration(surcharge = {}) {
     // Clés d'accès : le domaine (RP ID) est celui où tourne l'application.
     rpId: env.RP_ID || (env.ORIGINES ? (() => { try { return new URL(env.ORIGINES.split(',')[0].trim()).hostname; } catch (e) { return null; } })() : null),
     rpNom: env.RP_NOM || 'Terrariums',
-    courriel: env.SMTP_URL ? new Courriel(env.SMTP_URL, { de: env.COURRIEL_DE }) : (env.COURRIEL_JOURNAL === '1' ? 'journal' : null),
+    courriel: env.SMTP_URL ? new Courriel(env.SMTP_URL, { de: env.COURRIEL_DE, ca: env.SMTP_CA ? fs.readFileSync(env.SMTP_CA, 'utf8') : null })
+      : (env.COURRIEL_JOURNAL === '1' ? 'journal' : null),
     journal: msg => console.log(`${new Date().toISOString().slice(0, 19).replace('T', ' ')} | ${msg}`),
     version: VERSION,
     ...surcharge
@@ -136,8 +138,8 @@ function nomZone(etat, zone) { return (etat && etat.nom) || `Zone ${zone + 1}`; 
 // Les défauts du firmware, en mots (U35) : « Zone fraîche sans mesure ».
 const DEFAUTS_LISIBLES = { 'SONDE': 'sans mesure', 'SURCHAUFFE': 'au-dessus de sa coupure', 'SONDE FIGEE': 'sonde figée', 'CHAUFFE SANS EFFET': 'chauffe sans effet' };
 function defautLisible(etat) {
-  const d = String((etat && (etat.defaut_libelle || etat.defaut)) || '').trim();
-  return DEFAUTS_LISIBLES[d.toUpperCase()] || (d && d !== '1' ? `en défaut (${d})` : 'en défaut');
+  const d = String(etat.defaut_libelle || etat.defaut).trim();      // appelée pour une zone en défaut : l'un des deux est là
+  return DEFAUTS_LISIBLES[d.toUpperCase()] || (d && d !== '1' && d !== 'true' ? `en défaut (${d})` : 'en défaut');
 }
 
 async function demarrerServeur(surcharge = {}) {
@@ -185,12 +187,23 @@ async function demarrerServeur(surcharge = {}) {
   if (tourTendances.unref) tourTendances.unref();
 
   const serveurHttp = http.createServer((req, res) => api.traiter(req, res));
-  await broker.demarrer({ portTcp: o.portMqtt, serveurHttp, cheminWs: '/mqtt' });
   // Le même MQTT par HTTPS, pour les navigateurs dont un bloqueur coupe le WebSocket.
-  const tunnels = new Tunnels(broker, { max: o.tunnelsMax, parIp: o.tunnelsParIp, delaiLectureMs: o.tunnelDelaiLectureMs });
+  const tunnels = new Tunnels(broker, { max: o.tunnelsMax, parIp: o.tunnelsParIp, delaiLectureMs: o.tunnelDelaiLectureMs, tamponMax: o.tunnelTamponMax });
   api.tunnels = tunnels;
-  await broker.annoncer({ version: o.version, push: !!notifications });
-  await new Promise((res, rej) => serveurHttp.listen(o.port, err => (err ? rej(err) : res())));
+  try {
+    await broker.demarrer({ portTcp: o.portMqtt, serveurHttp, cheminWs: '/mqtt' });
+    await broker.annoncer({ version: o.version, push: !!notifications });
+    await new Promise((res, rej) => {
+      serveurHttp.once('error', rej);
+      serveurHttp.listen(o.port, () => { serveurHttp.off('error', rej); res(); });
+    });
+  } catch (e) {
+    // Un port déjà pris (HTTP ou MQTT) : l'erreur remonte, et rien ne reste ouvert derrière.
+    clearTimeout(premieresTendances); clearInterval(tourTendances);
+    atelier.arreter();
+    await broker.arreter();
+    throw e;
+  }
   const port = serveurHttp.address().port;
   const portMqtt = broker.tcp ? broker.tcp.address().port : 0;
   o.portMqttEcoute = broker.tcp ? portMqtt : null;       // le port réellement ouvert (0 = éphémère en test)
@@ -280,9 +293,9 @@ async function demarrerServeur(surcharge = {}) {
     if (Number(sante.plantages) > 0 && o.lirePlantages !== false) {
       const m = setTimeout(() => {
         lecturesPlantages.delete(m);
-        broker.commander(id, 'plantages', {}, 10000)
+        broker.commander(id, 'plantages', {}, o.attentePlantagesMs || 10000)
           .then(r => { const n = r && r.ok !== false ? api.admin.archiverPlantages(id, r.plantages) : 0; if (n) o.journal(`${id} : ${n} plantage(s) archivé(s)`); })
-          .catch(() => {});
+          .catch(e => o.journal(`${id} : plantages non relus (${e.message})`));
       }, o.delaiPlantagesMs || 60000);
       if (m.unref) m.unref();
       lecturesPlantages.add(m);
@@ -335,7 +348,7 @@ async function demarrerServeur(surcharge = {}) {
     comptes.purgerSessions();
     comptes.purgerInvitations();
     const r = api.purgerRapports(); if (r) o.journal(`rapports de diagnostic : ${r} de plus d'un an effacé(s)`);
-  }, 6 * 3600000);
+  }, o.purgeMs || 6 * 3600000);
   purge.unref();
   // Accès support échus : la clé quitte le disque (le socle, lui, la refuse déjà).
   const echeances = setInterval(() => {
@@ -369,7 +382,7 @@ async function demarrerServeur(surcharge = {}) {
   }, o.flotteMs || 60000);
   tourFlotte.unref();
   // Les jours passés de l'historique, compressés peu après le démarrage.
-  const compression = setTimeout(() => { try { historique.compresser(); } catch (e) { o.journal(`historique : ${e.message}`); } }, 120000);
+  const compression = setTimeout(() => { try { historique.compresser(); } catch (e) { o.journal(`historique : ${e.message}`); } }, o.compressionMs || 120000);
   compression.unref();
 
   o.journal(`Serveur Terrariums ${VERSION} — HTTP ${port} (API /api, console /console/, MQTT /mqtt et /mqtt/tunnel)${portMqtt ? `, MQTT TCP ${portMqtt}` : ''}, données ${o.donnees}${o.amont ? `, pont vers ${o.amont.url}` : ''}${o.app ? ', application servie' : ''}`);
@@ -391,14 +404,16 @@ async function demarrerServeur(surcharge = {}) {
       for (const m of lecturesPlantages) clearTimeout(m);
       // Les flux du tunnel d'abord : ouverts, ils retiendraient la fermeture du serveur HTTP.
       tunnels.arreter();
-      await broker.arreter(); await new Promise(r => serveurHttp.close(r));
+      // Les connexions HTTP gardées ouvertes (keep-alive) sont fermées aussi : sans cela, l'arrêt attend qu'elles expirent.
+      await broker.arreter();
+      await new Promise(r => { serveurHttp.close(r); serveurHttp.closeAllConnections(); });
     }
   };
 }
 
 // --- ligne de commande ----------------------------------------------------------------
 async function cli(args) {
-  chargerEnv(__dirname);
+  chargerEnv(process.env.FICHIER_ENV || path.join(__dirname, '.env'));
   const o = configuration();
   const comptes = new Comptes(o.donnees);
   const [cmd, sous, a, b] = args;
@@ -428,8 +443,9 @@ async function cli(args) {
     }
     if (cmd === 'audit' && sous === 'verifier') {
       const v = new Audit(o.donnees).verifier();
+      // Relu à froid, le journal ne peut rompre que sur une ligne précise (fichier et ligne connus).
       console.log(v.ok ? `Journal d'audit intègre : ${v.n} ligne(s)${v.premier ? `, du ${v.premier} au ${v.dernier}` : ''}. Tête : ${v.tete}`
-        : `RUPTURE : ${v.rupture.raison}${v.rupture.fichier ? ` (${v.rupture.fichier}, ligne ${v.rupture.ligne})` : ''}`);
+        : `RUPTURE : ${v.rupture.raison} (${v.rupture.fichier}, ligne ${v.rupture.ligne})`);
       return v.ok ? 0 : 1;
     }
     if (cmd === 'appareil' && sous === 'ajouter') {
@@ -441,7 +457,12 @@ async function cli(args) {
     if (cmd === 'attribuer') { comptes.attribuerSocle(sous, a); console.log(`${a} rattaché à ${sous}.`); return 0; }
     if (cmd === 'comptes') { console.log(JSON.stringify(comptes.resume(), null, 1)); return 0; }
     if (cmd === 'cle-vapid') { console.log(new Notifications(o.donnees, { contact: o.contactVapid }).clePublique()); return 0; }
-    if (cmd === 'aide' || cmd === '--help' || cmd === '-h') { console.log(fs.readFileSync(__filename, 'utf8').split('=====')[2]); return 0; }
+    // L'aide : l'en-tête de ce fichier (configuration et ligne de commande).
+    if (cmd === 'aide' || cmd === '--help' || cmd === '-h') {
+      const s = fs.readFileSync(__filename, 'utf8');
+      console.log(s.slice(s.indexOf('/*') + 2, s.indexOf('*/')).replace(/^\s*=+\n/, '').replace(/\n\s*=+\s*$/, ''));
+      return 0;
+    }
     if (cmd) { console.error(`Commande inconnue : ${cmd} (node serveur.js aide)`); return 2; }
   } catch (e) { console.error('Erreur :', e.message); return 1; }
   const s = await demarrerServeur();

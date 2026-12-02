@@ -373,8 +373,9 @@ class Atelier {
     const minutes = Math.max(1, Math.round((finS - debutS) / 60));
     const trous = this.historique.trous(s.id, debutS, finS, 300);
     const sansDonneesS = trous.reduce((n, [a, b]) => n + (b - a), 0);
-    const arrondi = (v, n = 2) => (v === null || !Number.isFinite(v) ? null : Math.round(v * 10 ** n) / 10 ** n);
-    const moyenne = t => (t.length ? t.reduce((a, b) => a + b, 0) / t.length : null);
+    // Appelées sur des listes non vides seulement (chaque usage le vérifie).
+    const arrondi = (v, n = 2) => Math.round(v * 10 ** n) / 10 ** n;
+    const moyenne = t => t.reduce((a, b) => a + b, 0) / t.length;
     const zones = [0, 1].map(z => {
       const ti = 1 + 2 * z, ci = 2 + 2 * z;
       const mesures = pts.filter(p => p[ti] !== null && p[ti] !== undefined && p[ci] !== null && p[ci] !== undefined);
@@ -484,7 +485,7 @@ class Atelier {
         zones[+i] = { temp: nombre(z.temp), consigne: nombre(z.consigne), defaut: d ? texteCourt(d, 60) : null };
       }
       socles.push({
-        id, vu: f.vu || null,
+        id, vu: f.vu,                 // vu depuis moins de trois minutes (filtré plus haut)
         version: typeof s.version === 'string' ? texteCourt(s.version, 24) : null,
         proto: nombre(s.proto),
         uptime: typeof s.uptime === 'number' ? Math.max(0, Math.round(s.uptime + (maintenant - (f.santeRecue || maintenant)) / 1000)) : null,
@@ -494,7 +495,7 @@ class Atelier {
         ...(aMoi ? { aMoi: true } : {})
       });
     }
-    socles.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    socles.sort((a, b) => Buffer.compare(Buffer.from(a.id), Buffer.from(b.id)));
     return { t: maintenant, socles, ...(qui.role === 'admin' ? { clients } : {}) };
   }
 
@@ -673,4 +674,4 @@ class AlertesAtelier {
   }
 }
 
-module.exports = { Atelier, AlertesAtelier, defautDe };
+module.exports = { Atelier, AlertesAtelier, defautDe, resumeRapport };

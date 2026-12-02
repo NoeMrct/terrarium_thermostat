@@ -15,8 +15,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const mqtt = require('mqtt');
 const { demarrerServeur } = require('../serveur');
+const { socleFactice, ouvrirDepuisAppli: ouvrirSurLeSocle } = require('./socle-factice');
 
 const ADMIN = 'jeton-admin-support';
 const attendre = ms => new Promise(r => setTimeout(r, ms));
@@ -38,65 +38,6 @@ function attendreQue(condition, delaiMs = 5000) {
       if (condition()) { clearInterval(t); res(); } else if (Date.now() - debut > delaiMs) { clearInterval(t); rej(new Error('délai dépassé')); }
     }, 20);
   });
-}
-
-// Socle factice aux règles du firmware 3.5 (protocole 4 + accès support).
-async function socleFactice(port, id, motDePasse, code) {
-  const s = { id, code, service: null, journal: [], reglages: { zones: [{ nom: 'Chaud', jour: 31 }, { nom: 'Frais', jour: 26 }] }, recues: [] };
-  const c = mqtt.connect(`mqtt://127.0.0.1:${port}`, { username: id, password: motDePasse, clientId: 'factice-' + id });
-  await new Promise((res, rej) => { c.on('connect', res); c.on('error', rej); });
-  const actif = () => !!s.service && Date.now() / 1000 < s.service.jusqua;
-  const repondre = (req, ok, corps = {}) => c.publish(`terrarium/${id}/reponse`, JSON.stringify({ req, ok, ...corps }));
-  const hmac = (cle, t) => crypto.createHmac('sha256', cle).update(t, 'utf8').digest('hex');
-  s.publierSante = () => c.publish(`terrarium/${id}/sante`, JSON.stringify({ proto: 4, version: '3.5.0', uptime: 1000, rssi: -60, heap: 170000, heapMin: 140000,
-    ...(actif() ? { service: { actif: true, jusqua: s.service.jusqua } } : {}) }), { retain: true });
-  c.subscribe(`terrarium/${id}/cmd`);
-  c.publish(`terrarium/${id}/statut`, 'en ligne', { retain: true });
-  s.publierSante();
-  c.publish(`terrarium/${id}/zone1/etat`, JSON.stringify({ temp: 30.5, consigne: 31, defaut: '0' }));
-  c.publish(`terrarium/${id}/zone2/etat`, JSON.stringify({ temp: 25.9, consigne: 26, defaut: '0' }));
-  c.on('message', (sujet, charge) => {
-    let env;
-    try { env = JSON.parse(charge.toString()); } catch (e) { return; }
-    if (typeof env.c !== 'string') return repondre(env.req || '', false, { erreur: 'jeton invalide' });
-    let d;
-    try { d = JSON.parse(env.c); } catch (e) { return repondre('', false, { erreur: 'JSON invalide' }); }
-    let parSupport = false;
-    if (env.sig !== hmac(s.code, env.c)) {
-      if (actif() && env.sig === hmac(s.service.cle, env.c)) parSupport = true;
-      else return repondre(d.req, false, { erreur: 'signature invalide' });
-    }
-    s.recues.push({ action: d.action, parSupport, d });
-    if (parSupport && !['etat', 'version'].includes(d.action)) s.journal.push(`Support : ${d.action}`);
-    const maintenant = Math.floor(Date.now() / 1000);
-    switch (d.action) {
-      case 'service': {
-        const h = d.heures || 24;
-        if (d.op === 'ouvrir') {
-          if (parSupport) return repondre(d.req, false, { erreur: "seul le proprietaire ouvre l'acces support" });
-          s.service = { cle: d.cle, ouvert: maintenant, jusqua: maintenant + h * 3600 };
-        } else if (d.op === 'prolonger') {
-          if (!actif()) return repondre(d.req, false, { erreur: 'aucun acces support ouvert' });
-          s.service.jusqua = Math.min(Math.max(s.service.jusqua, maintenant + h * 3600), s.service.ouvert + 7 * 86400);
-        } else if (d.op === 'fermer') s.service = null;
-        s.publierSante();
-        const a = actif();
-        return repondre(d.req, true, { service: { actif: a, ouvert: a ? s.service.ouvert : 0, jusqua: a ? s.service.jusqua : 0, par: parSupport ? 'support' : 'proprietaire' } });
-      }
-      case 'globaux': return repondre(d.req, true, { amperes: 3 });
-      case 'sauvegarde': return repondre(d.req, true, { sauvegarde: { format: 'terrarium-sauvegarde', appareil: id, date: new Date().toISOString(), zones: JSON.parse(JSON.stringify(s.reglages.zones)) } });
-      case 'restaurer':
-        if (!d.sauvegarde || d.sauvegarde.format !== 'terrarium-sauvegarde') return repondre(d.req, false, { erreur: 'sauvegarde attendue' });
-        s.reglages.zones = JSON.parse(JSON.stringify(d.sauvegarde.zones));
-        return repondre(d.req, true, { message: `Configuration de ${d.sauvegarde.appareil} restauree` });
-      case 'zone': s.reglages.zones[d.z].jour = d.jour; return repondre(d.req, true);
-      case 'sondes': return repondre(d.req, true, { sondes: { sondes: [{ rom: '28FF000011112222', temp: 30.4, zone: 0 }], liaisons: [] } });
-      case 'journal': return repondre(d.req, true, { texte: s.journal.join('\n') });
-      default: return repondre(d.req, false, { erreur: 'action inconnue' });
-    }
-  });
-  s.client = c;
-  return s;
 }
 
 test('support : demandes, accès ouvert par le propriétaire, diagnostics, transfert, échéance', async t => {
@@ -127,21 +68,7 @@ test('support : demandes, accès ouvert par le propriétaire, diagnostics, trans
   await appel(P, 'POST', '/api/push/abonnement', { abonnement: { endpoint: 'https://push.exemple/abc', keys: { p256dh: 'x', auth: 'y' } } }, J);
 
   // Ce que fait l'application : tirer une clé, ouvrir sur le socle (signé avec le code), la remettre au serveur.
-  const ouvrirDepuisAppli = async (socle, heures = 24) => {
-    const cle = crypto.randomBytes(32).toString('hex');
-    const ok = await new Promise(res => {
-      const req = 'appli' + Math.random().toString(36).slice(2, 8);
-      const cc = JSON.stringify({ req, action: 'service', op: 'ouvrir', cle, heures, ts: Math.floor(Date.now() / 1000) });
-      const ecoute = mqtt.connect(`mqtt://127.0.0.1:${s.portMqtt}`, { username: 'admin', password: ADMIN });
-      ecoute.on('connect', () => {
-        ecoute.subscribe(`terrarium/${socle.id}/reponse`);
-        ecoute.publish(`terrarium/${socle.id}/cmd`, JSON.stringify({ c: cc, sig: crypto.createHmac('sha256', socle.code).update(cc).digest('hex') }));
-      });
-      ecoute.on('message', (_, ch) => { const r = JSON.parse(ch.toString()); if (r.req === req) { ecoute.end(true); res(r.ok); } });
-    });
-    assert.equal(ok, true, 'le socle ouvre la session');
-    return cle;
-  };
+  const ouvrirDepuisAppli = (socle, heures = 24) => ouvrirSurLeSocle(s.portMqtt, ADMIN, socle, heures);
 
   let numero;
   await t.test('le client écrit au support ; l\'équipe répond et demande l\'accès', async () => {

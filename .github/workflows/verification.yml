@@ -252,9 +252,10 @@ jobs:
         run: npm ci
       - name: Lint
         run: outils/node_modules/.bin/eslint serveur || (cd outils && npm ci && cd .. && outils/node_modules/.bin/eslint serveur)
-      - name: Tests (broker, comptes, droits, historique, push, API, pont)
+      - name: Tests (broker, comptes, droits, historique, push, API, pont), couverture exigée à 100 %
         working-directory: serveur
-        run: npm test
+        # c8 vient des outils (installés à l'étape du lint) ; openssl fait le certificat du relais SMTP de banc.
+        run: npm run couverture
 
       - name: L'application réelle face au serveur réel
         run: cd outils && npm ci && node test-serveur.js

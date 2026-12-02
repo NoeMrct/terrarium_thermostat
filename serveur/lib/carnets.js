@@ -26,7 +26,7 @@ const quand = epoch => {
 };
 const nombre = (n, un, plusieurs) => `${n}${ESP}${n > 1 ? plusieurs : un}`;
 // Dans le journal : « no…@exemple.fr », jamais l'adresse entière.
-const masquer = e => String(e || '').replace(/^(.{0,2})[^@]*/, '$1…');
+const masquer = e => String(e).replace(/^(.{0,2})[^@]*/, '$1…');      // abonnés au carnet : tous ont une adresse
 // Ce qui compte comme alerte dans le carnet, dans l'ordre où il le dit.
 const ALERTES = [['defaut', 'défaut', 'défauts'], ['trop_chaud', 'excès de chaleur', 'excès de chaleur'],
   ['derive', 'dérive', 'dérives'], ['hors ligne', 'passage hors ligne', 'passages hors ligne']];

@@ -38,6 +38,7 @@ outils/captures/
 # PDF imprimés à la publication (construire-pdf.js), joints à la release
 outils/pdf/
 outils/couverture/
+serveur/couverture/
 # Répertoire temporaire de c8 (couverture de l'application)
 coverage/
 

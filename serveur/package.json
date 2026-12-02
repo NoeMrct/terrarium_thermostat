@@ -10,7 +10,8 @@
   },
   "scripts": {
     "start": "node serveur.js",
-    "test": "node --test test/*.test.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js",
+    "couverture": "../outils/node_modules/.bin/c8 --all --include='lib/**' --include=serveur.js --reporter=text-summary --reporter=lcov --report-dir=couverture --check-coverage --100 node --test --test-concurrency=1 test/*.test.js",
     "lint": "cd .. && outils/node_modules/.bin/eslint serveur"
   },
   "dependencies": {

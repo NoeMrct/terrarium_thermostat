@@ -110,7 +110,10 @@ class Broker extends EventEmitter {
     });
     if (portTcp !== null && portTcp !== undefined && portTcp >= 0) {     // 0 : port éphémère (tests)
       this.tcp = net.createServer(this.aedes.handle);
-      await new Promise((res, rej) => this.tcp.listen(portTcp, err => (err ? rej(err) : res())));
+      await new Promise((res, rej) => {
+        this.tcp.once('error', rej);       // port déjà pris : l'erreur remonte au démarrage
+        this.tcp.listen(portTcp, () => { this.tcp.off('error', rej); res(); });
+      });
     }
     if (serveurHttp) {
       // Le navigateur demande le sous-protocole « mqtt » et ferme sans lui.
@@ -124,11 +127,14 @@ class Broker extends EventEmitter {
     if (this.optionsAmont && this.optionsAmont.url) this.connecterAmont();
   }
 
+  // Les clients d'abord (socles, applications) : un serveur TCP n'a fini de
+  // fermer qu'une fois toutes ses connexions closes, et un socle connecté
+  // retenait l'arrêt du serveur indéfiniment.
   async arreter() {
     if (this.amont) { this.amont.end(true); this.amont = null; }
-    if (this.tcp) await new Promise(r => this.tcp.close(r));
-    if (this.wss) this.wss.close();
     if (this.aedes) await new Promise(r => this.aedes.close(r));
+    if (this.wss) this.wss.close();
+    if (this.tcp) await new Promise(r => this.tcp.close(r));
   }
 
   // --- authentification et droits ------------------------------------------------
