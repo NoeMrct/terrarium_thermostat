@@ -60,6 +60,9 @@ serveur d'avant ignorent ce qu'il ajoute.
   (étape, lot, contrôles, rodage et verdict, contrôle de sortie, dossier) avec un lien vers la
   page Atelier ; la page Atelier ouvre la fiche du socle dans la console
   (`/console/#socle=terra…`).
+- **Console, comparer et rejouer** : sur la courbe d'un socle, la même durée juste avant, une
+  semaine plus tôt ou un autre socle en pointillés (valeurs comparées dans la bulle) ; « Rejouer
+  la période » fait avancer le curseur seul, la bulle disant chaque instant.
 - **Console, fiche imprimable** : la fiche seule, telle qu'affichée, en PDF ou sur papier.
 - **Serveur, plantages archivés** : relus au socle une minute après chaque redémarrage (et à
   chaque lecture depuis la console), chacun entre une fois à la chronologie, daté de son dernier

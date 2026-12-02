@@ -192,6 +192,22 @@ const JETON = 'admin-console-test';
       && document.querySelectorAll('#fiche-corps svg.courbe-socle polyline').length === 4, null, { timeout: 4000 }).catch(() => {});
     v('la période se choisit (6 h)', await page.getAttribute('#fiche-corps [data-periode-socle="6h"]', 'aria-pressed') === 'true'
       && /point\(s\), un par minute/.test(await texte('#fiche-corps .resume-graphe')));
+    await page.selectOption('#gs-cmp', 'socle');
+    await page.fill('#gs-cmp-socle', 'terraA1B2C3');
+    await page.click('#fiche-corps [data-form="graphe-comparer"] [type="submit"]');
+    await page.waitForSelector('#fiche-corps svg.courbe-socle polyline.cmp1', { timeout: 5000 }).catch(() => {});
+    v('comparer avec un autre socle : ses courbes en pointillés, à la légende', (await page.$$('#fiche-corps svg.courbe-socle polyline.cmp1')).length >= 1
+      && /terraA1B2C3, même période/.test(await texte('#fiche-corps .legende-suivi')));
+    await page.selectOption('#gs-cmp', '');
+    await page.click('#fiche-corps [data-form="graphe-comparer"] [type="submit"]');
+    await page.waitForFunction(() => !document.querySelector('#fiche-corps svg.courbe-socle polyline.cmp1'), null, { timeout: 5000 }).catch(() => {});
+    v('et sans comparaison', !(await page.$('#fiche-corps svg.courbe-socle polyline.cmp1')) && !(await page.$('#fiche-corps .legende-suivi .l-cmp')));
+    await page.click('#fiche-corps [data-action="graphe-rejouer"]');
+    await page.waitForSelector('#fiche-corps .bulle-graphe:not([hidden])', { timeout: 4000 }).catch(() => {});
+    v('« Rejouer la période » : le curseur avance, la bulle dit l\'instant', await page.isVisible('#fiche-corps .bulle-graphe')
+      && await page.getAttribute('#fiche-corps [data-action="graphe-rejouer"]', 'aria-pressed') === 'true');
+    await page.click('#fiche-corps [data-action="graphe-rejouer"]');
+    v('et s\'arrête', /Rejouer la période/.test(await texte('#fiche-corps [data-action="graphe-rejouer"]')));
     const [csv] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }).catch(() => null), page.click('#fiche-corps [data-action="graphe-export"][data-format="csv"]')]);
     const contenuCsv = csv ? fs.readFileSync(await csv.path(), 'utf8') : '';
     v('CSV de la période à la minute, pour un tableur', /^\ufeffepoch;date \(heure de Paris\);zone 1 \(°C\)/.test(contenuCsv) && contenuCsv.trim().split('\r\n').length >= 20 && /;30,\d\d;31,00;/.test(contenuCsv),
@@ -247,7 +263,7 @@ const JETON = 'admin-console-test';
     titre('Fiche : l\'atelier, le lien direct, l\'impression');
     s.atelier.ecrireSocle('terraA1B2C3', { etat: 'actif', etape: 3, journal: [{ t: Date.now() - 60000, texte: 'Sondes posées et collées', par: 'noe' }] }, 0, 'atelier:noe');
     s.atelier.alertes.lien = 'https://appli.exemple.fr/atelier.html';
-    await page.evaluate(() => { location.hash = '#socle=terraA1B2C3'; });
+    await page.evaluate(() => { window.location.hash = '#socle=terraA1B2C3'; });
     await page.waitForSelector('#fiche[open]', { timeout: 4000 }).catch(() => {});
     await attendreTexte('#fiche-corps', /en montage/);
     const ficheAtelier = await texte('#fiche-corps');
@@ -258,7 +274,7 @@ const JETON = 'admin-console-test';
     v('imprimée : la fiche seule, avec son en-tête, sans boutons', !(await page.isVisible('#tuiles')) && await page.isVisible('#fiche-corps .entete-impression')
       && !(await page.isVisible('#fiche-corps [data-action="imprimer-fiche"]')) && await page.isVisible('#fiche-corps .graphe-socle'));
     await page.emulateMedia({ media: 'screen' });
-    await page.evaluate(() => { document.body.classList.remove('impression'); history.replaceState(null, '', location.pathname); });
+    await page.evaluate(() => { document.body.classList.remove('impression'); window.history.replaceState(null, '', window.location.pathname); });
     await page.click('[data-action="fermer-fiche"]');
 
     titre('Comptes');

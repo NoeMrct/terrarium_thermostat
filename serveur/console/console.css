@@ -281,6 +281,14 @@ label.case input { width: 18px; height: 18px; min-height: 0; margin: 0; }
 .courbe-suivi .c1, .courbe-suivi .c2 { stroke-dasharray: 5 4; stroke-width: 1.1; opacity: .8; }
 .courbe-suivi .c1 { stroke: var(--zone-1); }
 .courbe-suivi .c2 { stroke: var(--zone-2); }
+/* Comparaison (période d'avant, une semaine plus tôt, autre socle) : pointillés fins, en retrait. */
+.courbe-suivi .cmp1, .courbe-suivi .cmp2 { stroke-dasharray: 1.5 3; stroke-width: 1.6; opacity: .75; }
+.courbe-suivi .cmp1 { stroke: var(--zone-1); }
+.courbe-suivi .cmp2 { stroke: var(--zone-2); }
+.legende-suivi .l-cmp::before { border-top: 2px dotted var(--texte-2); }
+.comparer-graphe { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
+.comparer-graphe select, .comparer-graphe input { width: auto; min-height: 36px; padding: 4px 8px; font-size: 13.5px; }
+.comparer-graphe input { width: 9.5em; }
 .courbe-suivi .h1 { fill: var(--zone-1); }
 .courbe-suivi .h2 { fill: var(--zone-2); }
 .courbe-suivi .grille { stroke: var(--ligne); stroke-width: 1; }

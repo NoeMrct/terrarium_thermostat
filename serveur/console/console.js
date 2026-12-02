@@ -375,6 +375,7 @@
     const f = $('#fiche');
     const actif = document.activeElement;
     if (actif && f.contains(actif) && /^(INPUT|TEXTAREA|SELECT)$/.test(actif.tagName)) return true;
+    if (etat.graphe && etat.graphe.rejeu) return true;
     return [...f.querySelectorAll('input:not(.champ-date):not(.champ-filtre), textarea')].some(x => /** @type {HTMLInputElement} */ (x).value.trim() !== '');
   }
 
@@ -1529,7 +1530,10 @@
 
   // L'état de la courbe survit au rafraîchissement de la fiche (toutes les 15 s).
   function etatGraphe(id) {
-    if (!etat.graphe || etat.graphe.id !== id) etat.graphe = { id, periode: '24h', deChoisi: null, aChoisi: null, cle: null, donnees: null, charge: 0, de: 0, a: 0, pas: 60, rapatriement: '' };
+    if (!etat.graphe || etat.graphe.id !== id) {
+      etat.graphe = { id, periode: '24h', deChoisi: null, aChoisi: null, cle: null, donnees: null, charge: 0, de: 0, a: 0, pas: 60, rapatriement: '',
+        comparaison: null, cmpDonnees: null, cmpDecal: 0, rejeu: null };
+    }
     return etat.graphe;
   }
 
@@ -1546,6 +1550,14 @@
       admin('GET', `/api/admin/socles/${g.id}/chronologie?depuis=${de - 86400}&jusqua=${a}&sources=socle,serveur&limite=2000`).catch(() => null)]);
     // Une coupure se place à son début, un redémarrage à l'instant où le socle a démarré, un plantage à son dernier signe de vie.
     const instant = e => { const x = e.details || {}; const v = e.type === 'coupure' ? x.de : e.type === 'redemarrage' ? x.demarrage : e.type === 'plantage' ? x.quand : null; return Math.floor(Date.parse(v || e.t) / 1000); };
+    // La comparaison : la même durée juste avant, une semaine plus tôt, ou un autre socle sur la même période.
+    let cmp = null, decal = 0;
+    if (g.comparaison) {
+      decal = g.comparaison.mode === 'avant' ? a - de : g.comparaison.mode === 'semaine' ? 7 * 86400 : 0;
+      const cid = g.comparaison.mode === 'socle' ? g.comparaison.id : g.id;
+      cmp = await admin('GET', `/api/admin/socles/${cid}/historique?depuis=${de - decal}&jusqua=${a - decal}&pas=${pas}`).catch(() => null);
+    }
+    Object.assign(g, { cmpDonnees: cmp, cmpDecal: decal });
     Object.assign(g, { donnees: d, charge: Date.now(), cleDonnees: cle, de, a, pas, reperesTronques: !!(ch && ch.suite),
       evenements: (ch ? ch.elements : []).filter(e => REPERES[e.type]).map(e => ({ t: instant(e), type: e.type, details: e.details || {} })) });
   }
@@ -1561,25 +1573,47 @@
           Object.entries(PERIODES_SOCLE).map(([k, [lib]]) => h('button', { type: 'button', 'data-periode-socle': k, 'aria-pressed': String(k === g.periode), texte: lib }))),
         h('form', { class: 'dates-graphe', 'data-form': 'graphe-dates', novalidate: true },
           champDate('gs-de', 'Du', g.deChoisi), champDate('gs-a', 'au', g.aChoisi),
-          h('button', { type: 'submit', class: 'btn btn-secondaire btn-petit', 'aria-pressed': String(g.periode === 'dates'), texte: 'Afficher' }))),
+          h('button', { type: 'submit', class: 'btn btn-secondaire btn-petit', 'aria-pressed': String(g.periode === 'dates'), texte: 'Afficher' })),
+        // Comparer : la même durée juste avant, une semaine plus tôt, ou un autre socle.
+        h('form', { class: 'comparer-graphe', 'data-form': 'graphe-comparer', novalidate: true },
+          h('label', { for: 'gs-cmp', texte: 'Comparer avec' }),
+          h('select', { id: 'gs-cmp' }, [['', 'rien'], ['avant', 'la période d\'avant'], ['semaine', 'une semaine plus tôt'], ['socle', 'un autre socle']]
+            .map(([v, t]) => h('option', { value: v, selected: (g.comparaison ? g.comparaison.mode : '') === v, texte: t }))),
+          h('label', { for: 'gs-cmp-socle', class: 'sr-only', texte: 'Autre socle à comparer' }),
+          h('input', { id: 'gs-cmp-socle', class: 'champ-filtre', placeholder: 'terra…', value: g.comparaison && g.comparaison.mode === 'socle' ? g.comparaison.id : null, autocomplete: 'off', spellcheck: 'false' }),
+          h('button', { type: 'submit', class: 'btn btn-secondaire btn-petit', texte: 'Comparer' }))),
       h('div', { class: 'zone-graphe', tabindex: '0', role: 'group', 'aria-label': 'Courbes du socle. Flèches gauche et droite : lire les valeurs minute par minute ; début et fin : premier et dernier point.' },
         h('p', { class: 'aide', texte: 'Chargement…' })),
       h('p', { class: 'legende-suivi' },
         h('span', { class: 'l-z1', texte: 'zone 1' }), h('span', { class: 'l-c1', texte: 'consigne 1' }),
         h('span', { class: 'l-z2', texte: 'zone 2' }), h('span', { class: 'l-c2', texte: 'consigne 2' }),
         h('span', { class: 'l-h', texte: 'tapis alimenté (part de la minute)' }), h('span', { class: 'l-trou', texte: 'pas de données' }),
-        h('span', { class: 'l-repere', texte: 'événement (survol : lequel)' })),
+        h('span', { class: 'l-repere', texte: 'événement (survol : lequel)' }),
+        g.comparaison ? h('span', { class: 'l-cmp', texte: `${libelleComparaison(g)} (zones 1 et 2)` }) : null),
       h('div', { class: 'mini-courbes graphe-sante' }),
       h('p', { class: 'resume-graphe discret' }),
       h('div', { class: 'boutons' },
         h('button', { type: 'button', class: 'btn btn-secondaire btn-petit', 'data-action': 'graphe-export', 'data-format': 'csv', 'data-id': id, texte: 'CSV de la période (à la minute)' }),
         h('button', { type: 'button', class: 'btn btn-secondaire btn-petit', 'data-action': 'graphe-export', 'data-format': 'ndjson', 'data-id': id, texte: 'NDJSON' }),
+        h('button', { type: 'button', class: 'btn btn-secondaire btn-petit', 'data-action': 'graphe-rejouer', 'aria-pressed': String(!!g.rejeu), texte: g.rejeu ? 'Arrêter' : 'Rejouer la période' }),
         estSupport() ? null : h('button', { type: 'button', class: 'btn btn-secondaire btn-petit', 'data-action': 'graphe-rapatrier', 'data-id': id,
           title: 'Redemande au socle les minutes que le serveur n\'a pas reçues (quatorze jours au plus)', texte: 'Rapatrier l\'historique du socle' }),
         h('span', { class: 'discret etat-rapatriement', role: 'status', texte: g.rapatriement || '' })));
     g.boite = boite;
     chargerGraphe(g).then(() => { if (g.boite === boite) dessinerGraphe(g); }).catch(() => {});
     return boite;
+  }
+
+  const libelleComparaison = g => !g.comparaison ? '' : g.comparaison.mode === 'avant' ? 'la période d\'avant'
+    : g.comparaison.mode === 'semaine' ? 'une semaine plus tôt' : `${g.comparaison.id}, même période`;
+
+  // Rejouer : le curseur avance de lui-même sur la période (une minute pour la
+  // traverser), la bulle dit chaque instant ; la fiche ne se repeint pas pendant.
+  function arreterRejeu(g) {
+    clearInterval(g.rejeu);
+    g.rejeu = null;
+    const b = g.boite && g.boite.querySelector('[data-action="graphe-rejouer"]');
+    if (b) { b.setAttribute('aria-pressed', 'false'); remplir(b, 'Rejouer la période'); }
   }
 
   // AAAA-MM-JJTHH:MM à l'heure du poste, pour un champ datetime-local.
@@ -1593,7 +1627,8 @@
     const pts = (g.donnees && g.donnees.points) || [];
     const L = 960, H = 320, mg = 44, md = 10, mh = 12, mb = 70;
     const svg = s('svg', { class: 'courbe-suivi courbe-socle', viewBox: `0 0 ${L} ${H}`, role: 'img' });
-    const valeurs = pts.flatMap(p => [p[COL.t1], p[COL.c1], p[COL.t2], p[COL.c2]]).filter(definie).map(v => v / 100);
+    const ptsCmp = (g.comparaison && g.cmpDonnees && g.cmpDonnees.points) || [];
+    const valeurs = pts.flatMap(p => [p[COL.t1], p[COL.c1], p[COL.t2], p[COL.c2]]).concat(ptsCmp.flatMap(p => [p[COL.t1], p[COL.t2]])).filter(definie).map(v => v / 100);
     const deS = g.de, aS = g.a;
     if (pts.length < 2 || !valeurs.length) {
       svg.setAttribute('aria-label', 'Pas de mesures sur cette période');
@@ -1641,6 +1676,19 @@
       }
       finir();
     };
+    // La comparaison d'abord (dessous), décalée sur la période affichée.
+    const ligneCmp = (col, cls) => {
+      let seg = [], t0 = null;
+      const finir = () => { if (seg.length > 1) svg.append(s('polyline', { class: cls, points: seg.join(' ') })); seg = []; };
+      for (const p of ptsCmp) {
+        if (!definie(p[col])) { finir(); t0 = null; continue; }
+        if (t0 !== null && p[0] - t0 > ecart) finir();
+        seg.push(`${x(p[0] + g.cmpDecal).toFixed(1)},${y(p[col] / 100).toFixed(1)}`);
+        t0 = p[0];
+      }
+      finir();
+    };
+    if (ptsCmp.length) { ligneCmp(COL.t1, 'cmp1'); ligneCmp(COL.t2, 'cmp2'); }
     ligne(COL.c1, 'c1'); ligne(COL.c2, 'c2'); ligne(COL.t1, 'z1'); ligne(COL.t2, 'z2');
     // Sous l'axe : par zone, le ruban de chauffe (opacité : part de la minute) et les alertes.
     const yRuban = [H - mb + 26, H - mb + 40];
@@ -1683,6 +1731,11 @@
           definie(p[COL.rssi]) || definie(p[COL.mem]) ? h('div', { class: 'discret', texte: [definie(p[COL.rssi]) ? `signal ${p[COL.rssi]} dBm` : '',
             definie(p[COL.mem]) ? `mémoire ${Math.round(p[COL.mem] / 1024)} Ko` : '', definie(p[COL.up]) ? `en marche depuis ${duree(p[COL.up])}` : ''].filter(Boolean).join(' · ') }) : null,
           g.pas > 60 ? h('div', { class: 'discret', texte: `moyenne sur ${duree(g.pas)}` }) : null,
+          ptsCmp.length ? (() => {
+            const q = ptsCmp[pointProche(ptsCmp, p[0] - g.cmpDecal)];
+            return Math.abs(q[0] + g.cmpDecal - p[0]) <= Math.max(120, 2 * g.pas)
+              ? h('div', { class: 'discret', texte: `${libelleComparaison(g)} : zone 1 ${degres(cent(q[COL.t1]))}, zone 2 ${degres(cent(q[COL.t2]))}` }) : null;
+          })() : null,
           proches.map(e => h('div', { class: 'evenement', texte: `${REPERES[e.type]}${e.details.reset ? ` (${e.details.reset})` : ''} à ${new Date(e.t * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}` }))];
       }
     };
@@ -2320,6 +2373,27 @@
       const jour = sec => new Date(sec * 1000).toISOString().slice(0, 10);
       telechargerBlob(`historique-${g.id}-${jour(de)}-${jour(a)}.${format}`, await r.blob());
     },
+    async 'graphe-rejouer'(el) {
+      const g = etat.graphe;
+      if (!g || !g.boite) return;
+      if (g.rejeu) { arreterRejeu(g); return; }
+      const zone = g.boite.querySelector('.zone-graphe');
+      const c = zone && zone._survol;
+      if (!c || c.points.length < 2) return;
+      let i = c.cle === null || pointProche(c.points, c.cle) >= c.points.length - 1 ? 0 : pointProche(c.points, c.cle);
+      const saut = Math.max(1, Math.round(c.points.length / 600));
+      g.rejeu = setInterval(() => {
+        const cc = zone._survol;
+        if (!cc || !zone.isConnected) { arreterRejeu(g); return; }
+        i = Math.min(cc.points.length - 1, i + saut);
+        cc.cle = cc.points[i][0];
+        cc.clavier = true;
+        majSurvol(zone);
+        if (i >= cc.points.length - 1) arreterRejeu(g);
+      }, 100);
+      el.setAttribute('aria-pressed', 'true');
+      remplir(el, 'Arrêter');
+    },
     async 'graphe-rapatrier'(el) {
       const g = etat.graphe;
       if (!g) return;
@@ -2583,6 +2657,17 @@
       c.q = /** @type {HTMLInputElement} */ (f.querySelector('input')).value.trim().slice(0, 200);
       c.plus = false;
       chargerChrono(c).then(() => dessinerChrono(c)).catch(echec);
+    } else if (f.dataset.form === 'graphe-comparer') {
+      const g = etat.graphe;
+      if (!g) return;
+      const mode = /** @type {HTMLSelectElement} */ (f.querySelector('#gs-cmp')).value;
+      const autre = /** @type {HTMLInputElement} */ (f.querySelector('#gs-cmp-socle')).value.trim();
+      if (mode === 'socle' && !/^terra[0-9A-Za-z]{6}$/.test(autre)) { message('Autre socle : terra suivi de 6 caractères (terraA1B2C3).', true); return; }
+      g.comparaison = mode ? { mode, id: mode === 'socle' ? autre : g.id } : null;
+      chargerGraphe(g, true).then(() => { if (g.boite && g.boite.isConnected) { const l = g.boite.querySelector('.legende-suivi'); dessinerGraphe(g);
+        const cmp = l && l.querySelector('.l-cmp');
+        if (cmp) cmp.remove();
+        if (l && g.comparaison) l.append(h('span', { class: 'l-cmp', texte: `${libelleComparaison(g)} (zones 1 et 2)` })); } }).catch(echec);
     } else if (f.dataset.form === 'graphe-dates') {
       const g = etat.graphe;
       const lire = sel => { const v = /** @type {HTMLInputElement} */ (f.querySelector(sel)).value; return v ? Math.floor(new Date(v).getTime() / 1000) : NaN; };
