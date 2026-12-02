@@ -131,6 +131,19 @@ const JETON = 'admin-console-test';
     await page.reload();
     await page.waitForSelector('#espace:not([hidden])', { timeout: 5000 }).catch(() => {});
     v('rechargée, la page garde la session (même onglet)', await visible('#espace'));
+    v('le disque des données, au tableau', /Disque des données\s*[\d,\s]+ [MG]o libres sur/.test(await texte('#infos-serveur')), (await texte('#infos-serveur')).replace(/\s+/g, ' ').slice(-80));
+    v('la flotte au fil du temps : dit quand les courbes viendront', /une photo de la flotte par heure/i.test(await texte('#flotte-courbes')));
+    await page.fill('#r-q', 'absente');
+    await page.click('#form-recherche [type="submit"]');
+    await attendreTexte('#resume-recherche', /ligne\(s\) dans 1 socle/);
+    v('chercher dans tout l\'historique : le défaut de la zone 2, avec son socle', /terraA1B2C3/.test(await texte('#resultats-recherche')) && /sonde absente/.test(await texte('#resultats-recherche')),
+      await texte('#resume-recherche'));
+    await page.reload();
+    await page.waitForSelector('#espace:not([hidden])', { timeout: 5000 }).catch(() => {});
+    await attendreTexte('#resume-recherche', /ligne\(s\) dans 1 socle/);
+    v('rechargée, la recherche est gardée et refaite', await page.inputValue('#r-q') === 'absente' && /terraA1B2C3/.test(await texte('#resultats-recherche')));
+    await page.fill('#r-q', '');
+    await page.click('#form-recherche [type="submit"]');
 
     titre('Socles');
     await page.click('[data-onglet="socles"]');
@@ -230,6 +243,23 @@ const JETON = 'admin-console-test';
       && parties.some(p => p.partie === 'chronologie') && !JSON.stringify(parties).includes('noe@exemple.fr'), tout ? `${tout.suggestedFilename()} : ${parties.length} ligne(s)` : 'aucun');
     await page.click('[data-action="fermer-fiche"]');
     v('la fiche se ferme', !(await page.isVisible('#fiche')));
+
+    titre('Fiche : l\'atelier, le lien direct, l\'impression');
+    s.atelier.ecrireSocle('terraA1B2C3', { etat: 'actif', etape: 3, journal: [{ t: Date.now() - 60000, texte: 'Sondes posées et collées', par: 'noe' }] }, 0, 'atelier:noe');
+    s.atelier.alertes.lien = 'https://appli.exemple.fr/atelier.html';
+    await page.evaluate(() => { location.hash = '#socle=terraA1B2C3'; });
+    await page.waitForSelector('#fiche[open]', { timeout: 4000 }).catch(() => {});
+    await attendreTexte('#fiche-corps', /en montage/);
+    const ficheAtelier = await texte('#fiche-corps');
+    v('« #socle=… » ouvre la fiche ; l\'atelier y est résumé', /3 — essai de chauffe/.test(ficheAtelier) && /Sondes posées et collées/.test(ficheAtelier)
+      && await page.getAttribute('#fiche-corps a[href$="atelier.html#terraA1B2C3"]', 'target') === '_blank', ficheAtelier.replace(/\s+/g, ' ').slice(0, 80));
+    await page.evaluate(() => document.body.classList.add('impression'));
+    await page.emulateMedia({ media: 'print' });
+    v('imprimée : la fiche seule, avec son en-tête, sans boutons', !(await page.isVisible('#tuiles')) && await page.isVisible('#fiche-corps .entete-impression')
+      && !(await page.isVisible('#fiche-corps [data-action="imprimer-fiche"]')) && await page.isVisible('#fiche-corps .graphe-socle'));
+    await page.emulateMedia({ media: 'screen' });
+    await page.evaluate(() => { document.body.classList.remove('impression'); history.replaceState(null, '', location.pathname); });
+    await page.click('[data-action="fermer-fiche"]');
 
     titre('Comptes');
     await page.click('[data-onglet="comptes"]');

@@ -71,6 +71,8 @@ class Api {
     this.evenements = evenements || null;    // ce que les socles ont vécu (frise, alertes)
     this.rapatriement = null;                // minutes redemandées au socle (lib/rapatriement.js), branché par le serveur
     this.commandes = null;                   // commandes reçues par chaque socle (lib/commandes.js), branché par le serveur
+    this.tendances = null;                   // ce qui glisse avant la panne (lib/tendances.js), branché par le serveur
+    this.flotteHistorique = null;            // une photo de la flotte par heure (lib/flotte-historique.js), branché par le serveur
     this.o = options;
     this.demarre = Date.now();
     this.admin = new Admin(this);

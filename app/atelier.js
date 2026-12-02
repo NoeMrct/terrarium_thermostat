@@ -3210,7 +3210,10 @@
         boutonsArret(rec),
         repris, aReprendre, echec, ...pas, cote,
         h('details', { class: 'mt' }, h('summary', {}, 'Journal du socle'), h('ul', { class: 'incidents' }, (rec.journal || []).slice().reverse().map(j => h('li', {}, `${dateCourte(j.t)} — ${j.texte}`)))),
-        h('div', { class: 'boutons' }, bouton('Dossier de fabrication (JSON)', 'dossier', { 'data-id': rec.id }, 'btn btn-fantome btn-petit'))
+        h('div', { class: 'boutons' }, bouton('Dossier de fabrication (JSON)', 'dossier', { 'data-id': rec.id }, 'btn btn-fantome btn-petit'),
+          // La fiche du socle côté serveur (administrateurs et support) : chronologie, courbes, tout exporter.
+          serveurRegistre() ? h('a', { class: 'btn btn-fantome btn-petit', href: `${serveurRegistre()}/console/#socle=${rec.id}`, target: '_blank', rel: 'noopener',
+            title: 'Console d\'administration (administrateurs et support)' }, 'Ouvrir dans la console') : null)
       ].filter(Boolean));
     }
     if (ouverts.size) f.querySelectorAll('details > summary').forEach(x => { if (ouverts.has(x.textContent)) /** @type {HTMLDetailsElement} */ (x.parentElement).open = true; });

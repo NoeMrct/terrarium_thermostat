@@ -216,6 +216,31 @@ test('chronologie d\'un socle : sources, recherche, pages, exports, plantages, a
   assert.equal(exp.texte.includes('lucas@exemple.fr'), false, 'les comptes pseudonymisés');
   assert.ok(s.audit.lire({ filtre: e => e.action === 'socle.export' && e.cible === ID }).length === 1, 'la lecture est notée');
   assert.equal((await appel(P, 'GET', '/api/admin/socles/terraZZZZZZ/tout', undefined, ADMIN)).status, 404);
+  // Chercher dans tout l'historique, tous socles : la même recherche, le socle en plus.
+  const r = (await appel(P, 'GET', `/api/admin/recherche?q=${encodeURIComponent('hors bornes')}`, undefined, jetonSupport)).donnees;
+  assert.equal(r.total, 1);
+  assert.equal(r.resultats[0].socle, ID);
+  assert.deepEqual(r.parSocle, { [ID]: 1 });
+  assert.equal(r.resultats[0].texte, undefined, 'sans le texte interne');
+  assert.equal((await appel(P, 'GET', '/api/admin/recherche', undefined, ADMIN)).status, 400, 'rien à chercher');
+  const parId = (await appel(P, 'GET', `/api/admin/recherche?q=${ID.toLowerCase()}`, undefined, ADMIN)).donnees;
+  assert.equal(parId.total, apres + 0, 'l\'identifiant d\'un socle rend toute sa chronologie');
+
+  // Les mises à jour, version par version (la dernière étape vue pour chaque socle).
+  socle.publish(`terrarium/${ID}/sante`, JSON.stringify({ proto: 4, version: '3.6.0', uptime: 90, rssi: -60, heap: 150000, heapMin: 140000, reset: 'redemarrage logiciel',
+    maj: { etape: 'echec', version: '3.6.4', detail: 'signature invalide' } }), { retain: true });
+  await attendreQue(() => s.evenements.lire(ID).some(e => e.type === 'maj' && e.version === '3.6.4'));
+  const versions = (await appel(P, 'GET', '/api/admin/mises-a-jour', undefined, ADMIN)).donnees.versions;
+  assert.deepEqual(versions.map(v => v.version).slice(0, 2), ['3.6.4', '3.6.3'], 'de la plus récente à la plus ancienne');
+  assert.equal(versions[0].echecs[0].socle, ID);
+  assert.equal(versions[0].echecs[0].detail, 'signature invalide');
+  assert.deepEqual(versions.find(v => v.version === '3.6.0').actuels, [ID]);
+
+  // La flotte au fil du temps : une photo par heure.
+  assert.equal(s.flotteHistorique.noter({ socles: 1, enLigne: 1, horsLigne: 0, enDefaut: 1, versions: { '3.6.0': 1 } }) || !s.flotteHistorique.aNoter(), true);
+  const fl = (await appel(P, 'GET', '/api/admin/flotte/historique?depuis=-1h', undefined, jetonSupport)).donnees;
+  assert.ok(fl.points.length >= 1 && fl.points[fl.points.length - 1].socles === 1);
+
   // La frise d'avant : toujours là (fiche d'une demande).
   const fr = (await appel(P, 'GET', `/api/admin/socles/${ID}/frise`, undefined, ADMIN)).donnees;
   assert.ok(fr.frise.length >= 10);

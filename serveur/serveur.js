@@ -79,6 +79,8 @@ const { Tunnels } = require('./lib/tunnel');
 const { Suivi } = require('./lib/suivi');
 const { Rapatriement } = require('./lib/rapatriement');
 const { Commandes } = require('./lib/commandes');
+const { Tendances } = require('./lib/tendances');
+const { FlotteHistorique } = require('./lib/flotte-historique');
 
 const VERSION = require('./package.json').version;
 
@@ -170,6 +172,17 @@ async function demarrerServeur(surcharge = {}) {
   const rapatriement = new Rapatriement({ broker, historique, evenements, journal: o.journal,
     ...(o.rapatriementDemarrageMs !== undefined ? { demarrageMs: o.rapatriementDemarrageMs } : {}) });
   api.rapatriement = rapatriement;
+  // Les tendances (ce qui glisse avant la panne) : chaque socle, toutes les demi-heures.
+  const tendances = new Tendances({ historique, evenements });
+  api.tendances = tendances;
+  const calculerTendances = () => {
+    const ids = [...new Set([...Object.keys(broker.flotte), ...comptes.appareilsDetail().map(x => x.id)])];
+    try { tendances.toutCalculer(ids); } catch (e) { o.journal(`tendances : ${e.message}`); }
+  };
+  const premieresTendances = setTimeout(calculerTendances, o.tendancesPremierMs || 120000);
+  const tourTendances = setInterval(calculerTendances, 1800000);
+  if (premieresTendances.unref) premieresTendances.unref();
+  if (tourTendances.unref) tourTendances.unref();
 
   const serveurHttp = http.createServer((req, res) => api.traiter(req, res));
   await broker.demarrer({ portTcp: o.portMqtt, serveurHttp, cheminWs: '/mqtt' });
@@ -318,6 +331,7 @@ async function demarrerServeur(surcharge = {}) {
     const sv = suivi.purger(); if (sv) o.journal(`suivi : ${sv} fichier(s) de plus de ${o.suiviJours} jours effacé(s)`);
     const m = audit.purger(); if (m) o.journal(`journal d'audit : ${m} mois purgé(s)`);
     evenements.purger();
+    flotteHistorique.purger();
     comptes.purgerSessions();
     comptes.purgerInvitations();
     const r = api.purgerRapports(); if (r) o.journal(`rapports de diagnostic : ${r} de plus d'un an effacé(s)`);
@@ -338,8 +352,21 @@ async function demarrerServeur(surcharge = {}) {
   // Suivi : résumés du jour écrits, jours passés compressés, chaque minute.
   const tourSuivi = setInterval(() => { try { suivi.tourner(); } catch (e) { o.journal(`suivi : ${e.message}`); } }, o.suiviMs || 60000);
   tourSuivi.unref();
-  // La flotte (dernière santé, statut, zones) sur le disque, chaque minute.
-  const tourFlotte = setInterval(() => broker.sauverFlotte(), o.flotteMs || 60000);
+  // La flotte (dernière santé, statut, zones) sur le disque, chaque minute ;
+  // et une photo par heure de toute la flotte (courbes du tableau de bord).
+  const flotteHistorique = new FlotteHistorique(o.donnees, { retentionJours: o.retentionJours });
+  api.flotteHistorique = flotteHistorique;
+  const photoFlotte = () => {
+    const socles = api.admin.socles(), versions = {};
+    for (const s of socles) if (s.version) versions[s.version] = (versions[s.version] || 0) + 1;
+    return { socles: socles.length, enLigne: socles.filter(s => s.enLigne).length, horsLigne: socles.filter(s => !s.enLigne && !s.jamaisVu).length,
+      enDefaut: socles.filter(s => s.zones.some(z => z.defaut)).length, versions, comptes: comptes.utilisateursDetail().length,
+      suivis: Object.keys(suivi.config.socles).length };
+  };
+  const tourFlotte = setInterval(() => {
+    broker.sauverFlotte();
+    if (flotteHistorique.aNoter()) { try { flotteHistorique.noter(photoFlotte()); } catch (e) { o.journal(`flotte : ${e.message}`); } }
+  }, o.flotteMs || 60000);
   tourFlotte.unref();
   // Les jours passés de l'historique, compressés peu après le démarrage.
   const compression = setTimeout(() => { try { historique.compresser(); } catch (e) { o.journal(`historique : ${e.message}`); } }, 120000);
@@ -351,10 +378,10 @@ async function demarrerServeur(surcharge = {}) {
   if (!o.rpId) o.journal('RP_ID et ORIGINES absents : chaque clé d\'accès se lie au domaine de la page qui la crée');
 
   return {
-    port, portMqtt, comptes, broker, historique, notifications, api, audit, support, evenements, carnets, atelier, tunnels, suivi, rapatriement, commandes,
+    port, portMqtt, comptes, broker, historique, notifications, api, audit, support, evenements, carnets, atelier, tunnels, suivi, rapatriement, commandes, tendances, flotteHistorique,
     async arreter() {
       clearInterval(purge); clearInterval(echeances); clearInterval(tourCarnets); clearInterval(tourAtelier); clearInterval(tourSuivi);
-      clearInterval(tourFlotte); clearTimeout(compression);
+      clearInterval(tourFlotte); clearTimeout(compression); clearTimeout(premieresTendances); clearInterval(tourTendances);
       rapatriement.arreter();
       commandes.arreter();
       broker.sauverFlotte();

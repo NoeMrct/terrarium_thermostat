@@ -45,6 +45,11 @@ main.console > * + *, #espace > * + * { margin-top: 14px; }
 .liste-simple li { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .liste-simple li > span:last-child { color: var(--texte-2); font-size: 13px; white-space: nowrap; }
 .liste-simple button.lien { text-align: left; }
+.liste-simple li.ligne-maj { display: block; }
+.liste-simple li.ligne-maj .discret { font-size: 13px; }
+#form-recherche { margin-bottom: 8px; }
+#form-recherche select { width: auto; min-height: 36px; padding: 4px 8px; font-size: 13.5px; }
+#form-recherche .champ-filtre { width: min(360px, 100%); min-height: 36px; padding: 4px 8px; font-size: 13.5px; }
 .infos { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 0; font-size: 14px; }
 .infos dt { color: var(--texte-2); }
 .infos dd { margin: 0; overflow-wrap: anywhere; }
@@ -189,6 +194,20 @@ label.case input { width: 18px; height: 18px; min-height: 0; margin: 0; }
 .ligne-message { margin-top: 10px; }
 .panneau-acces h4 { margin: 12px 0 6px; font-size: 13px; font-weight: 600; color: var(--texte-2); }
 .sortie-support { max-height: 260px; }
+/* Fiche imprimée (ou enregistrée en PDF) : la fiche seule, à plat, à l'encre. */
+.entete-impression { display: none; }
+@media print {
+  body.impression > *:not(#fiche) { display: none !important; }
+  body.impression #fiche { position: static; display: block; max-width: none; max-height: none; width: auto; margin: 0; padding: 0; border: 0; box-shadow: none; overflow: visible; background: #fff; color: #000; }
+  body.impression #fiche::backdrop { display: none; }
+  body.impression #fiche .boutons, body.impression #fiche button, body.impression #fiche form, body.impression #fiche .filtres, body.impression #fiche [data-action] { display: none !important; }
+  body.impression #fiche details > *:not(summary) { display: block; }
+  body.impression #fiche details.json-ligne { display: none; }
+  body.impression #fiche .entete-impression { display: block; font-size: 12px; color: #000; margin: 0 0 8px; }
+  body.impression #fiche .journal-console li, body.impression #fiche .carte { break-inside: avoid; background: #fff; }
+  body.impression #fiche .table-defile { overflow: visible; max-height: none; }
+  @page { size: A4; margin: 12mm; }
+}
 .frise li[data-source="client"] { box-shadow: inset 3px 0 0 var(--ok); }
 .frise li[data-source="support"] { box-shadow: inset 3px 0 0 var(--attention); }
 .frise li[data-type="plantage"], .frise li[data-type="defaut"], .frise li[data-type="coupure"] { box-shadow: inset 3px 0 0 var(--danger); }

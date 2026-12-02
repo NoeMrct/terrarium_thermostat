@@ -22,6 +22,7 @@
   'use strict';
 
   const CLE = 'terrarium.console.session';
+  const CLE_FILTRES = 'terrarium.console.filtres';   // filtres et recherches, gardés dans l'onglet (pas de données)
   const RAFRAICHIR_MS = 15000;
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const $ = s => document.querySelector(s);
@@ -34,7 +35,7 @@
     infos: null,              // /api/infos (public)
     onglet: 'tableau',
     donneesVisibles: false,
-    filtres: { socles: 'tous', comptes: 'tous', demandes: 'ouvertes' },
+    filtres: { socles: 'tous', comptes: 'tous', demandes: 'ouvertes', texteSocles: '', recherche: { q: '', source: '' }, chrono: 'tout' },
     tableau: null, socles: [], comptes: [], appareils: [], rapports: [], journal: null,
     demandes: [], accesOuverts: [], equipe: null, sortie: {},
     reponses: [], variables: {}, // réponses types, et ce que la demande ouverte permet d'y remplir
@@ -44,6 +45,7 @@
     fiche: null,              // { type: 'socle' | 'compte', id }
     graphe: /** @type {any} */ (null),   // courbes de la fiche ouverte : période, données, point lu
     chrono: /** @type {any} */ (null),   // chronologie de la fiche ouverte : filtres, pages lues
+    extras: { charge: 0, flotte: [], majs: [] },   // tableau de bord : courbes de la flotte, mises à jour
     lecture: null,            // nom du rapport ouvert
     emailEnCours: null,
     minuteur: null
@@ -88,7 +90,8 @@
     const j = Math.floor(sec / 86400), hh = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60);
     return j ? `${j} j ${hh} h` : hh ? `${hh} h ${m} min` : `${m} min`;
   }
-  const octets = n => n < 1024 ? `${n} o` : n < 1048576 ? `${(n / 1024).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Ko` : `${(n / 1048576).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Mo`;
+  const octets = n => n < 1024 ? `${n} o` : n < 1048576 ? `${(n / 1024).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Ko`
+    : n < 1073741824 ? `${(n / 1048576).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Mo` : `${(n / 1073741824).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Go`;
 
   // Données personnelles : masquées tant que l'exploitant ne les demande pas.
   function pii(x) {
@@ -243,7 +246,31 @@
 
   const ONGLETS_ADMIN = ['comptes', 'appareils'];
   const estSupport = () => !!(etat.moi && etat.moi.role === 'support');
+  // Filtres, recherches et onglet : gardés le temps de l'onglet, rendus au rechargement.
+  function garderFiltres() {
+    try { sessionStorage.setItem(CLE_FILTRES, JSON.stringify({ ...etat.filtres, onglet: etat.onglet })); } catch (e) { /* stockage plein ou interdit : tant pis */ }
+  }
+  function rendreFiltres() {
+    let f;
+    try { f = JSON.parse(sessionStorage.getItem(CLE_FILTRES) || 'null'); } catch (e) { f = null; }
+    if (!f || typeof f !== 'object') return;
+    for (const g of ['socles', 'comptes', 'demandes']) {
+      if (typeof f[g] !== 'string') continue;
+      etat.filtres[g] = f[g];
+      for (const b of $$(`[data-filtres="${g}"] [data-filtre]`)) b.setAttribute('aria-pressed', String(b.dataset.filtre === f[g]));
+    }
+    if (typeof f.texteSocles === 'string') { etat.filtres.texteSocles = f.texteSocles; /** @type {HTMLInputElement} */ ($('#f-socles')).value = f.texteSocles; }
+    if (f.recherche && typeof f.recherche.q === 'string') {
+      etat.filtres.recherche = { q: f.recherche.q, source: typeof f.recherche.source === 'string' ? f.recherche.source : '' };
+      /** @type {HTMLInputElement} */ ($('#r-q')).value = etat.filtres.recherche.q;
+      /** @type {HTMLSelectElement} */ ($('#r-sources')).value = etat.filtres.recherche.source;
+    }
+    if (typeof f.chrono === 'string' && Object.hasOwn(SOURCES_CHRONO, f.chrono)) etat.filtres.chrono = f.chrono;
+    if (typeof f.onglet === 'string' && $(`#v-${f.onglet}`)) etat.onglet = f.onglet;
+  }
+
   function entrer() {
+    rendreFiltres();
     // Rôle « support » : ni comptes, ni comptes d'appareil.
     document.body.dataset.role = estSupport() ? 'support' : 'admin';
     for (const b of $$('.rubriques-console [data-onglet]')) b.hidden = estSupport() && ONGLETS_ADMIN.includes(b.dataset.onglet);
@@ -257,17 +284,29 @@
     remplir(e, etat.session.type === 'jeton' ? 'Jeton d\'administration' : pii(etat.session.qui));
     onglet(etat.onglet, false);
     planifier();
+    if (etat.filtres.recherche.q || etat.filtres.recherche.source) chercherPartout().catch(() => {});
+    ouvrirDepuisAdresse();
   }
+  // « …/console/#socle=terraA1B2C3 » (lien de la page Atelier) : la fiche du socle s'ouvre.
+  function ouvrirDepuisAdresse() {
+    const m = /^#socle=(terra[0-9A-Za-z]{6})$/.exec(location.hash);
+    if (m && etat.session) ficheSocle(m[1]).catch(echec);
+  }
+  window.addEventListener('hashchange', ouvrirDepuisAdresse);
 
   // Fin de session (demandée ou subie) : tout ce qui vient du serveur quitte la page.
   function sortir(raison) {
     const s_ = etat.session;
     etat.session = null; etat.moi = null;
-    try { sessionStorage.removeItem(CLE); } catch (e) { /* rien à retirer */ }
+    try { sessionStorage.removeItem(CLE); sessionStorage.removeItem(CLE_FILTRES); } catch (e) { /* rien à retirer */ }
     if (s_ && s_.type === 'compte' && !raison) requete('DELETE', '/api/session', undefined, { jeton: s_.jeton }).catch(() => {});
     clearTimeout(etat.minuteur);
     for (const d of $$('dialog[open]')) d.close();
-    for (const id of ['#corps-socles', '#corps-comptes', '#corps-appareils', '#corps-rapports', '#liste-journal', '#tuiles', '#a-regarder', '#infos-serveur', '#versions', '#fiche-corps', '#lecture-texte']) vider($(id));
+    for (const id of ['#corps-socles', '#corps-comptes', '#corps-appareils', '#corps-rapports', '#liste-journal', '#tuiles', '#a-regarder', '#infos-serveur', '#versions', '#fiche-corps', '#lecture-texte',
+      '#flotte-courbes', '#mises-a-jour', '#resultats-recherche', '#resume-recherche']) vider($(id));
+    /** @type {HTMLInputElement} */ ($('#r-q')).value = '';
+    etat.extras = { charge: 0, flotte: [], majs: [] };
+    etat.filtres.recherche = { q: '', source: '' };
     etat.tableau = null; etat.socles = []; etat.comptes = []; etat.appareils = []; etat.rapports = []; etat.journal = null;
     etat.demandes = []; etat.accesOuverts = []; etat.equipe = null; etat.sortie = {};
     fermerSuivi(); etat.suivi.liste = []; vider($('#corps-suivi'));
@@ -293,6 +332,7 @@
     if (etat.onglet === 'suivi' && nom !== 'suivi') debrancherFlux();   // le direct ne tourne que sous les yeux
     const retour = nom === 'suivi' && etat.onglet !== 'suivi';
     etat.onglet = nom;
+    garderFiltres();
     for (const b of $$('.rubriques-console [data-onglet]')) {
       if (b.dataset.onglet === nom) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     }
@@ -395,8 +435,9 @@
 
     // À regarder : les alertes proactives du serveur, de la plus grave à la plus douce,
     // chacune avec sa demande au support (ou de quoi en ouvrir une).
-    const items = (t.alertes || []).map(a => h('li', { class: 'alerte-proactive' },
-      h('span', {}, badge(a.gravite, a.gravite === 'urgente' ? 'ko' : a.gravite === 'normale' ? 'warn' : 'neutre'), ' ', lienSocle(a.socle), ` — ${a.texte}`),
+    const items = (t.alertes || []).map(a => h('li', { class: 'alerte-proactive', 'data-type': a.type },
+      h('span', {}, badge(a.gravite, a.gravite === 'urgente' ? 'ko' : a.gravite === 'normale' ? 'warn' : 'neutre'), ' ',
+        a.tendance ? [badge('tendance', 'neutre'), ' '] : null, a.socle ? lienSocle(a.socle) : h('b', { texte: 'Serveur' }), ` — ${a.texte}`),
       h('span', {}, a.depuis ? depuis(a.depuis) + ' ' : '',
         a.demande ? h('button', { type: 'button', class: 'lien', 'data-demande': a.demande, texte: `demande n°${a.demande}` })
           : a.proprietaires ? h('button', { type: 'button', class: 'btn btn-secondaire btn-petit', 'data-action': 'ouvrir-demande', 'data-socle': a.socle, 'data-gravite': a.gravite, 'data-texte': a.texte, texte: 'Ouvrir une demande' }) : null)));
@@ -414,12 +455,58 @@
       ligne('Notifications push', sv.push ? 'actives' : 'désactivées'),
       ligne('Connexion par e-mail', sv.email ? 'active' : 'non configurée (SMTP_URL)'),
       ligne('Clés d\'accès (RP ID)', sv.rpId || 'domaine de chaque page'),
-      ligne('Origines de l\'API', Array.isArray(sv.origines) ? sv.origines.join(', ') : 'toutes'));
+      ligne('Origines de l\'API', Array.isArray(sv.origines) ? sv.origines.join(', ') : 'toutes'),
+      t.disque ? ligne('Disque des données', `${octets(t.disque.libre)} libres sur ${octets(t.disque.total)} (${dec(t.disque.part, 1)} %)`) : null);
     remplir($('#nom-serveur'), `· serveur ${sv.version}`);
 
     const versions = Object.entries(t.socles.versions).sort((a, b) => b[1] - a[1]);
     remplir($('#versions'), versions.length ? versions.map(([v, n]) => h('li', {}, h('span', { class: 'id-socle', texte: v }), h('span', { texte: `${nombre(n)} socle${n > 1 ? 's' : ''}` })))
       : h('li', {}, h('span', { texte: 'Aucun socle n\'a encore publié sa santé.' })));
+    chargerExtrasTableau().catch(() => {});
+  }
+
+  // Les courbes de la flotte et les mises à jour par version : relues toutes les cinq minutes.
+  async function chargerExtrasTableau(forcer = false) {
+    const x = etat.extras;
+    if (!forcer && x.charge && Date.now() - x.charge < 300000) { dessinerExtras(); return; }
+    const [fl, maj] = await Promise.all([admin('GET', '/api/admin/flotte/historique?depuis=-30j').catch(() => null), admin('GET', '/api/admin/mises-a-jour').catch(() => null)]);
+    Object.assign(x, { charge: Date.now(), flotte: fl ? fl.points : [], majs: maj ? maj.versions : [] });
+    dessinerExtras();
+  }
+  function dessinerExtras() {
+    const x = etat.extras;
+    if (!$('#flotte-courbes')) return;
+    const pts = x.flotte.map(p => [Math.floor(Date.parse(p.t) / 1000), p.socles, p.enLigne, p.enDefaut, p.horsLigne]);
+    const aS = Math.floor(Date.now() / 1000), deS = aS - 30 * 86400;
+    remplir($('#flotte-courbes'), pts.length < 2 ? h('p', { class: 'aide', texte: 'Une photo de la flotte par heure : les courbes viennent après deux heures de marche du serveur.' })
+      : [miniCourbe({ points: pts }, 2, 'En ligne', v => nombre(v), deS, aS), miniCourbe({ points: pts }, 1, 'Socles connus', v => nombre(v), deS, aS),
+        miniCourbe({ points: pts }, 3, 'En défaut', v => nombre(v), deS, aS)]);
+    const liste = (titre, l) => (l.length ? h('div', { class: 'discret' }, `${titre} : `, l.map((e, i) => [i ? ', ' : '', lienSocle(e.socle), e.detail ? ` (${e.detail})` : ''])) : null);
+    remplir($('#mises-a-jour'), x.majs.length ? x.majs.map(v => h('li', { class: 'ligne-maj' },
+      h('div', {}, h('b', { class: 'id-socle', texte: v.version }), ` — ${nombre(v.actuels.length)} socle(s) dessus, ${nombre(v.validees.length)} validée(s)`,
+        v.echecs.length ? h('span', { class: 'alerte-texte', texte: `, ${nombre(v.echecs.length)} échec(s)` }) : null,
+        v.retours.length ? h('span', { class: 'alerte-texte', texte: `, ${nombre(v.retours.length)} retour(s) arrière` }) : null,
+        v.enCours.length ? `, ${nombre(v.enCours.length)} en validation` : '',
+        v.premiere ? h('span', { class: 'discret', texte: ` · du ${date(v.premiere)} au ${date(v.derniere)}` }) : null),
+      liste('Échecs', v.echecs), liste('Retours arrière', v.retours), liste('En validation', v.enCours)))
+      : h('li', {}, h('span', { texte: 'Aucune mise à jour vue par le serveur.' })));
+  }
+
+  // Chercher dans tout l'historique de tous les socles.
+  async function chercherPartout() {
+    const q = /** @type {HTMLInputElement} */ ($('#r-q')).value.trim(), source = /** @type {HTMLSelectElement} */ ($('#r-sources')).value;
+    etat.filtres.recherche = { q, source };
+    garderFiltres();
+    if (!q && !source) { remplir($('#resume-recherche'), 'Tape un ou plusieurs mots, ou choisis une source.'); vider($('#resultats-recherche')); return; }
+    const p = new URLSearchParams({ limite: '200' });
+    if (q) p.set('q', q);
+    if (source) p.set('sources', source);
+    const r = await admin('GET', `/api/admin/recherche?${p}`);
+    const socles = Object.entries(r.parSocle).sort((a, b) => b[1] - a[1]);
+    remplir($('#resume-recherche'), r.total ? `${nombre(r.total)} ligne(s) dans ${nombre(socles.length)} socle(s)${r.total > r.resultats.length ? ` — les ${nombre(r.resultats.length)} plus récentes ci-dessous` : ''}.` : 'Rien trouvé.');
+    remplir($('#resultats-recherche'), r.total ? [
+      h('p', { class: 'aide' }, socles.slice(0, 20).map(([id, n], i) => [i ? ' · ' : '', lienSocle(id), ` (${nombre(n)})`])),
+      frise(r.resultats.map(e => ({ ...e, socleLie: e.socle })), true)] : []);
   }
 
   function filtrer(liste, champTexte, filtre, recherche) {
@@ -543,7 +630,7 @@
       const detail = detailChrono(e);
       return h('li', { 'data-source': e.source, 'data-type': e.type },
         h('time', { datetime: e.t, texte: date(e.t) }),
-        h('span', {}, badge(e.source, TONS_SOURCE[e.source] || 'neutre'), ' ', h('span', { class: 'quoi', texte: quoi }),
+        h('span', {}, e.socleLie ? [lienSocle(e.socleLie), ' '] : null, badge(e.source, TONS_SOURCE[e.source] || 'neutre'), ' ', h('span', { class: 'quoi', texte: quoi }),
           e.qui && e.source !== 'client' && e.type !== 'commande' ? h('span', { class: 'discret', texte: ` · ${quiAffiche(e.qui)}` }) : null),
         detail ? h('span', { class: 'detail', texte: detail }) : null,
         json ? h('details', { class: 'json-ligne' }, h('summary', { texte: 'JSON' }),
@@ -579,7 +666,7 @@
   // source, recherche dans tout le contenu, chaque ligne lisible en JSON.
   const SOURCES_CHRONO = { tout: 'Tout', socle: 'Socle', commande: 'Commandes', client: 'Client', support: 'Support', serveur: 'Serveur', atelier: 'Atelier' };
   function etatChrono(id) {
-    if (!etat.chrono || etat.chrono.id !== id) etat.chrono = { id, source: 'tout', q: '', elements: null, suite: null, total: 0, charge: 0, plus: false };
+    if (!etat.chrono || etat.chrono.id !== id) etat.chrono = { id, source: etat.filtres.chrono || 'tout', q: '', elements: null, suite: null, total: 0, charge: 0, plus: false };
     return etat.chrono;
   }
   function parametresChrono(c, avant) {
@@ -1716,6 +1803,25 @@
       h('p', { class: 'aide', texte: 'Le coredump complet se télécharge sur la page locale du socle (/api/coredump).' }));
   }
 
+  // Ce que l'atelier sait du socle : où il en est, son lot, son rodage, son dossier.
+  const ETATS_ATELIER = { actif: 'en montage', pret: 'prêt à expédier', expedie: 'expédié', cote: 'mis de côté' };
+  const ETAPES_ATELIER = { 1: 'compte d\'appareil', 2: 'configuration', 3: 'essai de chauffe', 4: 'rodage', 5: 'étiquette et contrôle de sortie' };
+  function blocAtelier(at) {
+    const ro = at.rodage;
+    return h('div', {},
+      stat([['état', ETATS_ATELIER[at.etat] || at.etat || '—'], ['étape', at.etape ? `${at.etape} — ${ETAPES_ATELIER[at.etape] || ''}` : '—'], ['lot', at.lot || '—'],
+        ['contrôles manuels', at.controles ? `faits le ${date(at.controles.t)}${at.controles.par ? ` par ${at.controles.par}` : ''}` : 'non faits'],
+        ['rodage', !ro ? '—' : ro.verdict ? `${ro.verdict.ok ? 'réussi' : 'échoué'} le ${date(ro.verdict.t)}` : ro.debut ? `en cours depuis le ${date(ro.debut)}` : '—'],
+        ['contrôle de sortie', !at.sortie ? '—' : at.sortie.ok === true ? 'conforme' : at.sortie.ok === false ? `${at.sortie.ecarts} écart(s)` : 'non fait'],
+        ['dossier de fabrication', `${nombre(at.dossier)} ligne(s)`]]),
+      ro && ro.verdict ? h('p', { class: 'aide', texte: `Verdict du rodage : ${ro.verdict.texte}` }) : null,
+      at.echec ? h('p', { class: 'erreur-code', texte: `Échec à l'étape ${at.echec.etape} : ${at.echec.texte}` }) : null,
+      at.derniere ? h('p', { class: 'discret', texte: `Dernière ligne du dossier (${date(at.derniere.t)}) : ${at.derniere.texte}` }) : null,
+      h('div', { class: 'boutons' },
+        at.lien ? h('a', { class: 'btn btn-secondaire btn-petit', href: at.lien, target: '_blank', rel: 'noopener', texte: 'Ouvrir dans l\'Atelier' }) : null,
+        h('button', { type: 'button', class: 'btn btn-secondaire btn-petit', 'data-source-chrono': 'atelier', texte: 'Le dossier dans la chronologie' })));
+  }
+
   async function ficheSocle(id, ouvrir = true) {
     const x = await admin('GET', `/api/admin/socles/${id}`);
     etat.fiche = { type: 'socle', id };
@@ -1723,6 +1829,8 @@
     const corps = ouvrirFiche(id);
     const sa = x.sante || {};
     corps.append(
+      h('p', { class: 'entete-impression', texte: `Socle ${id} — fiche imprimée le ${new Date().toLocaleString('fr-FR')} depuis la console (serveur ${etat.tableau ? etat.tableau.serveur.version : ''})` }),
+      h('div', { class: 'boutons sans-impression' }, h('button', { type: 'button', class: 'btn btn-fantome btn-petit', 'data-action': 'imprimer-fiche', texte: 'Imprimer la fiche (ou PDF)' })),
       badgesSocle(x),
       stat([
         ['vu', depuis(x.vu)],
@@ -1744,6 +1852,9 @@
       section('Câblage, en direct', schemaCablage(x)),
       section('Historique', grapheSocle(id),
         x.historique ? h('p', { class: 'discret', texte: `Gardé par le serveur : ${nombre(x.historique.jours)} jour(s), ${octets(x.historique.octets)} sur le disque.` }) : null),
+      x.atelier ? section('Atelier', blocAtelier(x.atelier)) : null,
+      x.tendances && x.tendances.length ? section('Tendances (avant la panne)', h('ul', { class: 'liste-actions' }, x.tendances.map(tn => h('li', {},
+        h('span', {}, badge(tn.gravite, tn.gravite === 'normale' ? 'warn' : 'neutre'), ' ', tn.texte))))) : null,
       sa.plantage || sa.avantRedemarrage ? section('Dernier plantage', blocPlantage(sa)) : null,
       sa.plantages ? section(`Plantages gardés par le socle (${sa.plantages})`,
         h('div', { class: 'plantages-socle', 'data-id': id }, h('p', { class: 'aide', texte: 'Les cinq derniers : heure, durée de marche, ce que faisait le socle, cause. Lus au socle, sans son code.' }),
@@ -2227,6 +2338,18 @@
         if (g.boite && g.boite.isConnected) dessinerGraphe(g);
       } else dire(`Rapatriement : ${t ? t.erreur || t.etat : 'sans réponse'}.`);
     },
+    // La fiche seule, telle qu'affichée (courbes, chronologie lue, sections ouvertes).
+    async 'imprimer-fiche'() {
+      document.body.classList.add('impression');
+      for (const d of $$('#fiche details:not(.json-ligne)')) { d.dataset.avantImpression = String(d.open); d.open = true; }
+      const fin = () => {
+        document.body.classList.remove('impression');
+        for (const d of $$('#fiche details:not(.json-ligne)')) { if (d.dataset.avantImpression === 'false') d.open = false; delete d.dataset.avantImpression; }
+        window.removeEventListener('afterprint', fin);
+      };
+      window.addEventListener('afterprint', fin);
+      window.print();
+    },
     async 'chrono-plus'() {
       const c = etat.chrono;
       if (!c || !c.suite) return;
@@ -2375,6 +2498,7 @@
     if (el.dataset.filtre) {
       const groupe = /** @type {HTMLElement} */ (el.closest('[data-filtres]')).dataset.filtres;
       etat.filtres[groupe] = el.dataset.filtre;
+      garderFiltres();
       for (const b of el.parentElement.querySelectorAll('[data-filtre]')) b.setAttribute('aria-pressed', String(b === el));
       if (groupe === 'demandes') chargerSupport().catch(echec);
       else (groupe === 'socles' ? vueSocles : vueComptes)();
@@ -2404,8 +2528,11 @@
       const c = etat.chrono;
       if (!c) return;
       c.source = el.dataset.sourceChrono;
+      etat.filtres.chrono = c.source;
+      garderFiltres();
       c.plus = false;
-      chargerChrono(c).then(() => dessinerChrono(c)).catch(echec);
+      const dehors = c.boite && !c.boite.contains(el);
+      chargerChrono(c).then(() => { dessinerChrono(c); if (dehors && c.boite) c.boite.scrollIntoView({ block: 'start' }); }).catch(echec);
       return;
     }
     if (el.dataset.demande && !el.dataset.action) { ficheDemande(el.dataset.demande).catch(echec); return; }
@@ -2448,6 +2575,8 @@
         await chargerSuivi();
         await ouvrirSuivi(id);
       }).catch(echec);
+    } else if (f.id === 'form-recherche') {
+      chercherPartout().catch(echec);
     } else if (f.dataset.form === 'chrono-chercher') {
       const c = etat.chrono;
       if (!c) return;
@@ -2551,7 +2680,7 @@
   let minuteurRecherche = null;
   document.addEventListener('input', e => {
     const id = /** @type {HTMLElement} */ (e.target).id;
-    if (id === 'f-socles') vueSocles();
+    if (id === 'f-socles') { etat.filtres.texteSocles = /** @type {HTMLInputElement} */ ($('#f-socles')).value; garderFiltres(); vueSocles(); }
     else if (id === 'f-comptes') vueComptes();
     else if (id === 'f-journal') { clearTimeout(minuteurRecherche); minuteurRecherche = setTimeout(() => chargerJournal().catch(echec), 300); }
   });

@@ -216,6 +216,31 @@ la première —, `atelier`, `rodage`). Aucun secret (ni coffre, ni code, ni mot
 d'appareil), comptes des clients pseudonymisés ; noté au journal d'audit. Ouvert au rôle
 support.
 
+## Avant la panne, et la flotte entière
+
+**Tendances.** Toutes les demi-heures, le serveur compare pour chaque socle les trois
+derniers jours aux sept d'avant (historique à la minute, chronologie) : tapis qu'il faut
+alimenter de plus en plus pour tenir la consigne, zone qui tient de moins en moins sa consigne
+à ±1 °C, signal Wi-Fi qui baisse, mémoire qui baisse cinq jours de suite (fuite), hors ligne
+de plus en plus souvent, défaut ou dérive à répétition, redémarrages anormaux, chutes de
+tension. Elles entrent à « À regarder » (marquées « tendance ») et à la fiche du socle ; il
+faut assez de mesures des deux côtés pour qu'un socle tout juste branché ne déclenche rien.
+
+**Disque.** Le tableau de bord donne la place libre du disque des données ; sous 10 % ou 1 Go,
+« À regarder » le dit (urgent sous 300 Mo, où le suivi complet s'arrête déjà de lui-même).
+
+**Chercher partout** (`GET /api/admin/recherche?q&sources&depuis&jusqua&limite`) : la
+chronologie de tous les socles à la fois, les 500 lignes les plus récentes au plus, avec le
+nombre de lignes par socle ; un identifiant de socle rend toute sa chronologie.
+
+**Mises à jour par version** (`GET /api/admin/mises-a-jour`) : pour chaque version du
+firmware, les socles qui l'ont, ceux qui l'ont validée, ceux en échec ou revenus en arrière
+(dernière étape vue pour chacun), et quand.
+
+**La flotte au fil du temps** (`GET /api/admin/flotte/historique?depuis`) : une photo par
+heure (socles connus, en ligne, hors ligne, en défaut, versions, comptes, socles suivis) dans
+`donnees/flotte-historique.ndjson`, gardée comme l'historique ; courbes du tableau de bord.
+
 ## Coffre des secrets
 
 Le poste de l'atelier qui monte un socle verse au serveur ce que lui seul connaissait : mot de
@@ -530,6 +555,10 @@ donnees/
   support/demandes.json             demandes, messages, notes internes et relances
   support/reponses.json             réponses types de l'équipe
   evenements/<id>/AAAA-MM.ndjson    ce que chaque socle a vécu, ses commandes, plantages et notifications (chronologie, alertes)
+  flotte.json                       dernière santé, statut et zones de chaque socle (relu au démarrage)
+  flotte-historique.ndjson          une photo de la flotte par heure (tableau de bord)
+  coffre.json                       secrets des socles versés par l'atelier, chiffrés (0600)
+  atelier/dossiers/<id>.ndjson      dossier de fabrication de chaque socle, sans plafond
   atelier.json                      registre de l'atelier (fiches de montage, lots, Wi-Fi du banc chiffré) ; aucun secret de socle
   suivi/config.json                 socles en suivi complet (prototype, bêta-test)
   suivi/<id>/AAAA-MM-JJ.ndjson      tout ce qu'un socle suivi a échangé, une entrée par ligne (.gz après deux jours), sans secret

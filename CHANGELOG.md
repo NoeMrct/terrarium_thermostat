@@ -48,6 +48,19 @@ serveur d'avant ignorent ce qu'il ajoute.
   de fabrication. Filtres par source, recherche dans tout le contenu (sans accents), pages
   « Plus ancien », chaque ligne lisible en JSON, export NDJSON. Remplace la frise (400 lignes)
   dans la fiche du socle ; les repères de la courbe viennent de la chronologie de la période.
+- **Serveur et console, alertes de tendance** : ce qui glisse avant de tomber en panne (tapis
+  qu'il faut alimenter de plus en plus, consigne de moins en moins tenue, signal qui baisse,
+  mémoire qui fuit, hors ligne, défauts, dérives, plantages ou chutes de tension à répétition),
+  à « À regarder » et dans la fiche du socle.
+- **Console, tableau de bord** : place libre du disque (alerte sous 10 % ou 1 Go), courbes de
+  la flotte sur 30 jours (une photo par heure), mises à jour version par version (validées,
+  échecs, retours arrière, par socle), et **recherche dans tout l'historique** de tous les
+  socles. Filtres, recherches et onglet gardés le temps de l'onglet du navigateur.
+- **Console et Atelier reliés** : la fiche d'un socle résume ce que l'atelier sait de lui
+  (étape, lot, contrôles, rodage et verdict, contrôle de sortie, dossier) avec un lien vers la
+  page Atelier ; la page Atelier ouvre la fiche du socle dans la console
+  (`/console/#socle=terra…`).
+- **Console, fiche imprimable** : la fiche seule, telle qu'affichée, en PDF ou sur papier.
 - **Serveur, plantages archivés** : relus au socle une minute après chaque redémarrage (et à
   chaque lecture depuis la console), chacun entre une fois à la chronologie, daté de son dernier
   signe de vie : rien ne se perd quand le socle en garde de plus récents.

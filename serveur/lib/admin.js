@@ -29,7 +29,7 @@ const R_SOCLE = /^\/api\/admin\/socles\/(terra[0-9A-Za-z]{6})(\/historique(?:\/r
 // Ce qu'un compte « support » peut faire : lire la flotte, les rapports et le
 // journal, et tout ce qui touche aux demandes et aux accès ouverts.
 const PERMIS_SUPPORT = [
-  ['GET', /^\/api\/admin\/(moi|tableau|socles|rapports|audit)$/],
+  ['GET', /^\/api\/admin\/(moi|tableau|socles|rapports|audit|recherche|mises-a-jour|flotte\/historique)$/],
   ['GET', /^\/api\/admin\/socles\/terra[0-9A-Za-z]{6}(\/historique|\/frise|\/chronologie|\/tout|\/plantages)?$/],
   // Redemander au socle les minutes que le serveur n'a pas eues : une lecture.
   ['*', /^\/api\/admin\/socles\/terra[0-9A-Za-z]{6}\/historique\/rapatrier$/],
@@ -130,8 +130,20 @@ class Admin {
         acces: [...a.support.acces.keys()].filter(id => a.support.accesActif(id)).length,
         relancesDues: [...a.support.demandes.values()].filter(d => d.relance && Date.parse(d.relance.quand) <= a.support.maintenant()).length } : null,
       suivi: a.suivi ? { socles: Object.keys(a.suivi.config.socles).length } : null,
+      disque: this.disque(),
       alertes: this.alertes(socles)
     };
+  }
+
+  // La place sur le disque des données (et ce que l'historique y prend) : sous
+  // 10 % ou 1 Go libres, « À regarder » le dit ; sous 300 Mo, c'est urgent
+  // (le suivi complet s'arrête déjà de lui-même).
+  disque() {
+    const a = this.api;
+    let d;
+    try { d = fs.statfsSync(a.o.donnees); } catch (e) { return null; }
+    const total = d.blocks * d.bsize, libre = d.bavail * d.bsize;
+    return { total, libre, part: total ? Math.round((1000 * libre) / total) / 10 : null };
   }
 
   // Alertes proactives : ce que l'état général dit, sans ouvrir d'accès. Du
@@ -158,6 +170,19 @@ class Admin {
       const sante = (a.broker.flotte[s.id] || {}).sante || {};
       if (s.enLigne && typeof sante.heapMin === 'number' && sante.heapMin < 30000) pousser('memoire', 'faible', `mémoire au plus bas : ${Math.round(sante.heapMin / 1024)} Ko`);
     }
+    // Ce qui glisse avant de tomber en panne (lib/tendances.js, recalculé toutes les demi-heures).
+    if (a.tendances) {
+      for (const s of socles) {
+        for (const x of a.tendances.pour(s.id)) {
+          alertes.push({ socle: s.id, type: x.type, gravite: x.gravite, texte: x.texte, depuis: null, demande: demandeOuverte(s.id), proprietaires: s.proprietaires.length, tendance: true });
+        }
+      }
+    }
+    const d = this.disque();
+    if (d && (d.libre < 1073741824 || d.part < 10)) {
+      alertes.push({ socle: null, type: 'disque', gravite: d.libre < 314572800 ? 'urgente' : 'normale', depuis: null, demande: null, proprietaires: 0,
+        texte: `disque du serveur : ${Math.round(d.libre / 1048576)} Mo libres sur ${Math.round(d.total / 1073741824)} Go (${d.part} %)` });
+    }
     const ordre = { urgente: 0, normale: 1, faible: 2 };
     return alertes.sort((x, y) => ordre[x.gravite] - ordre[y.gravite]);
   }
@@ -168,7 +193,7 @@ class Admin {
   // mises à jour), les commandes reçues et sa réponse, ce qu'on a fait sonner
   // chez ses propriétaires, les gestes du client, du support et du serveur,
   // les messages et notes des demandes, son dossier de fabrication.
-  elementsChrono(id) {
+  elementsChrono(id, { audit = null } = {}) {
     const a = this.api, elements = [];
     if (a.evenements) {
       for (const e of a.evenements.lire(id, { limite: Infinity })) {
@@ -176,7 +201,7 @@ class Admin {
         elements.push({ t, source: SOURCE_EVENEMENT[type] || 'socle', type, qui: type === 'commande' ? details.qui || null : null, details });
       }
     }
-    for (const e of a.audit.lire({ limite: Infinity, filtre: x => x.cible === id })) {
+    for (const e of audit || a.audit.lire({ limite: Infinity, filtre: x => x.cible === id })) {
       elements.push({ t: e.t, source: e.qui === 'titulaire' ? 'client' : (e.qui === 'serveur' ? 'serveur' : 'support'), type: e.action, qui: e.qui, details: e.details || null, audit: e.n });
     }
     if (a.support) {
@@ -224,6 +249,80 @@ class Admin {
       suite = `${der}~${k}`;
     }
     return { elements: page.map(({ texte, ...e }) => e), total: tout.length, suite };
+  }
+
+  // Ce que l'atelier sait du socle, pour la fiche de la console : où il en est,
+  // son lot, ses contrôles, son rodage et son verdict, son dossier, et le lien
+  // pour l'ouvrir dans la page Atelier.
+  resumeAtelier(id) {
+    const at = this.api.atelier;
+    const s = at ? at.socle(id) : null;
+    if (!s) return null;
+    const lot = s.lot && at.d.lots[s.lot] ? at.d.lots[s.lot].nom || s.lot : s.lot || null;
+    const dossier = at.dossierDe(id);
+    const r = s.rodage && typeof s.rodage === 'object' ? s.rodage : null;
+    return { etat: s.etat || null, etape: s.etape || null, lot, monte: s.cree || s.debut || null, maj: s.recu || null, par: s.par || null,
+      controles: s.controles ? { t: s.controles.t || null, par: s.controles.par || null } : null,
+      sortie: s.sortie ? { t: s.sortie.t || null, ok: s.sortie.ok === undefined ? null : s.sortie.ok, ecarts: Array.isArray(s.sortie.ecarts) ? s.sortie.ecarts.length : 0 } : null,
+      rodage: r ? { debut: r.debut || null, fin: r.fin || null, verdict: r.verdict || null, incidents: Array.isArray(r.incidents) ? r.incidents.length : 0,
+        rapport: r.rapport ? { problemes: r.rapport.problemes || [], couverture: r.rapport.couverture, zones: r.rapport.zones } : null } : null,
+      echec: s.echec || null, dossier: dossier.length, derniere: dossier.length ? dossier[dossier.length - 1] : null,
+      lien: at.alertes && at.alertes.lien ? `${at.alertes.lien}#${id}` : null };
+  }
+
+  // Chercher dans tout l'historique de tous les socles (même filtres que la
+  // chronologie) : les lignes les plus récentes d'abord, et combien par socle.
+  recherche(o) {
+    const a = this.api;
+    const auditParCible = new Map();
+    for (const e of a.audit.lire({ limite: Infinity, filtre: x => /^terra[0-9A-Za-z]{6}$/.test(String(x.cible || '')) })) {
+      if (!auditParCible.has(e.cible)) auditParCible.set(e.cible, []);
+      auditParCible.get(e.cible).push(e);
+    }
+    const ids = new Set([...this.socles().map(s => s.id), ...auditParCible.keys()]);
+    const tous = [], parSocle = {};
+    const mots = pourChercher(o.q || '').split(/\s+/).filter(Boolean).slice(0, 8);
+    for (const id of ids) {
+      if (!mots.length && !o.sources) continue;        // rien à chercher : pas de liste de tout
+      const idTrouve = mots.length && mots.every(m => pourChercher(id).includes(m));
+      for (const e of this.elementsChrono(id, { audit: auditParCible.get(id) || [] })) {
+        if ((o.sources && !o.sources.has(e.source)) || (o.depuis && e.t < o.depuis) || (o.jusqua && e.t > o.jusqua)) continue;
+        if (mots.length && !idTrouve && !mots.every(m => pourChercher(`${e.texte} ${LIBELLES_CHRONO[e.type] || ''}`).includes(m))) continue;
+        const ligne = { socle: id, ...e };
+        delete ligne.texte;
+        tous.push(ligne);
+        parSocle[id] = (parSocle[id] || 0) + 1;
+      }
+    }
+    tous.sort((x, y) => (x.t < y.t ? 1 : x.t > y.t ? -1 : 0));
+    return { resultats: tous.slice(0, o.limite), total: tous.length, parSocle };
+  }
+
+  // Les mises à jour de la flotte, version par version : qui y est, qui l'a
+  // validée, qui a échoué ou est revenu en arrière (dernière étape vue pour
+  // chaque socle), et quand.
+  misesAJour() {
+    const a = this.api, versions = new Map();
+    const v = n => versions.get(n) || versions.set(n, { version: n, actuels: [], parSocle: new Map(), premiere: null, derniere: null }).get(n);
+    for (const s of this.socles()) {
+      if (s.version) v(s.version).actuels.push(s.id);
+      if (!a.evenements) continue;
+      for (const e of a.evenements.lire(s.id, { limite: Infinity }).reverse()) {
+        if (e.type !== 'maj' || !e.version || e.version === '?') continue;
+        const x = v(String(e.version).slice(0, 20));
+        x.parSocle.set(s.id, { socle: s.id, etape: e.etape, t: e.t, detail: e.detail || null });
+        if (!x.premiere || e.t < x.premiere) x.premiere = e.t;
+        if (!x.derniere || e.t > x.derniere) x.derniere = e.t;
+      }
+    }
+    const nombres = t => String(t).split(/[.-]/).map(n => parseInt(n, 10) || 0);
+    const comparer = (x, y) => { const p = nombres(x), q = nombres(y); for (let i = 0; i < Math.max(p.length, q.length); i++) if ((p[i] || 0) !== (q[i] || 0)) return (p[i] || 0) - (q[i] || 0); return 0; };
+    return [...versions.values()].sort((x, y) => comparer(y.version, x.version)).map(x => {
+      const l = [...x.parSocle.values()];
+      return { version: x.version, actuels: x.actuels, premiere: x.premiere, derniere: x.derniere,
+        validees: l.filter(e => e.etape === 'validee'), enCours: l.filter(e => e.etape === 'en validation'),
+        echecs: l.filter(e => e.etape === 'echec'), retours: l.filter(e => e.etape === 'retour arriere') };
+    });
   }
 
   // Les paramètres d'une lecture de la chronologie, depuis l'adresse.
@@ -329,6 +428,16 @@ class Admin {
 
     // --- socles ---
     if (methode === 'GET' && chemin === '/api/admin/socles') return a.json(res, 200, { socles: this.socles() });
+    if (methode === 'GET' && chemin === '/api/admin/recherche') {
+      const o = this.optionsChrono(url);
+      if (!o.q.trim() && !o.sources) return a.erreur(res, 400, 'q : les mots à chercher');
+      return a.json(res, 200, this.recherche({ ...o, limite: Math.min(o.limite, 500) }));
+    }
+    if (methode === 'GET' && chemin === '/api/admin/mises-a-jour') return a.json(res, 200, { versions: this.misesAJour() });
+    if (methode === 'GET' && chemin === '/api/admin/flotte/historique') {
+      const depuis = lireInstant(url.searchParams.get('depuis'), Date.now() - 30 * 86400000);
+      return a.json(res, 200, { points: a.flotteHistorique ? a.flotteHistorique.lire(depuis) : [] });
+    }
     const mS = R_SOCLE.exec(chemin);
     if (mS) {
       const id = mS[1];
@@ -343,6 +452,8 @@ class Admin {
           suivi: a.suivi && a.suivi.estSuivi(id) ? a.suivi.config.socles[id] : null,
           coffre: a.atelier && a.atelier.coffre ? a.atelier.coffre.resume(id) : null,
           rapatriement: a.rapatriement ? a.rapatriement.etat(id) : null,
+          tendances: a.tendances ? a.tendances.aJour(id) : [],
+          atelier: this.resumeAtelier(id),
           historique: { octets: a.historique.octets(id), jours: a.historique.jours(id).length },
           demandes: a.support ? [...a.support.demandes.values()].filter(d => d.socle === id).map(d => ({ n: d.n, statut: d.statut, gravite: d.gravite, cree: d.cree })) : [] });
       }

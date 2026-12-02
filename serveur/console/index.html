@@ -95,6 +95,36 @@
         <ul id="versions" class="liste-simple"></ul>
       </div>
     </div>
+    <div class="grille-console mt">
+      <div class="carte">
+        <h3 id="t-flotte-courbes">La flotte, 30 jours</h3>
+        <div id="flotte-courbes" class="mini-courbes" aria-labelledby="t-flotte-courbes"></div>
+      </div>
+      <div class="carte">
+        <h3>Mises à jour, version par version</h3>
+        <ul id="mises-a-jour" class="liste-simple"></ul>
+      </div>
+    </div>
+    <div class="carte mt">
+      <h3 id="t-recherche">Chercher dans tout l'historique</h3>
+      <form id="form-recherche" class="dates-graphe" novalidate>
+        <label for="r-q" class="sr-only">Mots à chercher, dans tous les socles</label>
+        <input id="r-q" type="search" class="champ-filtre" placeholder="WATCHDOG, sonde absente, consigne, terraA1…" autocomplete="off" spellcheck="false">
+        <label for="r-sources" class="sr-only">Source</label>
+        <select id="r-sources">
+          <option value="">Toutes les sources</option>
+          <option value="socle">Socle</option>
+          <option value="commande">Commandes</option>
+          <option value="client">Client</option>
+          <option value="support">Support</option>
+          <option value="serveur">Serveur</option>
+          <option value="atelier">Atelier</option>
+        </select>
+        <button type="submit" class="btn btn-secondaire btn-petit">Chercher</button>
+      </form>
+      <p id="resume-recherche" class="discret" role="status"></p>
+      <div id="resultats-recherche"></div>
+    </div>
   </section>
 
   <section id="v-support" class="vue-console" aria-labelledby="t-support" hidden>
