@@ -2,9 +2,10 @@
 
 ## Signaler une faille
 
-Un problème de sécurité ne se signale pas dans une issue publique : utilisez
-**Security → Report a vulnerability** sur le dépôt GitHub (avis de sécurité
-privé). Décrivez ce qui est affecté (firmware, application, interface locale,
+Un problème de sécurité ne se signale pas dans une issue publique : écrivez à
+**security@exotic-world.fr**, ou utilisez **Security → Report a vulnerability**
+sur le dépôt GitHub (avis de sécurité privé). La même adresse est publiée dans
+`https://app.exotic-world.fr/.well-known/security.txt` (RFC 9116). Décrivez ce qui est affecté (firmware, application, interface locale,
 protocole MQTT), comment reproduire, et ce qu'un attaquant obtiendrait. Une
 réponse est donnée sous une semaine ; un correctif publié est crédité à son
 auteur s'il le souhaite.
@@ -62,5 +63,5 @@ auteur s'il le souhaite.
 Un correctif de sécurité est publié comme une release ordinaire (étiquette,
 binaires attestés, notes) et annoncé dans un avis de sécurité GitHub. Pour un
 produit vendu, le Cyber Resilience Act attend un engagement de durée de support
-et une adresse de notification : `docs/conformite.md` liste ce qu'il reste à
-renseigner ici avant la mise sur le marché.
+et une adresse de notification (security@exotic-world.fr) : `docs/conformite.md`
+liste ce qu'il reste à renseigner ici avant la mise sur le marché.

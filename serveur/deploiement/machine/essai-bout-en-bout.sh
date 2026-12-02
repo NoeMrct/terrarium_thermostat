@@ -49,6 +49,15 @@ if [ "$(curl -s -o /dev/null -w '%{http_code}' --resolve "$DOMAINE:80:127.0.0.1"
    [ "$(curl -s -o /dev/null -w '%{http_code}' --resolve "$DOMAINE:80:127.0.0.1" "http://$DOMAINE/api/infos")" = 308 ]; then
   ok "http:// redirige vers https://"
 else ko "redirection de http:// vers https://"; fi
+# Les alias (ancien nom, gardé pour les socles qui y sont réglés) : même API,
+# même MQTT, certificat valable pour chacun.
+IFS=, read -ra NOMS_ALIAS <<< "${ALIAS:-}"
+for a in "${NOMS_ALIAS[@]}"; do
+  if curl -fsS --resolve "$a:443:127.0.0.1" -o /dev/null "https://$a/api/infos"; then ok "alias $a : API en HTTPS, certificat valide"; else ko "alias $a : API en HTTPS"; fi
+  if timeout 20 openssl s_client -connect 127.0.0.1:8883 -servername "$a" -verify_hostname "$a" -verify_return_error -brief </dev/null >/dev/null 2>&1; then
+    ok "alias $a : MQTT chiffré (8883), certificat valide"
+  else ko "alias $a : MQTT chiffré (8883)"; fi
+done
 
 trap retirer EXIT
 if REPONSE=$(api POST /api/admin/appareils "{\"id\":\"$ID\"}"); then

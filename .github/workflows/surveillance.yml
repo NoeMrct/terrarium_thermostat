@@ -17,7 +17,10 @@ on:
 permissions: {}
 
 env:
-  SERVEUR: exotic-world.duckdns.org
+  SERVEUR: api.exotic-world.fr
+  # Ancien nom, gardé tant que des socles y sont réglés (firmware sans
+  # changement de serveur à distance) : même machine, même certificat.
+  ANCIEN: exotic-world.duckdns.org
 
 jobs:
   serveur:
@@ -30,7 +33,16 @@ jobs:
       - name: MQTT chiffré des socles (port 8883)
         run: |
           for _ in 1 2 3; do
-            if timeout 20 openssl s_client -connect "$SERVEUR:8883" -servername "$SERVEUR" \
+            if timeout 20 openssl s_client -connect "$SERVEUR:8883" -servername "$SERVEUR" -verify_hostname "$SERVEUR" \
+                 -verify_return_error -brief </dev/null; then exit 0; fi
+            sleep 30
+          done
+          exit 1
+
+      - name: MQTT des socles réglés sur l'ancien nom (port 8883)
+        run: |
+          for _ in 1 2 3; do
+            if timeout 20 openssl s_client -connect "$ANCIEN:8883" -servername "$ANCIEN" -verify_hostname "$ANCIEN" \
                  -verify_return_error -brief </dev/null; then exit 0; fi
             sleep 30
           done

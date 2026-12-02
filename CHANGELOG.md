@@ -8,6 +8,12 @@ affiche le commit dont elle est issue.
 ## [Non publié]
 
 ### Ajouté
+- **Serveur, plusieurs noms** : `installer.sh` accepte `--alias` (autres noms servis comme le
+  domaine, en HTTPS et en MQTT 8883, sous un seul certificat), `--origines` (origines autorisées en
+  plus de l'application), `--rp-id` (domaine des clés d'accès) et `--expediteur` (adresse
+  d'expédition des e-mails) ; tout est retenu dans `/opt/terrarium/parametres`.
+  `essai-bout-en-bout.sh` essaie aussi chaque alias.
+- `app/.well-known/security.txt` (RFC 9116) : signaler une faille à security@exotic-world.fr.
 - **Atelier, socles déjà en ligne sur le 12 V repris sans USB** : un socle déjà réglé (monté ici
   ou ailleurs, réparé, de retour, resté à l'étape 1 d'un second passage) rejoint le serveur dès
   qu'on rebranche son 12 V. La page le détecte (« 1 socle en ligne sur le 12 V, hors du banc »,
@@ -38,6 +44,15 @@ affiche le commit dont elle est issue.
   redémarrage du socle, il fallait la console USB pour le lever.
 
 ### Modifié
+- **Adresses définitives (exotic-world.fr)** : l'application et l'atelier sur
+  https://app.exotic-world.fr (l'ancienne adresse Netlify y renvoie, les étiquettes déjà
+  imprimées aussi), le serveur sur https://api.exotic-world.fr. Les socles déjà réglés sur
+  exotic-world.duckdns.org y restent servis, sous le même certificat. Les clés d'accès se lient
+  à exotic-world.fr, les mêmes dans l'application et la console : celles créées avant ne
+  marchent plus, on se reconnecte par code puis on en crée une. Mentions légales et
+  confidentialité : nouvelle adresse du serveur et contact@exotic-world.fr ; `SECURITY.md` :
+  security@exotic-world.fr. La surveillance vise api.exotic-world.fr et vérifie aussi le MQTT
+  de l'ancien nom.
 - **Atelier, installation du firmware dans la fiche, en français** : le moteur d'ESP Web Tools
   (copie vérifiée, inchangée) écrit la carte sans ouvrir sa fenêtre en anglais. Une carte vierge
   est effacée d'abord, un socle identifié garde ses réglages et son code d'appairage. Une

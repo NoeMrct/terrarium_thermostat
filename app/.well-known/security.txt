@@ -1,0 +1,8 @@
+# Exotic World — socle chauffant connecté (firmware, application, serveur).
+# Politique : https://github.com/NoeMrct/terrarium_thermostat/blob/main/SECURITY.md
+Contact: mailto:security@exotic-world.fr
+Contact: https://github.com/NoeMrct/terrarium_thermostat/security/advisories/new
+Expires: 2027-11-30T23:00:00.000Z
+Preferred-Languages: fr, en
+Canonical: https://app.exotic-world.fr/.well-known/security.txt
+Policy: https://github.com/NoeMrct/terrarium_thermostat/blob/main/SECURITY.md

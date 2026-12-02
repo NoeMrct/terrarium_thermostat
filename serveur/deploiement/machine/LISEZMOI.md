@@ -58,19 +58,23 @@ machine est arrêtée puis relancée, pas à un simple redémarrage.
 - Une machine Ubuntu 24.04 joignable sur les ports 80, 443 et 8883 (chez
   Google Cloud : la règle de pare-feu `terrarium-entrees` et le tag
   `terrarium`).
-- Un nom qui pointe sur son IP publique, par exemple un sous-domaine DuckDNS
-  gratuit (`exotic-world.duckdns.org`).
-- L'adresse de l'application (`https://soclechauffant.netlify.app`) : seule
-  origine autorisée de l'API, et domaine des clés d'accès (`RP_ID`).
+- Un nom qui pointe sur son IP publique : chez Exotic World, `api.exotic-world.fr`,
+  un CNAME vers le sous-domaine DuckDNS gratuit `exotic-world.duckdns.org`, que
+  la machine tient à jour (l'IP change si elle est arrêtée puis relancée).
+- L'adresse de l'application (`https://app.exotic-world.fr`) : origine autorisée
+  de l'API, et domaine des clés d'accès (`RP_ID`) si `--rp-id` ne dit pas autre
+  chose.
 
 ## Installer
 
 ```sh
 sudo git clone https://github.com/NoeMrct/terrarium_thermostat /opt/terrarium/depot
 sudo bash /opt/terrarium/depot/serveur/deploiement/machine/installer.sh \
-  --domaine exotic-world.duckdns.org \
-  --site https://soclechauffant.netlify.app --email vous@exemple.fr \
-  --nom "Exotic World"                                         # nom d'expéditeur des e-mails
+  --domaine api.exotic-world.fr --alias exotic-world.duckdns.org \
+  --site https://app.exotic-world.fr \
+  --origines https://api.exotic-world.fr,https://soclechauffant.netlify.app \
+  --rp-id exotic-world.fr --email vous@exemple.fr \
+  --nom "Exotic World" --expediteur support@exotic-world.fr  # expéditeur des e-mails
 sudo bash /opt/terrarium/regler-smtp.sh <identifiant SMTP>    # la clé est demandée sans écho
 sudo bash /opt/terrarium/regler-duckdns.sh exotic-world        # facultatif, le jeton est demandé sans écho
 sudo bash /opt/terrarium/essai-bout-en-bout.sh
@@ -83,6 +87,23 @@ envoie alors un caractère de contrôle), la clé peut venir du presse-papiers :
 Read-Host "Copie la clé, puis Entrée" | Out-Null
 (Get-Clipboard).Trim() | ssh <machine> "sudo bash /opt/terrarium/regler-smtp.sh <identifiant SMTP>"
 ```
+
+- `--alias` : autres noms servis comme `--domaine` (HTTPS et MQTT 8883, un seul
+  certificat pour tous). On y garde l'ancien nom tant que des socles y sont
+  réglés : le firmware ne sait pas encore changer de serveur à distance.
+- `--origines` : origines autorisées en plus de `--site`. La console servie sur
+  `--domaine` doit y être pour y créer des clés d'accès.
+- `--rp-id` : domaine des clés d'accès, `--site` ou un domaine parent.
+  `exotic-world.fr` vaut pour l'application et la console. Le changer rend
+  inutilisables les clés déjà créées (on se reconnecte par code, puis on en
+  crée une nouvelle).
+- `--expediteur` : adresse d'expédition des e-mails, à la place de `--email`.
+  Son domaine doit être authentifié chez le fournisseur SMTP (Brevo : Senders,
+  Domains), sinon les codes de connexion ne partent plus.
+
+Ces réglages sont gardés dans `/opt/terrarium/parametres` : `mettre-a-jour.sh`
+les reprend. Pour en changer un seul, relancer `installer.sh` avec ce seul
+paramètre.
 
 `installer.sh` installe Docker, écrit `/opt/terrarium` (fichiers ci-dessous),
 engendre le jeton d'administration, construit l'image, démarre le serveur et
@@ -107,7 +128,7 @@ l'application publiée : « Se connecter » mène droit au compte.
 | `/opt/terrarium/acme/acme.json` | certificats |
 | volume Docker `terrarium_donnees` | données du serveur : comptes, historique, journal d'audit, support |
 | `/opt/terrarium/sauvegardes` | archives de chaque nuit, 14 jours |
-| `/opt/terrarium/parametres` | domaine, application, e-mail, nom d'expéditeur |
+| `/opt/terrarium/parametres` | domaine et alias, application et autres origines, domaine des clés, e-mail, expéditeur |
 
 ## Au quotidien
 
