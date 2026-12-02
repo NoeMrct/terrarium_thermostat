@@ -225,7 +225,9 @@ test('serveur : exports, rapatriement depuis la console, flotte relue, redémarr
 
   await t.test('exports : CSV d\'un tableur, NDJSON, sans plafond ; JSON qui dit son format', async () => {
     const a = Math.floor(Date.now() / 1000) + 5;
-    const j = await appel(s.port, 'GET', `/api/socles/${id}/historique?depuis=${a - 3600}&jusqua=${a}`, undefined, jeton);
+    // L'application d'un propriétaire demande les quatorze colonnes ; sans cela, les cinq d'avant.
+    assert.equal((await appel(s.port, 'GET', `/api/socles/${id}/historique?depuis=${a - 3600}&jusqua=${a}`, undefined, jeton)).donnees.format.length, 5);
+    const j = await appel(s.port, 'GET', `/api/socles/${id}/historique?depuis=${a - 3600}&jusqua=${a}&colonnes=toutes`, undefined, jeton);
     assert.equal(j.status, 200);
     assert.equal(j.donnees.format.length, 14);
     assert.equal(typeof j.donnees.colonnes.chauffe1, 'string', 'chaque colonne décrite');

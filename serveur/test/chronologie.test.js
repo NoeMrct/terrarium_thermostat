@@ -57,6 +57,7 @@ test('commandes : qui, lectures ignorées, réponse, refus, silence, doublon, ou
   c.surTrafic(ID, 'cmd', JSON.stringify({ req: 'a1', action: 'consigne', zone: 1, valeur: 28 }), { login: 'lucas@exemple.fr' });
   c.surTrafic(ID, 'cmd', JSON.stringify({ req: 'a1', action: 'consigne', zone: 1, valeur: 28 }), { login: 'lucas@exemple.fr' });
   c.surTrafic(ID, 'cmd', JSON.stringify({ req: 'a2', action: 'etat' }), { login: 'lucas@exemple.fr' });
+  c.surTrafic(ID, 'cmd', JSON.stringify({ req: 'a5', action: 'globaux', jeton: 'SECRET' }), { login: 'lucas@exemple.fr' });
   c.surTrafic(ID, 'reponse', JSON.stringify({ req: 'a1', ok: true }));
   assert.equal(notes.length, 1, 'une fois, même republiée ; la lecture n\'est pas notée');
   assert.deepEqual({ ...notes[0], envoyee: undefined }, { id: ID, type: 'commande', action: 'consigne', params: { zone: 1, valeur: 28 }, qui: refCompte('lucas@exemple.fr'),
@@ -132,6 +133,12 @@ test('chronologie d\'un socle : sources, recherche, pages, exports, plantages, a
   assert.equal(parAction.refuse.erreur, 'valeur hors bornes');
   assert.equal(parAction.muet.sansReponse, true);
   assert.equal(parAction.etat, undefined, 'les lectures ne sont pas notées');
+  // Le propriétaire, dans son application : ses commandes à lui, « vous ».
+  const jetonLucas = (await appel(P, 'POST', '/api/session', { login: 'lucas@exemple.fr', motDePasse: 'mot-de-passe-lucas' })).donnees.jeton;
+  const vu = (await appel(P, 'GET', `/api/socles/${ID}/evenements`, undefined, jetonLucas)).donnees.evenements;
+  assert.ok(vu.filter(e => e.type === 'commande').every(e => e.qui === 'vous' && e.signee === undefined));
+  assert.ok(vu.some(e => e.type === 'defaut'));
+  assert.equal(JSON.stringify(vu).includes('lucas@'), false, 'ni son adresse, ni celle d\'un autre');
 
   // Redémarrage d'un socle qui garde des plantages : relus et archivés, une fois.
   socle.publish(`terrarium/${ID}/sante`, JSON.stringify({ proto: 4, version: '3.6.0', uptime: 30, rssi: -60, heap: 150000, heapMin: 140000, reset: 'chien de garde', plantages: 2,

@@ -264,7 +264,11 @@ class Api {
   // tranche du pas (moyennes, alerte la plus grave). JSON par défaut, au plus
   // 5 000 points (« tronque » le dit) ; format=csv (tableur français) ou
   // format=ndjson : toute la période, envoyée jour après jour, sans plafond.
-  async repondreHistorique(res, id, url) {
+  // `complet` : les quatorze colonnes d'office (console, atelier). L'application
+  // d'un propriétaire les demande (`colonnes=toutes`) : une version d'avant,
+  // encore en cache sur un téléphone, attend les cinq premières seulement et
+  // tracerait la mémoire libre comme une température.
+  async repondreHistorique(res, id, url, { complet = true } = {}) {
     const maintenant = Math.floor(Date.now() / 1000);
     const jusqua = Math.min(maintenant, parseInt(url.searchParams.get('jusqua') || maintenant, 10) || maintenant);
     const depuis = Math.max(0, parseInt(url.searchParams.get('depuis') || (jusqua - 86400), 10) || (jusqua - 86400));
@@ -273,8 +277,11 @@ class Api {
     if (format === 'csv' || format === 'ndjson') return this.exporterHistorique(res, id, depuis, jusqua, pas, format);
     if (format !== 'json') return this.erreur(res, 400, 'format : json, csv ou ndjson');
     const info = {};
-    const points = this.historique.lire(id, depuis, jusqua, pas, 5000, info);
-    return this.json(res, 200, { format: COLONNES, unite: 'centiemes de degre', colonnes: DESCRIPTION_COLONNES,
+    const tout = complet || url.searchParams.get('colonnes') === 'toutes';
+    const lus = this.historique.lire(id, depuis, jusqua, pas, 5000, info);
+    const points = tout ? lus : lus.map(p => p.slice(0, 5));
+    const rendues = tout ? COLONNES : COLONNES.slice(0, 5);
+    return this.json(res, 200, { format: rendues, unite: 'centiemes de degre', colonnes: tout ? DESCRIPTION_COLONNES : Object.fromEntries(Object.entries(DESCRIPTION_COLONNES).filter(([k]) => rendues.includes(k))),
       pas, depuis, jusqua, n: points.length, tronque: !!info.tronque, points });
   }
 
@@ -307,6 +314,32 @@ class Api {
       this.o.journal(`historique : export de ${id} interrompu (${e.message})`);
       res.destroy(e);
     }
+  }
+
+  // Ce qui s'est passé pour un socle, vu par l'un de ses comptes (appli, « Ce
+  // qui s'est passé ») : ce qu'il a vécu, les commandes reçues (par lui, par
+  // un autre compte, par le support), ce qui a sonné. Ni l'équipe nommée, ni
+  // les autres comptes, ni le journal d'audit.
+  evenementsPourTitulaire(id, u, url) {
+    if (!this.evenements) return [];
+    const TYPES = new Set(['en ligne', 'hors ligne', 'redemarrage', 'coupure', 'plantage', 'defaut', 'trop_chaud', 'derive', 'retabli', 'maj', 'maj disponible', 'notification', 'commande']);
+    const moi = refCompte(u.login);
+    const depuis = Math.max(0, parseInt(url.searchParams.get('depuis') || '0', 10) || 0);
+    const limite = Math.min(1000, Math.max(1, parseInt(url.searchParams.get('limite') || '300', 10) || 300));
+    const sortie = [];
+    for (const e of this.evenements.lire(id, { depuis: depuis ? new Date(depuis * 1000).toISOString() : null, limite: 20000 })) {
+      if (!TYPES.has(e.type)) continue;
+      const x = { ...e };
+      if (e.type === 'commande') {
+        // Un compte client est pseudonymisé (« lu…@exemple.fr #21adc52d4c ») ; l'équipe ne l'est pas.
+        const q = String(e.qui || '');
+        x.qui = q === moi ? 'vous' : q.includes(' #') ? 'autre compte' : q === 'serveur' ? 'serveur' : q === 'administration' ? 'équipe' : 'support';
+        delete x.signee;
+      }
+      sortie.push(x);
+      if (sortie.length >= limite) break;
+    }
+    return sortie;
   }
 
   cors(req, res) {
@@ -602,7 +635,7 @@ class Api {
       }
       return this.erreur(res, 405, 'méthode non prise en charge');
     }
-    const mSocle = /^\/api\/socles\/(terra[0-9A-Za-z]{6})(\/historique)?$/.exec(chemin);
+    const mSocle = /^\/api\/socles\/(terra[0-9A-Za-z]{6})(\/historique|\/evenements)?$/.exec(chemin);
     if (mSocle) {
       const id = mSocle[1];
       if (!this.comptes.possede(u, id)) return this.erreur(res, 403, 'socle non rattaché à ce compte');
@@ -613,7 +646,8 @@ class Api {
         this.noterTitulaire('socle.detacher', id, { compte: refCompte(u.login), ...(invites ? { invitesRetires: invites } : {}) });
         return this.json(res, 200, { ok: true });
       }
-      if (methode === 'GET' && mSocle[2]) return this.repondreHistorique(res, id, url);
+      if (methode === 'GET' && mSocle[2] === '/historique') return this.repondreHistorique(res, id, url, { complet: false });
+      if (methode === 'GET' && mSocle[2] === '/evenements') return this.json(res, 200, { id, evenements: this.evenementsPourTitulaire(id, u, url) });
     }
 
     if (chemin === '/api/push/abonnement') {

@@ -580,6 +580,11 @@ textarea:focus-visible { outline: none; border-color: var(--focus); box-shadow: 
 
 /* ----------------------------------------------------------------- tableau min/max */
 table.minmax { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12.5px; }
+/* Ce qui s'est passé (courbes) : une ligne par événement, l'heure à gauche. */
+.cequi { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.cequi li { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 8px; padding: 6px 10px; border-radius: var(--rayon-petit); background: var(--fond); }
+.cequi time { color: var(--texte-2); font-variant-numeric: tabular-nums; }
+.cequi li[data-type="coupure"], .cequi li[data-type="plantage"], .cequi li[data-type="defaut"] { box-shadow: inset 3px 0 0 var(--danger); }
 table.minmax th, table.minmax td { padding: 6px 4px; text-align: right; border-bottom: 1px solid var(--ligne); }
 table.minmax th { font-weight: 600; color: var(--texte-2); font-size: 11.5px; }
 table.minmax th:first-child, table.minmax td:first-child { text-align: left; }

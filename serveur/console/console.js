@@ -2005,7 +2005,11 @@
       section('Échanges avec le client',
         d.messages.length ? h('ol', { class: 'fil' }, d.messages.map(m => h('li', { 'data-de': m.de },
           h('span', { class: 'discret' }, m.de === 'client' ? 'Client' : `Support${m.qui ? ` (${quiAffiche(m.qui)})` : ''}`, ' · ', h('time', { datetime: m.t, texte: date(m.t) })),
-          h('p', { class: 'texte-message', texte: m.texte })))) : h('p', { class: 'aide', texte: 'Aucun message.' }),
+          h('p', { class: 'texte-message', texte: m.texte }),
+          // Une période envoyée depuis les courbes de l'application : la courbe du socle, à ces dates.
+          m.periode && d.socle ? h('div', { class: 'boutons' }, h('button', { type: 'button', class: 'btn btn-secondaire btn-petit', 'data-action': 'periode-voir',
+            'data-socle': d.socle, 'data-de': String(m.periode.de), 'data-a': String(m.periode.a),
+            texte: `Voir la période sur la courbe (du ${new Date(m.periode.de * 1000).toLocaleString('fr-FR')} au ${new Date(m.periode.a * 1000).toLocaleString('fr-FR')})` })) : null))) : h('p', { class: 'aide', texte: 'Aucun message.' }),
         h('form', { class: 'ligne-message', 'data-form': 'repondre', 'data-n': d.n, novalidate: true },
           etat.reponses.length ? h('div', { class: 'ligne-modele' },
             h('label', { for: 'dm-modele', texte: 'Réponse type' }),
@@ -2423,6 +2427,13 @@
       };
       window.addEventListener('afterprint', fin);
       window.print();
+    },
+    async 'periode-voir'(el) {
+      const g = etatGraphe(el.dataset.socle);
+      Object.assign(g, { periode: 'dates', deChoisi: Number(el.dataset.de), aChoisi: Number(el.dataset.a), donnees: null, cle: null });
+      await ficheSocle(el.dataset.socle);
+      const b = g.boite && g.boite.closest('section');
+      if (b) b.scrollIntoView({ block: 'start' });
     },
     async 'chrono-plus'() {
       const c = etat.chrono;

@@ -179,6 +179,22 @@ const App = (() => {
       aideHistoriqueCourt: 'L\'historique reste sur le socle : il n\'est jamais recopié sur le broker.',
       exporterCsv: 'Exporter en CSV', vueEntiere: 'Vue entière', zoomAide: 'Molette ou pincement pour zoomer, glisser pour déplacer, double-clic pour revenir.',
       minMaxJour: 'Min / max par jour', date: 'Date',
+      exporterMinute: 'Exporter à la minute (CSV)', envoyerPeriode: 'Envoyer cette période au support',
+      envoyerPeriodeTitre: 'Envoyer cette période au support ?', envoyerPeriodeTexte: 'Le support verra les courbes de votre socle du {de} au {a}, à la minute. Vous pourrez préciser ce qui vous inquiète dans la conversation (Aide).',
+      periodeEnvoyee: 'Période envoyée au support : la conversation est dans Aide.', periodeTexte: 'Période envoyée depuis les courbes : du {de} au {a}.{z}',
+      periodeZone: ' {z} : de {min} à {max} °C.',
+      legendeChauffe: 'Bandes sous la courbe : tapis alimentés (plus foncé : plus longtemps). Repères : ce qui s\'est passé.',
+      cequiTitre: 'Ce qui s\'est passé', cequiVide: 'Rien de particulier sur cette période.', cequiPlus: '… et {n} de plus, plus anciens.',
+      evEnLigne: 'De retour en ligne', evHorsLigne: 'Hors ligne', evRedemarrage: 'Redémarrage ({c})', evCoupure: 'Coupure de courant : {d} sans alimentation',
+      evPlantage: 'Redémarrage inattendu{c}', evDefaut: '{z} : défaut{d}', evTropChaud: '{z} : trop chaud, sans chauffer', evDerive: '{z} : s\'éloigne de sa consigne',
+      evRetabli: '{z} : revenue à la normale', evMaj: 'Mise à jour {v} : {e}', evMajDispo: 'Mise à jour {v} disponible',
+      evNotification: 'Notification : « {c} »', evCommande: '{a}, par {q} : {r}',
+      quiVous: 'vous', quiAutre: 'un autre compte', quiSupport: 'le support', quiEquipe: 'l\'équipe', quiServeur: 'le serveur',
+      cmdAcceptee: 'acceptée', cmdRefusee: 'refusée ({e})', cmdSilence: 'sans réponse du socle',
+      majEtapes: { 'en validation': 'en cours de validation', validee: 'installée', 'retour arriere': 'annulée, retour à la version d\'avant', echec: 'échec' },
+      actionsCmd: { consigne: 'Consigne changée', zone: 'Réglages d\'une zone changés', globaux: 'Réglages de l\'appareil changés', programme: 'Programmation changée',
+        essai: 'Essai de chauffe', redemarrer: 'Redémarrage demandé', maj: 'Mise à jour demandée', vacances: 'Mode vacances', service: 'Accès du support',
+        suivi: 'Suivi rapproché', autotune: 'Réglage automatique', 'effacer-historique': 'Historique effacé', sondes: 'Sondes relues' },
       chargementReglages: 'Chargement des réglages de l\'appareil…', alimentation: 'Alimentation',
       aideAlim: 'Ce que le socle a le droit de tirer : il n\'allume jamais plus de tapis que l\'alimentation n\'en supporte.',
       courantDispo: 'Courant disponible (A)', puissanceTapis: 'Puissance d\'un tapis (W)', tension: 'Tension (V)',
@@ -753,9 +769,24 @@ const App = (() => {
       if (config.serveur) config.serveur.socles = d.socles || [];
       return d;
     },
-    async historique(id, depuis, jusqua, pas) {
-      const d = await serveur.appel('GET', `/api/socles/${encodeURIComponent(id)}/historique?depuis=${depuis}&jusqua=${jusqua}&pas=${pas}`);
+    // `toutes` : les quatorze colonnes (demande, chauffe, alertes, signal…) ; sinon les cinq premières.
+    async historique(id, depuis, jusqua, pas, toutes = false) {
+      const d = await serveur.appel('GET', `/api/socles/${encodeURIComponent(id)}/historique?depuis=${depuis}&jusqua=${jusqua}&pas=${pas}${toutes ? '&colonnes=toutes' : ''}`);
       return (d && d.points) || [];
+    },
+    // Ce qui s'est passé pour ce socle (coupures, redémarrages, défauts, commandes, notifications).
+    async evenements(id, depuis) {
+      const d = await serveur.appel('GET', `/api/socles/${encodeURIComponent(id)}/evenements?depuis=${depuis}&limite=500`);
+      return (d && d.evenements) || [];
+    },
+    // Le CSV à la minute, tel que le serveur l'écrit (tableur français : point-virgule, virgule décimale).
+    async exporter(id, depuis, jusqua) {
+      const o = serveur.origine();
+      if (!o || !config.serveur || !config.serveur.jeton) throw new Error(t('serveurAbsent'));
+      const r = await fetch(`${o}/api/socles/${encodeURIComponent(id)}/historique?depuis=${depuis}&jusqua=${jusqua}&pas=60&format=csv`,
+        { headers: { Authorization: 'Bearer ' + config.serveur.jeton } });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.text();
     },
     async activerPush() {
       if (!config.serveur || !config.serveur.push) throw new Error(t('pushIndispo'));
@@ -4030,8 +4061,12 @@ const App = (() => {
       <div class="legende">${[0, 1].map(i =>
         `<span><i data-zone="${i}"></i>${esc((zones[i] && zones[i].nom) || t('zoneN', { n: i + 1 }))}</span>`).join('')}</div>
       <div class="aide" id="legendeCourbe"></div>
+      ${serveur.actif() ? `<p class="aide">${t('legendeChauffe')}</p>` : ''}
+      <div data-r="cequi"></div>
       <div data-r="minmax"></div>
       <div class="boutons"><button type="button" class="btn btn-secondaire btn-petit" data-action="exporterCsv">${t('exporterCsv')}</button>
+        ${serveur.actif() ? `<button type="button" class="btn btn-secondaire btn-petit" data-action="exporterMinute">${t('exporterMinute')}</button>
+        <button type="button" class="btn btn-secondaire btn-petit" data-action="envoyerPeriode">${t('envoyerPeriode')}</button>` : ''}
         <button type="button" class="btn btn-secondaire btn-petit" data-action="reglagesApp" data-page="exports" data-socle="${attr(socleOuvert)}">${t('exLienCourbes')}</button></div>
       <p class="aide">${hist.disponible() ? t('aideHistorique') : t('aideHistoriqueCourt')} ${t('zoomAide')}</p>
     </section>`;
@@ -4052,6 +4087,7 @@ const App = (() => {
       : c.erreur ? c.erreur
       : (c.points && c.points.length) ? t('nbPoints', { n: c.points.length }) : t('aucunPoint'));
     peindre($('#detail [data-r="minmax"]'), (heures >= 168 && c.points && c.points.length) ? tableauMinMax(c.points) : '');
+    peindre($('#detail [data-r="cequi"]'), blocCequi(id));
     brancherGestes($('#courbe'), id);
     tracerCourbes(id);
   }
@@ -4279,9 +4315,18 @@ const App = (() => {
     const cs = getComputedStyle(doc.documentElement);
     const v = (n, d) => (cs.getPropertyValue(n) || '').trim() || d;
     return { zones: [v('--zone-1', '#d95f0a'), v('--zone-2', '#0b7fb9')],
-             ligne: v('--ligne', '#e4e8ed'), texte: v('--texte-3', '#8a94a0') };
+             ligne: v('--ligne', '#e4e8ed'), texte: v('--texte-3', '#8a94a0'), alerte: v('--danger', '#c62828') };
   };
   let traceCle = '';
+
+  // La fenêtre affichée : le zoom, sinon la durée choisie jusqu'à maintenant.
+  function fenetreCourbes(id) {
+    const z = zooms[id], c = courbes[id];
+    if (z) return { debut: z.debut, fin: z.fin };
+    if (!c) return null;
+    const fin = Math.floor(Date.now() / 1000);
+    return { debut: fin - (c.heures || 24) * 3600, fin };
+  }
 
   function pointsVisibles(id) {
     const c = courbes[id];
@@ -4311,8 +4356,10 @@ const App = (() => {
     x.clearRect(0, 0, largeur, hauteur);
     if (!points.length) return;
 
+    // L'échelle : températures et consignes seulement (colonnes 1 à 4) ; le
+    // serveur en donne d'autres (demande, chauffe, signal, mémoire…).
     let lo = Infinity, hi = -Infinity;
-    points.forEach(q => { for (let k = 1; k < q.length; k++) { const v = q[k]; if (v !== null && v !== undefined) { lo = Math.min(lo, v); hi = Math.max(hi, v); } } });
+    points.forEach(q => { for (let k = 1; k <= 4 && k < q.length; k++) { const v = q[k]; if (v !== null && v !== undefined) { lo = Math.min(lo, v); hi = Math.max(hi, v); } } });
     if (!isFinite(lo) || !isFinite(hi)) return;
     lo /= 100; hi /= 100;
     // Graduations rondes (1, 2, 5 × 10ⁿ) avec un peu d'air au-dessus et en dessous.
@@ -4324,7 +4371,10 @@ const App = (() => {
     const decimales = pas < 1 ? 1 : 0;
 
     const col = couleurs();
-    const G = { g: 36, d: 10, h: 12, b: 24 };
+    // Les points du serveur disent aussi quand chaque tapis était alimenté : deux bandes sous la courbe.
+    const defini = v => v !== null && v !== undefined;
+    const avecChauffe = points.some(q => q.length > 8 && (defini(q[7]) || defini(q[8])));
+    const G = { g: 36, d: 10, h: 12, b: avecChauffe ? 42 : 24 };
     const t0 = z ? z.debut : points[0][0], t1 = z ? z.fin : (points[points.length - 1][0] || t0 + 1);
     const X = t_ => G.g + (t_ - t0) / Math.max(1, t1 - t0) * (largeur - G.g - G.d);
     const Y = v => hauteur - G.b - (v - lo) / Math.max(0.1, hi - lo) * (hauteur - G.h - G.b);
@@ -4373,6 +4423,82 @@ const App = (() => {
         }
       });
     }
+    // Chauffe : une bande par zone, plus foncée quand le tapis a été alimenté plus longtemps ;
+    // un trait rouge sous la bande pendant une alerte (défaut, trop chaud, dérive).
+    if (avecChauffe) {
+      for (let zz = 0; zz < 2; zz++) {
+        const yb = hauteur - 38 + zz * 8;
+        for (let k = 0; k < points.length; k++) {
+          const q = points[k], v = q[7 + zz], al = q[9 + zz];
+          const fin = k + 1 < points.length ? Math.min(points[k + 1][0], q[0] + 3600) : q[0] + 60;
+          const w = Math.max(1, X(Math.min(fin, t1)) - X(q[0]));
+          if (v > 0) { x.globalAlpha = 0.2 + 0.8 * Math.min(100, v) / 100; x.fillStyle = col.zones[zz]; x.fillRect(X(q[0]), yb, w, 5); }
+          if (al > 0) { x.globalAlpha = 1; x.fillStyle = col.alerte; x.fillRect(X(q[0]), yb + 5, w, 2); }
+        }
+      }
+      x.globalAlpha = 1;
+    }
+    // Ce qui s'est passé : un repère par événement marquant (coupure à son début, redémarrage à son instant).
+    const evts = reperesCourbe(c && c.evenements, t0, t1);
+    for (const e of evts) {
+      const px = X(e.t);
+      x.strokeStyle = e.grave ? col.alerte : col.texte;
+      x.globalAlpha = 0.8;
+      x.setLineDash([2, 3]);
+      x.lineWidth = 1;
+      x.beginPath(); x.moveTo(px, G.h); x.lineTo(px, hauteur - G.b); x.stroke();
+      x.setLineDash([]);
+      x.fillStyle = e.grave ? col.alerte : col.texte;
+      x.beginPath(); x.arc(px, G.h + 3, 3, 0, Math.PI * 2); x.fill();
+      x.globalAlpha = 1;
+    }
+  }
+
+  // Les événements à marquer sur la courbe, à leur instant (secondes).
+  const REPERES_COURBE = { coupure: 1, redemarrage: 1, plantage: 1, defaut: 1, trop_chaud: 1, 'hors ligne': 0, 'en ligne': 0, maj: 0 };
+  function instantEvenement(e) {
+    const v = e.type === 'coupure' ? e.de : e.type === 'redemarrage' ? e.demarrage : e.type === 'plantage' ? e.quand : null;
+    return Math.floor(Date.parse(v || e.t) / 1000);
+  }
+  function reperesCourbe(evenements, t0, t1) {
+    return (evenements || []).filter(e => e && REPERES_COURBE[e.type] !== undefined)
+      .map(e => ({ t: instantEvenement(e), type: e.type, grave: !!REPERES_COURBE[e.type] && e.type !== 'redemarrage' || (e.type === 'redemarrage' && /PANIQUE|WATCHDOG|CHUTE/i.test(e.reset || '')) }))
+      .filter(e => e.t >= t0 && e.t <= t1);
+  }
+
+  // Une phrase pour chaque événement (« Ce qui s'est passé »).
+  function phraseEvenement(e) {
+    const zone = n => { const s = socle(socleOuvert); const z = s && s.zones && s.zones[n - 1]; return (z && z.nom) || t('zoneN', { n }); };
+    switch (e.type) {
+      case 'en ligne': return t('evEnLigne');
+      case 'hors ligne': return t('evHorsLigne');
+      case 'redemarrage': return /PANIQUE|WATCHDOG/i.test(e.reset || '') ? t('evPlantage', { c: e.pendant ? ` — ${e.pendant}` : '' }) : t('evRedemarrage', { c: e.reset || '?' });
+      case 'plantage': return t('evPlantage', { c: e.etape ? ` — ${e.etape}` : '' });
+      case 'coupure': return t('evCoupure', { d: dureeCourte(e.dureeS) });
+      case 'defaut': return t('evDefaut', { z: zone(e.zone), d: e.libelle ? ` (${e.libelle})` : '' });
+      case 'trop_chaud': return t('evTropChaud', { z: zone(e.zone) });
+      case 'derive': return t('evDerive', { z: zone(e.zone) });
+      case 'retabli': return t('evRetabli', { z: zone(e.zone) });
+      case 'maj': return t('evMaj', { v: e.version || '?', e: (t('majEtapes') || {})[e.etape] || e.etape || '' });
+      case 'maj disponible': return t('evMajDispo', { v: e.version || '?' });
+      case 'notification': return t('evNotification', { c: e.corps || '' });
+      case 'commande': {
+        const qui = { vous: 'quiVous', 'autre compte': 'quiAutre', support: 'quiSupport', 'équipe': 'quiEquipe', serveur: 'quiServeur' }[e.qui] || 'quiServeur';
+        const r = e.sansReponse ? t('cmdSilence') : e.ok === false ? t('cmdRefusee', { e: e.erreur || '?' }) : t('cmdAcceptee');
+        return t('evCommande', { a: (t('actionsCmd') || {})[e.action] || e.action, q: t(qui), r });
+      }
+      default: return e.type;
+    }
+  }
+  const dureeCourte = s => { s = Math.max(0, Math.round(+s || 0)); return s < 3600 ? `${Math.max(1, Math.round(s / 60))} min` : `${Math.floor(s / 3600)} h ${String(Math.round((s % 3600) / 60)).padStart(2, '0')}`; };
+  function blocCequi(id) {
+    const c = courbes[id];
+    const z = zooms[id];
+    const liste = ((c && c.evenements) || []).filter(e => { const s = instantEvenement(e); return !z || (s >= z.debut && s <= z.fin); });
+    if (!serveur.actif() || !c || c.chargement) return '';
+    const montrees = liste.slice(0, 40);
+    const heure = e => new Date(instantEvenement(e) * 1000).toLocaleString(langue === 'en' ? 'en-GB' : 'fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    return `<h3 class="mt">${t('cequiTitre')}</h3>${montrees.length ? `<ul class="cequi">${montrees.map(e => `<li data-type="${attr(e.type)}"><time>${esc(heure(e))}</time> <span>${esc(phraseEvenement(e))}</span></li>`).join('')}</ul>` : `<p class="aide">${t('cequiVide')}</p>`}${liste.length > montrees.length ? `<p class="aide">${t('cequiPlus', { n: liste.length - montrees.length })}</p>` : ''}`;
   }
 
   // Zoom et déplacement : molette, glisser, pincement à deux doigts, double-clic
@@ -4613,6 +4739,8 @@ const App = (() => {
         case 'courbes':           api.courbes(+d.heures); break;
         case 'zoomReinit':        zooms[socleOuvert] = null; patcherCourbes(socleOuvert); break;
         case 'exporterCsv':       api.exporterCsv(); break;
+        case 'exporterMinute':    api.exporterMinute().catch(e => message(e.message || String(e), true)); break;
+        case 'envoyerPeriode':    api.envoyerPeriode().catch(e => message(e.message || String(e), true)); break;
         case 'cmd':               if (el.getAttribute('aria-disabled') === 'true') message(t(lectureSeule(socle(socleOuvert || '')) ? 'lectureSeuleErreur' : 'reglableAuRetour')); else api.action(d.cmd, d.params ? JSON.parse(d.params) : undefined); break;
         case 'mettreAJour':       api.mettreAJour(d.version); break;
         case 'majAutoOp':         api.majAutoOp(d.op, d.jours !== undefined ? +d.jours : undefined); break;
@@ -5911,14 +6039,20 @@ const App = (() => {
         if (points.length) erreur = null;
       }
       // Le serveur a tout vu, application fermée comprise : ses points
-      // comblent les trous, au pas adapté à la fenêtre.
-      if (serveur.actif() && heures > 6) {
+      // comblent les trous, au pas adapté à la fenêtre, avec la part de chauffe
+      // et les alertes de chaque minute ; et ce qui s'est passé (coupures,
+      // redémarrages, défauts, commandes, notifications).
+      let evenements = [];
+      if (serveur.actif()) {
         const maintenant = Math.floor(Date.now() / 1000);
-        const distants = await serveur.historique(id, maintenant - heures * 3600, maintenant, Math.max(60, Math.round(heures * 3600 / 600))).catch(() => []);
-        if (distants.length) { points = fusionner(points, distants, 600); erreur = null; }
+        const [distants, evts] = await Promise.all([
+          serveur.historique(id, maintenant - heures * 3600, maintenant, Math.max(60, Math.round(heures * 3600 / 600)), true).catch(() => []),
+          serveur.evenements(id, maintenant - heures * 3600).catch(() => [])]);
+        if (distants.length) { points = fusionner(distants, points, 600); erreur = null; }
+        evenements = evts;
       }
       if (socleOuvert !== id || !courbes[id] || courbes[id].heures !== heures) return;   // l'utilisateur a changé d'avis
-      courbes[id] = erreur ? { heures, points: [], erreur } : { heures, points };
+      courbes[id] = erreur ? { heures, points: [], erreur, evenements } : { heures, points, evenements };
       dessiner();
     },
 
@@ -5937,6 +6071,34 @@ const App = (() => {
       });
       telecharger(`courbes-${String(s.nom || id).replace(/[^\w-]+/g, '_')}-${(courbes[id] || {}).heures || 24}h.csv`,
                   lignes.join('\n') + '\n', 'text/csv;charset=utf-8');
+    },
+
+    // La période affichée (zoom compris), à la minute, telle que le serveur l'a gardée.
+    async exporterMinute() {
+      const id = socleOuvert;
+      const f = fenetreCourbes(id);
+      if (!id || !f) return;
+      const s = socle(id) || { nom: id };
+      const csv = await serveur.exporter(id, f.debut, f.fin);
+      const jour = sec => new Date(sec * 1000).toISOString().slice(0, 10);
+      telecharger(`historique-${String(s.nom || id).replace(/[^\w-]+/g, '_')}-${jour(f.debut)}-${jour(f.fin)}.csv`, csv, 'text/csv;charset=utf-8');
+    },
+    // Envoyer la période affichée au support : une demande qui la porte, ouverte d'un geste dans la console.
+    async envoyerPeriode() {
+      const id = socleOuvert;
+      const f = fenetreCourbes(id);
+      if (!id || !f) return;
+      const quand = sec => new Date(sec * 1000).toLocaleString(langue === 'en' ? 'en-GB' : 'fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+      if (!await confirmer({ titre: t('envoyerPeriodeTitre'), texte: t('envoyerPeriodeTexte', { de: quand(f.debut), a: quand(f.fin) }), ok: t('envoyerPeriode') })) return;
+      const pts = pointsVisibles(id);
+      const s = socle(id);
+      const zones = [0, 1].map(z => {
+        const v = pts.map(q => q[1 + 2 * z]).filter(x => x !== null && x !== undefined);
+        const nom = (s && s.zones && s.zones[z] && s.zones[z].nom) || t('zoneN', { n: z + 1 });
+        return v.length ? t('periodeZone', { z: nom, min: decimal(Math.min(...v) / 100), max: decimal(Math.max(...v) / 100) }) : '';
+      }).join('');
+      await serveur.appel('POST', '/api/support/demandes', { socle: id, texte: t('periodeTexte', { de: quand(f.debut), a: quand(f.fin), z: zones }), periode: { de: f.debut, a: f.fin } });
+      message(t('periodeEnvoyee'));
     },
 
     async activerNotifications() {

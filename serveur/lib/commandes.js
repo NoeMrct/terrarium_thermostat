@@ -18,6 +18,8 @@ const { lireCommande } = require('./suivi');
 const { refCompte } = require('./audit');
 
 const LECTURES = new Set(['etat', 'stats', 'version', 'historique', 'plantages']);
+// Ces actions lisent quand elles n'ont aucun paramètre (PROTOCOLE.md).
+const LECTURES_SANS_PARAMETRE = new Set(['globaux', 'programme', 'reseau', 'suivi']);
 const DELAI_MS = 20000;            // sans réponse passé ce délai : noté comme tel
 const MAX_ATTENTES = 2000;         // une application qui inonderait le broker ne gonfle pas la mémoire
 const MAX_CHAMPS = 16;
@@ -59,10 +61,12 @@ class Commandes {
     const v = c.v && typeof c.v === 'object' && !Array.isArray(c.v) ? c.v : {};
     const action = typeof v.action === 'string' ? v.action.slice(0, 40) : null;
     if (!action || LECTURES.has(action)) return;
+    const params = parametres(v);
+    if (LECTURES_SANS_PARAMETRE.has(action) && !Object.keys(params).some(k => k !== 'jeton')) return;
     const req = typeof v.req === 'string' || typeof v.req === 'number' ? String(v.req).slice(0, 40) : '';
     const qui = meta && meta.login ? refCompte(meta.login) : meta && meta.role === 'admin' ? 'administration'
       : (req && this.auteur && this.auteur(req)) || 'serveur';
-    const e = { id, action, params: parametres(v), qui, signee: !!c.signee, t: this.maintenant() };
+    const e = { id, action, params, qui, signee: !!c.signee, t: this.maintenant() };
     if (!req) { this.noter(e, null); return; }
     const cle = `${id}:${req}`;
     if (this.attentes.has(cle)) return;          // la même commande republiée (pont, nouvel envoi) : une fois

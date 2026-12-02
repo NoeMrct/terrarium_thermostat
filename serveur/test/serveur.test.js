@@ -214,8 +214,17 @@ test('serveur : comptes, droits, appairage, historique, push, API', async t => {
     const p = bruts[bruts.length - 1];
     assert.equal(p.length, 14, 'température, consigne, demande, chauffe, alerte par zone ; signal, mémoire, marche');
     assert.ok(p[1] >= 3000 && p[1] <= 3050 && p[3] >= 2500, 'centièmes de degré, deux zones');
-    assert.equal(r.donnees.points[0].length, 14, 'même format par l\'API');
-    assert.deepEqual(r.donnees.format.slice(0, 5), ['epoch', 't1', 'consigne1', 't2', 'consigne2'], 'les cinq premières colonnes n\'ont pas changé');
+    // Une application d'avant (encore en cache sur un téléphone) reçoit les cinq colonnes qu'elle connaît.
+    assert.equal(r.donnees.points[0].length, 5, 'sans rien demander : les cinq colonnes d\'avant');
+    assert.deepEqual(r.donnees.format, ['epoch', 't1', 'consigne1', 't2', 'consigne2']);
+    const toutes = await appel(s.port, 'GET', `/api/socles/terraA1B2C3/historique?depuis=${maintenant - 600}&jusqua=${maintenant + 5}&colonnes=toutes`, undefined, jeton);
+    assert.equal(toutes.donnees.points[0].length, 14, 'colonnes=toutes : le même format que le serveur');
+    assert.deepEqual(toutes.donnees.format.slice(0, 5), ['epoch', 't1', 'consigne1', 't2', 'consigne2'], 'les cinq premières colonnes n\'ont pas changé');
+    // Ce qui s'est passé, vu par le propriétaire.
+    const ev = await appel(s.port, 'GET', '/api/socles/terraA1B2C3/evenements', undefined, jeton);
+    assert.equal(ev.status, 200);
+    assert.ok(Array.isArray(ev.donnees.evenements));
+    assert.equal((await appel(s.port, 'GET', '/api/socles/terraD4E5F6/evenements', undefined, jeton)).status, 403, 'socle d\'autrui : refusé');
     assert.equal((await appel(s.port, 'GET', '/api/socles/terraD4E5F6/historique', undefined, jeton)).status, 403, 'socle d\'autrui : refusé');
     assert.ok(fs.existsSync(path.join(donnees, 'historique', 'terraA1B2C3')), 'fichiers NDJSON sur disque');
     const purges = s.historique.purger(Date.now() + 500 * 86400000);

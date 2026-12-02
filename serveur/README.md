@@ -133,9 +133,12 @@ en attente, jamais leur code), `POST /api/socles/:id/invitations {droit: lecture
 `POST /api/invitations/accepter {code}`. Un invité en lecture seule ne publie sur le broker que des
 lectures non signées (`etat`, `stats`, `version`, `historique`) ; `GET /api/moi` donne ses
 `partages`,
-`GET /api/socles/:id/historique?depuis&jusqua&pas&format` (voir « Historique » plus bas ; les
-cinq premières colonnes sont celles du socle : `[epoch, t1, consigne1, t2, consigne2]` en
-centièmes), `POST|DELETE
+`GET /api/socles/:id/historique?depuis&jusqua&pas&format&colonnes` (voir « Historique » plus
+bas ; sans `colonnes=toutes`, les cinq premières colonnes seulement, celles du socle :
+`[epoch, t1, consigne1, t2, consigne2]` en centièmes — une application d'avant, encore en
+cache, n'attend qu'elles), `GET /api/socles/:id/evenements?depuis&limite` (« Ce qui s'est
+passé » : coupures, redémarrages, défauts, mises à jour, notifications, commandes reçues —
+par « vous », « un autre compte », « le support » —, sans le journal de l'équipe), `POST|DELETE
 /api/push/abonnement`, `POST /api/push/essai`, `POST /api/rapports` (texte).
 Administration (jeton d'administration, ou session d'un compte administrateur) :
 voir « Console d'administration ». Les scripts d'avant la console gardent

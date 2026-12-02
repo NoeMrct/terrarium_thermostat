@@ -116,12 +116,12 @@ class Support {
   }
 
   // --- demandes ------------------------------------------------------------------
-  creerDemande({ socle, compte, texte, de, qui, gravite = 'normale' }) {
+  creerDemande({ socle, compte, texte, de, qui, gravite = 'normale', periode = null }) {
     const t = new Date(this.maintenant()).toISOString();
     const d = { n: this.suivante++, socle: socle || null, compte: compte || null, statut: 'nouvelle',
       gravite: GRAVITES.includes(gravite) ? gravite : 'normale', responsable: null, cree: t, maj: t,
       messages: [], notes: [], demandeAcces: null };
-    if (texte) d.messages.push({ t, de, qui: de === 'support' ? qui : null, texte: texteBorne(texte) });
+    if (texte) d.messages.push({ t, de, qui: de === 'support' ? qui : null, texte: texteBorne(texte), ...(periode ? { periode } : {}) });
     this.demandes.set(d.n, d);
     this.sauverDemandes();
     return d;
@@ -130,7 +130,7 @@ class Support {
   // Ce que voit le client : jamais les notes, ni qui de l'équipe a répondu.
   vueClient(d) {
     return { n: d.n, socle: d.socle, statut: d.statut, cree: d.cree, maj: d.maj, demandeAcces: d.demandeAcces,
-      messages: d.messages.map(m => ({ t: m.t, de: m.de, texte: m.texte })) };
+      messages: d.messages.map(m => ({ t: m.t, de: m.de, texte: m.texte, ...(m.periode ? { periode: m.periode } : {}) })) };
   }
   ajouterMessage(d, { de, qui, texte }) {
     const t = new Date(this.maintenant()).toISOString();
@@ -330,7 +330,10 @@ class RoutesSupport {
         // Un socle en défaut : la demande arrive en tête de file.
         const r = d.socle ? a.broker.resumeSocle(d.socle) : null;
         const urgente = !!(r && r.zones.some(z => z.defaut));
-        const dm = this.s.creerDemande({ socle: d.socle || null, compte: u.login, texte: d.texte, de: 'client', gravite: urgente ? 'urgente' : 'normale' });
+        // Une période envoyée depuis les courbes de l'application : le support l'ouvre d'un geste.
+        const de = Number(d.periode && d.periode.de), aa = Number(d.periode && d.periode.a);
+        const periode = d.socle && Number.isInteger(de) && Number.isInteger(aa) && de > 1500000000 && aa > de && aa - de <= 400 * 86400 ? { de, a: aa } : null;
+        const dm = this.s.creerDemande({ socle: d.socle || null, compte: u.login, texte: d.texte, de: 'client', gravite: urgente ? 'urgente' : 'normale', periode });
         this.noter('titulaire', 'support.demande.creer', d.socle || ref, { demande: dm.n, compte: ref, gravite: dm.gravite });
         return a.json(res, 201, this.s.vueClient(dm));
       }

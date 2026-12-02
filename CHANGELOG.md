@@ -60,6 +60,14 @@ serveur d'avant ignorent ce qu'il ajoute.
   (étape, lot, contrôles, rodage et verdict, contrôle de sortie, dossier) avec un lien vers la
   page Atelier ; la page Atelier ouvre la fiche du socle dans la console
   (`/console/#socle=terra…`).
+- **Application, historique complet** (comptes reliés au serveur) : la courbe montre, sous les
+  températures, quand chaque tapis était alimenté et les alertes, avec un repère pour chaque
+  coupure, redémarrage ou défaut ; « Ce qui s'est passé » les raconte en phrases (commandes
+  comprises : par vous, un autre compte ou le support, et ce que le socle a répondu) ;
+  **export CSV à la minute** de la période affichée ; **« Envoyer cette période au support »**
+  ouvre une demande qui la porte (la console l'affiche d'un geste sur la courbe du socle).
+  L'API des propriétaires garde ses cinq colonnes d'avant, les quatorze sur demande
+  (`colonnes=toutes`) : une application encore en cache trace toujours juste.
 - **Console, comparer et rejouer** : sur la courbe d'un socle, la même durée juste avant, une
   semaine plus tôt ou un autre socle en pointillés (valeurs comparées dans la bulle) ; « Rejouer
   la période » fait avancer le curseur seul, la bulle disant chaque instant.

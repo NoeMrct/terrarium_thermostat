@@ -141,6 +141,21 @@ function creerApp(adressePage) {
     await attendre(300);
     await App.courbes(168);
     verifier('les points du serveur alimentent la courbe sur 7 jours', await jusqua(() => /point\(s\)/.test(texte('#legendeCourbe')) && !/0 point/.test(texte('#legendeCourbe'))), texte('#legendeCourbe'));
+    verifier('« Ce qui s\'est passé » : les événements du socle, en phrases', await jusqua(() => /Ce qui s'est passé/.test(texte('#detail [data-r="cequi"]'))
+      && /De retour en ligne|Rien de particulier/.test(texte('#detail [data-r="cequi"]'))), texte('#detail [data-r="cequi"]').replace(/\s+/g, ' ').slice(0, 80));
+    let telecharge = null;
+    w.URL.createObjectURL = b => { telecharge = b; return 'blob:essai'; };
+    w.URL.revokeObjectURL = () => {};
+    await App.exporterMinute();
+    verifier('« Exporter à la minute » : le CSV du serveur', !!telecharge && telecharge.size > 60, telecharge ? `${telecharge.size} octets` : 'rien');
+    const envoi = App.envoyerPeriode();
+    await jusqua(() => !!$('#dlg-confirm [data-dlg="oui"]'), 3000);
+    $('#dlg-confirm [data-dlg="oui"]').click();
+    await envoi;
+    const demandes = [...s.support.demandes.values()].filter(d => d.socle === 'terraA1B2C3');
+    const m = demandes.length ? demandes[demandes.length - 1].messages[0] : null;
+    verifier('« Envoyer cette période au support » : une demande qui la porte', !!(m && m.periode && m.periode.a - m.periode.de === 168 * 3600 && /Période envoyée depuis les courbes/.test(m.texte)),
+      m ? m.texte.slice(0, 70) : 'aucune demande');
 
     titre('Compte sans rôle : la vue d\'un client');
     // Un compte ordinaire du serveur : ni santé du socle, ni outils du Service.
