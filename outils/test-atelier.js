@@ -87,6 +87,12 @@ class ConsoleSocle {
       return;
     }
     if (j[0] === 'motdepasse' && j[1] === 'web') { this.etat.web = { mdp: j[2], utilisateur: j[3] }; return this.dire('Enregistre.\n'); }
+    // Wi-Fi d'installation (console.cpp) : 8 caractères au moins.
+    if (j[0] === 'motdepasse' && j[1] === 'ap') {
+      if ((j[2] || '').length < 8) return this.dire('8 caracteres minimum pour le point d\'acces.\n');
+      this.etat.ap = j[2];
+      return this.dire('Enregistre.\n');
+    }
     if (l === 'wifi off') {
       if (this.connaitWifiOff) { this.etat.wifi = null; return this.dire('WiFi oublie : point d\'acces de configuration au prochain demarrage.\n'); }
       this.dire("Connexion a 'off'...\n");
@@ -202,6 +208,9 @@ class SocleBanc {
     this.expedition = null;
     this.b = b; this.ident = null; this.identResultat = ''; this.essai = { zone: 0, resultat: '' };
     this.refus = 0; this.liaisons = [null, null]; this.zones = [{ temp: 24.1, consigne: 32, defaut: '0', defaut_libelle: 'OK' }, { temp: 22.0, consigne: 28, defaut: '0', defaut_libelle: 'OK' }];
+    // Les réglages d'usine de chaque zone (controle.cpp), relus par le contrôle de sortie.
+    this.reglagesZones = [{ jour: 32, nuit: 26, max: 40, bande: 2, rampe: 45, debutJour: 480, debutNuit: 1200 },
+      { jour: 28, nuit: 24, max: 40, bande: 2, rampe: 45, debutJour: 480, debutNuit: 1200 }];
     this.base = `${this.prefixe}/${this.id}`;
     this.client = { subs: [`${this.base}/cmd`], recevoir: (s, c) => this.commande(c) };
     b.clients.add(this.client);
@@ -225,7 +234,9 @@ class SocleBanc {
     }
     const z = d.z;
     switch (d.action) {
-      case 'etat': return this.repondre(d.req, true, { uptime: this.uptime, zones: this.zones.map(x => ({ temp: x.temp, consigne: x.consigne, defaut: x.defaut === '1' ? x.defaut_libelle : null })) });
+      case 'etat': return this.repondre(d.req, true, { uptime: this.uptime, entretienS: (this.entretien || 0) * 60,
+        sante: { webProtege: true, service: { actif: !!this.serviceActif } },
+        zones: this.zones.map((x, i) => ({ temp: x.temp, consigne: x.consigne, defaut: x.defaut === '1' ? x.defaut_libelle : null, ...this.reglagesZones[i] })) });
       // Lecture des réglages généraux : elle exige le code (comme protocole.cpp), sans effet.
       case 'globaux': this.globaux = (this.globaux || 0) + 1; return this.repondre(d.req, true, { amperes: 3, watts: 20, volts: 12 });
       case 'sondes': return this.repondre(d.req, true, { sondes: {
@@ -243,15 +254,47 @@ class SocleBanc {
         }, this.dureeIdent);
         return this.repondre(d.req, true, { message: `Zone ${z + 1} : serrez sa sonde dans la main` });
       case 'essai':
-        if (z === undefined) return this.repondre(d.req, true, { essai: { zone: this.essai.zone, restantS: this.essai.zone ? 590 : 0, resultat: this.essai.resultat } });
+        if (z === undefined) return this.repondre(d.req, true, { essai: { zone: this.essai.zone, restantS: this.essai.zone ? 590 : 0, resultat: this.essai.resultat, ...(this.essai.bilan ? { bilan: this.essai.bilan } : {}) } });
+        this.essaisLances = [...(this.essaisLances || []), { z, banc: d.banc === true }];
         this.essai = { zone: z + 1, resultat: '' };
-        setTimeout(() => {
-          this.essai = { zone: 0, resultat: this.echecEssai.has(z)
+        this.minuteurEssai = setTimeout(() => {
+          const echec = this.echecEssai.has(z);
+          const hausse = echec ? 0.1 : (this.hausses ? this.hausses[z] : 0.62), secondes = echec ? 600 : 65;
+          this.essai = { zone: 0, resultat: echec
             ? `zone ${z + 1} : ECHEC, +0.1 C en 10 min. Verifier le 12 V, le tapis, son bilame, le MOSFET (borne ${z ? 'TX2, GPIO17' : 'RX2, GPIO16'}), et que la sonde est bien sur la plaque.`
             : `zone ${z + 1} OK : sa sonde a pris +0.6 C en 1 min 05 s, l'autre rien. Tapis, MOSFET et sonde de cette zone sont bien associes.` };
+          // Le bilan chiffré d'essai.cpp (firmware 3.6) : seulement pour un essai « banc ».
+          if (d.banc === true) {
+            this.essai.bilan = { zone: z + 1, verdict: echec ? 'echec' : 'ok', banc: true, depart: 24.1, hausse, autre: 0.05, secondes,
+              pente: Math.round(hausse / (secondes / 60) * 100) / 100 };
+          }
         }, this.dureeEssai);
         // Le texte d'essai.cpp : l'atelier y lit la hausse attendue.
         return this.repondre(d.req, true, { message: `Zone ${z + 1} : chauffe seule a pleine puissance, verdict des que sa sonde gagne 0.5 C (10 min au plus). Ne pas laisser sans surveillance.` });
+      // Tout couper (AT23) : arrêts et chauffe suspendue, comme protocole.cpp.
+      case 'stop-essai':
+        clearTimeout(this.minuteurEssai);
+        this.arrets = [...(this.arrets || []), 'stop-essai'];
+        if (this.essai.zone) this.essai = { zone: 0, resultat: `zone ${this.essai.zone} : essai arrete` };
+        return this.repondre(d.req, true, { message: 'essai arrete' });
+      case 'stop-identifier':
+        this.arrets = [...(this.arrets || []), 'stop-identifier'];
+        this.ident = null;
+        return this.repondre(d.req, true, { message: 'identification arretee' });
+      case 'entretien':
+        if (!Number.isInteger(d.minutes) || d.minutes < 0 || d.minutes > 240) return this.repondre(d.req, false, { erreur: 'entretien : minutes 0 a 240' });
+        this.entretien = d.minutes;
+        this.arrets = [...(this.arrets || []), `entretien ${d.minutes}`];
+        return this.repondre(d.req, true, { entretienS: d.minutes * 60 });
+      // Contrôle de sortie : remise d'usine d'une zone, du support, de l'alimentation.
+      case 'zone':
+        this.remises = [...(this.remises || []), { action: 'zone', z: d.z, jour: d.jour, nuit: d.nuit }];
+        Object.assign(this.reglagesZones[d.z], { jour: d.jour, nuit: d.nuit, max: d.max, bande: d.bande, rampe: d.rampe, debutJour: d.debutJour, debutNuit: d.debutNuit });
+        return this.repondre(d.req, true, {});
+      case 'service':
+        this.remises = [...(this.remises || []), { action: 'service', op: d.op }];
+        this.serviceActif = false;
+        return this.repondre(d.req, true, {});
       // Lever les défauts (comme protocole.cpp) : les zones repartent, et le disent.
       case 'reset':
         this.reset = (this.reset || 0) + 1;
@@ -315,8 +358,9 @@ function creerAtelier({ broker, stockage = null, fetch = null, serveur = '' } = 
   w.eval(fs.readFileSync(path.join(DOSSIER, 'qr.js'), 'utf8') + '\n//# sourceURL=file://' + path.join(DOSSIER, 'qr.js'));
   w.eval(fs.readFileSync(path.join(DOSSIER, 'atelier.js'), 'utf8') + '\n//# sourceURL=file://' + path.join(DOSSIER, 'atelier.js'));
   const $ = s => w.document.querySelector(s);
+  const $$ = s => [...w.document.querySelectorAll(s)];
   const A = w.Atelier;
-  A._delais({ reponse: 3000, sondage: 60, essai: 60, identite: 300, essaisIdentite: 3, scan: 600, enchainement: 50, branchement: 30, envoi: 30 });
+  A._delais({ reponse: 3000, sondage: 60, essai: 60, identite: 300, essaisIdentite: 3, scan: 600, enchainement: 50, branchement: 30, envoi: 30, sortie: 300 });
   // Le rendu suit chaque action après un court délai : on attend l'élément,
   // on clique, puis on laisse le rendu se faire.
   const cliquer = async sel => {
@@ -340,7 +384,20 @@ function creerAtelier({ broker, stockage = null, fetch = null, serveur = '' } = 
     return etat.port;
   };
   const lireBlob = b => new Promise(r => { const f = new w.FileReader(); f.onload = () => r(f.result); f.readAsText(b); });
-  return { w, $, A, etat, cliquer, soumettre, texte, brancher, lireBlob };
+  return { w, $, $$, A, etat, cliquer, soumettre, texte, brancher, lireBlob };
+}
+
+// Les contrôles avant le 12 V (AT5) : tous cochés, puis validés.
+async function validerControles(a) {
+  if (!await jusqua(() => a.$('#fiche [data-action="controles-valider"]'), 2000)) return false;
+  for (let i = 0; i < 8; i++) {
+    const c = a.$('#fiche [data-controle]:not(:checked)');
+    if (!c) break;
+    c.click();
+    await attendre(40);
+  }
+  await a.cliquer('#fiche [data-action="controles-valider"]');
+  return true;
 }
 
 async function regler(a, r) {
@@ -461,7 +518,9 @@ async function connecter(a, email) {
   const rec = () => a.A.registre().socles[c1.id];
   verifier('étape 1 terminée (identité, auto-test, mot de passe, Wi-Fi, liaison)', await jusqua(() => rec() && rec().etape === 2, 8000),
     rec() && rec().echec ? rec().echec.texte : '');
-  verifier('commandes envoyées dans l\'ordre', JSON.stringify(c1.recu.map(l => l.split(' ')[0])) === JSON.stringify(['jeton', 'version', 'test', 'motdepasse', 'wifi', 'mqtt']), c1.recu.map(l => l.split(' ')[0]).join(','));
+  verifier('commandes envoyées dans l\'ordre', JSON.stringify(c1.recu.map(l => l.split(' ')[0])) === JSON.stringify(['jeton', 'version', 'test', 'motdepasse', 'motdepasse', 'wifi', 'mqtt']), c1.recu.map(l => l.split(' ')[0]).join(','));
+  verifier('Wi-Fi d\'installation : mot de passe tiré ici, donné au socle', rec().ap && rec().ap.ssid === `terrarium-config-${c1.id.slice(5)}`
+    && /^[abcdefghjkmnpqrstuvwxyz23456789]{10}$/.test(rec().ap.motDePasse) && c1.etat.ap === rec().ap.motDePasse);
   verifier('identité, firmware et protocole relevés', rec().code === c1.code && rec().firmware === '3.6.0' && rec().proto === 4);
   verifier('auto-test : lignes relevées, MOSFET non actionnés notés à part', rec().usine.ok && rec().usine.lignes.length === 6 && rec().usine.lignes[5].ok === null, rec().usine.lignes.map(l => l.organe).join(','));
   verifier('mot de passe de la page locale : 12 caractères lisibles, donné au socle', /^[abcdefghjkmnpqrstuvwxyz23456789]{12}$/.test(rec().web.motDePasse) && c1.etat.web.mdp === rec().web.motDePasse && c1.etat.web.utilisateur === 'admin');
@@ -471,7 +530,13 @@ async function connecter(a, email) {
   verifier('la console masque les mots de passe envoyés', !journal.includes('motdepasse8') && !journal.includes('secretbroker') && !journal.includes(rec().web.motDePasse) && journal.includes('••••••'));
   verifier('la console est refermée (USB à débrancher)', /Fermée/.test(a.texte('#etat-console')));
 
-  titre('3. Étape 2 : sondes, par le banc');
+  titre('3. Étape 2 : contrôles avant le 12 V, puis sondes par le banc');
+  verifier('contrôles manuels d\'abord : sept points à cocher', await jusqua(() => a.$$('#fiche [data-controle]').length === 7, 2000));
+  await a.cliquer('#fiche [data-controle="fusible"]');
+  await a.cliquer('#fiche [data-action="controles-valider"]');
+  verifier('valider avec des points non cochés : refusé, le premier manquant est nommé', /Bilame|bilame/.test(a.texte('#message')) && !rec().controles, a.texte('#message'));
+  await validerControles(a);
+  verifier('contrôles faits : notés à la fiche avec l\'heure', rec().controles && rec().controles.points.length === 7 && (rec().journal || []).some(j => /Contrôles manuels faits/.test(j.texte)));
   verifier('en attente du socle sur le banc', await jusqua(() => /En attente du socle/.test(a.texte('#fiche')), 2000));
   const banc1 = new SocleBanc(broker, { id: c1.id, code: c1.code, echecIdent: new Set([1]) });
   banc1.enLigne();
@@ -489,7 +554,9 @@ async function connecter(a, email) {
   await a.cliquer('#fiche [data-action="essais"]');
   verifier('deux essais réussis, rodage lancé', await jusqua(() => rec().etape === 4 && rec().rodage, 8000),
     (rec().chauffe || []).map(c => c.texte).join(' | '));
-  verifier('verdicts du socle gardés', rec().chauffe.length === 2 && rec().chauffe.every(c => c.ok && /OK : sa sonde a pris/.test(c.texte)));
+  verifier('essais « banc » (firmware 3.6) : l\'heure ne compte pas', banc1.essaisLances.length === 2 && banc1.essaisLances.every(x => x.banc));
+  verifier('verdicts chiffrés gardés : hausse, durée, pente', rec().chauffe.length === 2 && rec().chauffe.every(c => c.ok && c.verdict === 'ok' && c.pente === 0.57 && c.secondes === 65 && /°C\/min/.test(c.texte)),
+    rec().chauffe.map(c => c.texte).join(' | '));
   verifier('rodage d\'une heure (réglage)', rec().rodage.fin - rec().rodage.debut === 3600000);
 
   titre('5. Étape 4 : rodage');
@@ -635,6 +702,7 @@ async function connecter(a, email) {
   await m.cliquer('#fiche [data-action="console"]');
   const rec4 = () => m.A.registre().socles[c4.id];
   verifier('sans Wi-Fi ni liaison : la console ne règle ni l\'un ni l\'autre', await jusqua(() => rec4() && rec4().etape === 2, 6000) && !c4.recu.some(l => /^(wifi|mqtt)/.test(l)));
+  await validerControles(m);
   await m.cliquer('#fiche [data-action="manuel-sondes"]');
   await attendre(60);
   await m.cliquer('#fiche [data-action="manuel-chauffe"]');
@@ -890,6 +958,7 @@ async function connecter(a, email) {
   banc20.enLigne();
   pa.A.choisir(c20.id);
   verifier('poste A : inventaire du bus lu', await jusqua(() => pa.A.vif(c20.id).inventaire && pa.A.vif(c20.id).inventaire.sondes.length === 2));
+  await validerControles(pa);
   await pa.cliquer('#fiche [data-action="identifier"][data-zone="1"]');
   verifier('poste A : zone 1 puis zone 2 d\'elle-même, étape 3', await jusqua(() => ra().etape === 3, 10000) && ra().sondes.length === 2 && banc20.refus === 0);
   await pa.cliquer('#fiche [data-action="essais"]');
@@ -1006,6 +1075,89 @@ async function connecter(a, email) {
   verifier('« Couper » : le socle n\'envoie plus de relevé, la fiche repropose', await jusqua(() => banc36.suivi && banc36.suivi.periode === 0 && !!xa.$('#fiche [data-action="suivi-activer"]'), 4000)
     && r36().suivi === null && banc36.suiviRegle === 2);
 
+  titre('18 ter. Tout couper, pente de chauffe, contrôle de sortie, étiquette du client');
+  const c37 = new ConsoleSocle({ id: 'terraD7D7D7', code: 'QQQQQQRRRRRRSSSSSSTTTTTT', firmware: '3.6.0' });
+  xa.brancher(c37);
+  await xa.cliquer('[data-action="nouveau"]');
+  const r37 = () => xa.A.registre().socles[c37.id];
+  verifier('étape 1 : Wi-Fi d\'installation tiré ici et donné au socle', await jusqua(() => r37() && r37().etape === 2, 8000)
+    && r37().ap && c37.etat.ap === r37().ap.motDePasse);
+  xa.etat.port.debrancher();
+  const banc37 = new SocleBanc(brokerR, { id: c37.id, code: c37.code, version: '3.6.0' });
+  banc37.enLigne();
+  xa.A.choisir(c37.id);
+  await validerControles(xa);
+  verifier('opérateur inconnu : la fiche propose de le régler', /Ton nom ou tes initiales/.test(xa.texte('#fiche')) || !!r37().controles);
+  await jusqua(() => xa.A.vif(c37.id).enLigne && !!xa.$('#fiche [data-action="tout-couper"]'), 3000);
+  await xa.cliquer('#fiche [data-action="tout-couper"]');
+  verifier('tout couper : essai et identification arrêtés, chauffe suspendue 4 h', await jusqua(() => (banc37.arrets || []).join(',') === 'stop-essai,stop-identifier,entretien 240', 3000)
+    && r37().coupe && r37().coupe.jusqua > Date.now(), (banc37.arrets || []).join(','));
+  verifier('… noté au journal, « Rétablir la chauffe » proposé', (r37().journal || []).some(j => /Tout coupé par l'opérateur/.test(j.texte))
+    && await jusqua(() => !!xa.$('#fiche [data-action="retablir-chauffe"]'), 2000));
+  await xa.cliquer('#fiche [data-action="retablir-chauffe"]');
+  verifier('chauffe rétablie', await jusqua(() => !r37().coupe && banc37.entretien === 0, 3000));
+  await jusqua(() => !xa.$('#banc-arret').disabled, 2000);
+  await xa.cliquer('#banc-arret');
+  verifier('tout couper le banc : chaque socle en ligne suspendu', await jusqua(() => banc37.entretien === 240 && r37().coupe, 3000));
+  await xa.cliquer('#fiche [data-action="retablir-chauffe"]');
+  await jusqua(() => !r37().coupe, 3000);
+
+  // Pente minimale de l'atelier, puis dispersion du lot (firmware 3.6 : bilan chiffré).
+  Object.assign(r37(), { etape: 3, sondes: [{ zone: 1, rom: banc37.roms[0] }, { zone: 2, rom: banc37.roms[1] }] });
+  xa.A.registre().reglages.penteMin = 1;
+  xa.A.choisir(c37.id);
+  await xa.cliquer('#fiche [data-action="essais"]');
+  verifier('pente sous le minimum réglé : l\'essai échoue, chiffres à l\'appui', await jusqua(() => r37().echec && r37().echec.etape === 3, 6000)
+    && /sous le minimum de l'atelier \(1\.00 °C\/min\)/.test(r37().echec.texte) && r37().chauffe[0].pente === 0.57, r37().echec ? r37().echec.texte : '');
+  xa.A.registre().reglages.penteMin = 0;
+  for (let i = 1; i <= 4; i++) {
+    xa.A.registre().socles[`terraL0T00${i}`] = { id: `terraL0T00${i}`, lot: r37().lot, etat: 'pret', etape: 5, cree: Date.now(), maj: Date.now(), journal: [],
+      chauffe: [{ zone: 1, ok: true, pente: 1.2 }, { zone: 2, ok: true, pente: 1.2 }] };
+  }
+  xa.A.choisir(c37.id);
+  await jusqua(() => !!xa.$('#fiche [data-action="essais"]'), 2000);
+  await xa.cliquer('#fiche [data-action="essais"]');
+  verifier('essais réussis, mais nettement plus lents que le lot : signalé sans bloquer', await jusqua(() => r37().etape === 4, 6000)
+    && r37().chauffe.every(c => c.ok && c.ecart && c.ecart.sens === 'lent' && c.ecart.n === 4) && /plus lent que le lot \(médiane 1\.20 °C\/min sur 4 socles\)/.test(r37().chauffe[0].texte),
+  (r37().chauffe || []).map(c => c.texte).join(' | '));
+  for (let i = 1; i <= 4; i++) delete xa.A.registre().socles[`terraL0T00${i}`];
+
+  // Contrôle de sortie : une consigne changée et l'accès support ouvert retiennent l'étiquette.
+  Object.assign(r37(), { etape: 5, etat: 'pret', rodage: { debut: Date.now() - 2, fin: Date.now() - 1, incidents: [], verdict: { ok: true, texte: 'essai', t: Date.now() } } });
+  banc37.reglagesZones[0].jour = 30;
+  banc37.serviceActif = true;
+  xa.A.choisir(c37.id);
+  await jusqua(() => !!xa.$('#fiche [data-action="preparer-reseau"]'), 3000);
+  const impr37 = xa.etat.impressions;
+  await xa.cliquer('#fiche [data-action="preparer-reseau"]');
+  verifier('contrôle de sortie : consigne et accès support relevés, étiquette retenue', await jusqua(() => r37().sortie && r37().sortie.ok === false, 4000)
+    && r37().sortie.ecarts.some(e => /zone 1 : jour à 30/.test(e.texte)) && r37().sortie.ecarts.some(e => /accès support ouvert/.test(e.texte))
+    && !banc37.expedition && xa.etat.impressions === impr37, JSON.stringify(r37().sortie));
+  verifier('… la fiche le montre, avec « Remettre d\'usine et préparer »', await jusqua(() => /ne part pas comme cela/.test(xa.texte('#fiche')) && !!xa.$('#fiche [data-action="sortie-corriger"]'), 2000));
+  await xa.cliquer('#fiche [data-action="sortie-corriger"]');
+  verifier('remis d\'usine (zone 1, accès support), puis préparé et imprimé', await jusqua(() => banc37.expedition && xa.etat.impressions === impr37 + 1, 5000)
+    && banc37.remises.some(x => x.action === 'zone' && x.z === 0 && x.jour === 32) && banc37.remises.some(x => x.action === 'service' && x.op === 'fermer')
+    && r37().sortie.ok === true && r37().sortie.corriges.length === 2, JSON.stringify(banc37.remises));
+
+  // L'étiquette du client : deux exemplaires, Wi-Fi d'installation en QR, rien de l'atelier.
+  const pages37 = xa.$$('#etiquette-impression .etiquette-page');
+  const texte37 = xa.texte('#etiquette-impression');
+  verifier('deux exemplaires, chacun sur sa page', pages37.length === 2);
+  verifier('étiquette : « Scannez pour installer », référence, code, Wi-Fi d\'installation, page locale', /Scannez pour installer/.test(texte37) && texte37.includes(c37.id)
+    && texte37.includes(r37().ap.ssid) && texte37.includes(r37().ap.motDePasse) && /Page locale : admin/.test(texte37) && !/jeton nouveau/.test(texte37));
+  verifier('page à la taille du rouleau (62 mm, sans marge)', /size: 62mm \d+mm; margin: 0/.test(xa.$('#style-etiquette').textContent), xa.$('#style-etiquette').textContent);
+  Object.assign(xa.A.registre().reglages.etiquette, { plaque: true, fabricant: 'Exotic World SAS', adresse: '1 rue des Essais, 10000 Troyes', email: 'contact@exemple.fr', a4: true });
+  xa.A.choisir(c37.id);
+  await jusqua(() => !!xa.$('#fiche [data-action="imprimer"]'), 2000);
+  await xa.cliquer('#fiche [data-action="imprimer"]');
+  const texte37b = xa.texte('#etiquette-impression');
+  verifier('plaque signalétique : numéro de série, alimentation, fabricant', xa.$$('#etiquette-impression .etiquette-page').length === 3
+    && /N° de série : terraD7D7D7/.test(texte37b) && /Entrée : 12 V/.test(texte37b) && /Fabricant : Exotic World SAS/.test(texte37b) && /10000 Troyes/.test(texte37b));
+  verifier('feuille A4 : les étiquettes à leur taille, à découper', /size: A4/.test(xa.$('#style-etiquette').textContent));
+  Object.assign(xa.A.registre().reglages.etiquette, { plaque: false, a4: false });
+  await xa.cliquer('#fiche [data-action="expedier"]');
+  verifier('expédié : code et mots de passe (page locale, Wi-Fi d\'installation) effacés', r37().etat === 'expedie' && !r37().code && !r37().web && !r37().ap);
+
   titre('19. Barres de progression ; fiche stable pendant les mesures');
   // Les seuils dont l'atelier mesure l'avancement sont ceux du firmware.
   const sourceAtelier = fs.readFileSync(path.join(DOSSIER, 'atelier.js'), 'utf8');
@@ -1069,6 +1221,7 @@ async function connecter(a, email) {
 
   // Arrivée sur le banc : la barre compte le temps.
   pb19.A.choisir(c40.id);
+  await validerControles(pb19);
   verifier('en attente du banc : une barre et le temps écoulé', await jusqua(() => /En attente du socle sur le banc/.test(pb19.texte('#fiche .barre')) && /\d+ s/.test(pb19.texte('#fiche .barre-valeur')), 3000));
 
   // Identification : ce que la sonde serrée a pris, sur 1 °C.

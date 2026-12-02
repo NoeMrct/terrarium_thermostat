@@ -699,7 +699,8 @@ client.on('message', (sujet, charge) => {
     case 'lier': case 'identifier': case 'essai': {
       if (d.action === 'essai' && d.z === undefined) {
         const restantS = Math.max(0, Math.round((socle.essai.finMs - Date.now()) / 1000));
-        return repondre(d.req, true, { essai: { zone: restantS ? socle.essai.zone + 1 : 0, restantS, resultat: socle.essai.resultat } });
+        return repondre(d.req, true, { essai: { zone: restantS ? socle.essai.zone + 1 : 0, restantS, resultat: socle.essai.resultat,
+          ...(socle.bilanEssai ? { bilan: socle.bilanEssai } : {}) } });
       }
       const z = d.z;
       if (!(z >= 0 && z < socle.zones.length)) return repondre(d.req, false, { erreur: 'zone invalide' });
@@ -729,16 +730,19 @@ client.on('message', (sujet, charge) => {
         return repondre(d.req, true, { message: `Zone ${z + 1} : serrez sa sonde dans la main (ou refroidissez-la) ; chauffe suspendue, 120 s maximum` });
       }
       if (socle.essai.finMs > Date.now()) return repondre(d.req, false, { erreur: `Essai deja en cours (zone ${socle.essai.zone + 1})` });
-      socle.essai = { zone: z, finMs: Date.now() + 600000, resultat: '' };
+      const banc = d.action === 'essai' && d.banc === true;
+      socle.essai = { zone: z, finMs: Date.now() + 600000, resultat: '', banc };
       // Verdict au bout de quelques secondes, rédigé comme essai.cpp : l'essai
-      // se termine dès que la sonde de la zone a pris 0,5 C.
+      // se termine dès que la sonde de la zone a pris 0,5 C. Firmware 3.6 :
+      // le bilan chiffré, gardé jusqu'au prochain essai.
       setTimeout(() => {
         if (socle.essai.zone !== z || !socle.essai.finMs) return;
         socle.essai.resultat = `zone ${z + 1} OK : sa sonde a pris +0.6 C en 0 min 05 s, l'autre rien. Tapis, MOSFET et sonde de cette zone sont bien associes.`;
         socle.essai.finMs = 0;
-        journal('Essai de chauffe : ' + socle.essai.resultat);
+        socle.bilanEssai = { zone: z + 1, verdict: 'ok', banc, depart: Number(socle.zones[z].temp.toFixed(2)), hausse: 0.62, autre: 0.04, secondes: 5, pente: 7.44 };
+        journal('Essai de chauffe : ' + socle.essai.resultat + (banc ? ', mode banc' : ''));
       }, 5000);
-      journal(`Essai de chauffe lance sur la zone ${z + 1}`);
+      journal(`Essai de chauffe lance sur la zone ${z + 1}${banc ? ' (mode banc)' : ''}`);
       return repondre(d.req, true, { message: `Zone ${z + 1} : chauffe seule a pleine puissance, verdict des que sa sonde gagne 0.5 C (10 min au plus). Ne pas laisser sans surveillance.` });
     }
     case 'stop-identifier':

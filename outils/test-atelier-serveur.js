@@ -148,7 +148,8 @@ const ID = 'terraATE001', CODE = 'SIMULATIONTESTJETON00001';
     v('un essai par zone, suivi à la barre', await attendreTexte('#fiche .barre', /Essai 1 sur 2/, 5000));
     v('les deux essais réussis : rodage lancé', await attendreTexte('#fiche', /Rodage en cours/, 40000) && await jusqua(() => fiche().etape === 4 && !!fiche().rodage, 8000),
       fiche() && JSON.stringify((fiche().chauffe || []).map(c => c.ok)));
-    v('verdicts du socle gardés à la fiche', (fiche().chauffe || []).length === 2 && fiche().chauffe.every(c => c.ok && /OK : sa sonde a pris/.test(c.texte)));
+    v('verdicts du socle gardés à la fiche, chiffrés (hausse, durée, pente)', (fiche().chauffe || []).length === 2
+      && fiche().chauffe.every(c => c.ok && c.verdict === 'ok' && c.pente > 0 && c.hausse > 0 && /°C\/min/.test(c.texte)), fiche() && JSON.stringify(fiche().chauffe));
     v('le serveur a la fiche : c\'est lui qui surveille le rodage, la page le dit', s.atelier.surveille(fiche()) && await attendreTexte('#fiche', /Le serveur surveille ce rodage/));
     await graves('rodage');
     // Fin du rodage : le serveur conclut (le socle simulé tourne depuis le début).

@@ -210,12 +210,23 @@ main.atelier > * + * { margin-top: 14px; }
 .suivi-prototype h4 { margin: 0 0 4px; font-size: 14px; }
 .etiquette-impression { display: none; }
 
+/* Contrôles avant le 12 V, arrêt d'urgence, contrôle de sortie, aperçus. */
+.controles-manuels { margin-top: 4px; }
+.liste-controles { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; }
+.liste-controles li { display: flex; gap: 10px; align-items: flex-start; }
+.liste-controles input { margin-top: 3px; width: 18px; height: 18px; flex: none; }
+.boutons.arret { margin: 8px 0 4px; }
+.btn-arret { font-weight: 700; }
+.sortie-retenue { margin-bottom: 12px; padding: 10px 12px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--danger); }
+.apercus { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
+
 @media print {
-  /* Seule l'étiquette s'imprime, à 62 mm de large (rouleau d'étiquettes
-     courant) ; sur une feuille A4, elle se découpe. */
+  /* Seules les étiquettes s'impriment, chacune sur sa page à la taille du
+     rouleau (réglée par la page au moment d'imprimer). */
   body[data-vue="atelier"] > * { display: none !important; }
   body[data-vue="atelier"] > .etiquette-impression { display: block !important; }
-  .etiquette-impression svg { width: 62mm; height: auto; }
+  .etiquette-impression svg { display: block; width: 58mm; height: auto; margin: 0 auto; }
+  .etiquette-page { display: flex; align-items: flex-start; justify-content: center; padding-top: 2mm; box-sizing: border-box; }
   @page { size: auto; margin: 6mm; }
 }
 

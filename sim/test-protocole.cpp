@@ -389,8 +389,16 @@ int main() {
             "identifier puis annuler");
     c("\"req\":\"f7\",\"action\":\"essai\",\"z\":1");
     VERIFIE(contient(s.derniere(), "Essai lance"), "essai : lancé sur une zone");
+    VERIFIE(s.actions.back() == "essai 1", "essai : sans « banc », l'essai regarde la consigne du moment");
+    c("\"req\":\"f7b\",\"action\":\"essai\",\"z\":0,\"banc\":true");
+    VERIFIE(s.actions.back() == "essai 0 banc", "essai : « banc » passe au socle (atelier, sans l'heure)");
+    c("\"req\":\"f7c\",\"action\":\"essai\",\"z\":0,\"banc\":\"oui\"");
+    VERIFIE(s.actions.back() == "essai 0", "essai : « banc » doit être un booléen");
     c("\"req\":\"f8\",\"action\":\"essai\"");
     VERIFIE(contient(s.derniere(), "\"essai\":{"), "essai sans zone : où il en est");
+    VERIFIE(contient(s.derniere(), "\"bilan\":{\"zone\":2,\"verdict\":\"ok\"") &&
+                contient(s.derniere(), "\"pente\":0.57"),
+            "essai : le dernier verdict en nombres (hausse, durée, pente)");
     c("\"req\":\"f9\",\"action\":\"stop-essai\"");
     VERIFIE(s.actions.back() == "stop-essai", "essai arrêté");
     c("\"req\":\"f10\",\"action\":\"calibrer\"");

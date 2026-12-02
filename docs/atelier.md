@@ -23,6 +23,9 @@ Elle s'ouvre dans **Chrome ou Edge, sur un ordinateur** : il faut le port série
 | Liaison : **broker de l'atelier** | Le socle se rode sur votre broker (HiveMQ, Mosquitto…). À l'expédition, l'atelier peut lui faire oublier ce broker (`mqtt off`, identifiants compris) : l'acheteur réglera le sien. |
 | Liaison : **aucune** | Sans broker : les sondes, l'essai de chauffe et le rodage se font sur la page locale du socle en mode technique (`http://terraXXXXXX.local/#technique`, lien donné par l'atelier), et l'opérateur les valide dans l'atelier. |
 | Durée du rodage | 24 h par défaut, de 1 à 168 h. |
+| Étiquette | Marque et produit imprimés en tête, adresse d'aide courte, largeur du rouleau (62 mm par défaut) ou feuille A4, nombre d'exemplaires (deux : sous le socle et sur la boîte). La plaque signalétique (fabricant, adresse, alimentation, numéro de série) s'imprime en plus quand le fabricant et son adresse sont remplis. |
+| Essais de chauffe : pente minimale | 0 par défaut : le verdict du socle suffit. Au-dessus (en °C par minute), une zone qui chauffe moins vite échoue (firmware 3.6.0 et plus). |
+| Opérateur | Ton nom ou tes initiales, sur cet ordinateur : ils signent les contrôles avant le 12 V et le contrôle de sortie. |
 | Console USB : « Démarrer seul quand une carte est branchée » | Coché d'office. Une carte branchée sur un port que Chrome connaît déjà lance l'étape qui l'attend : 1 pour une carte neuve ou vierge, 5 pour un socle prêt. La première carte, Chrome demande le port ; ensuite il le reconnaît seul (pour toutes les cartes si leur puce USB porte le même numéro de série, sinon la fenêtre revient à chaque carte). « Nouveau socle » ne demande plus le port quand un seul est autorisé et branché. |
 | Alertes (connecté au serveur) | « Par e-mail » (coché d'office) et « Notifications sur cet ordinateur ». Fin de rodage, incident, socle disparu pendant le rodage : l'équipe de l'atelier est prévenue, page fermée ou non ; les alertes proches arrivent ensemble. |
 
@@ -91,6 +94,12 @@ Débranchez ensuite l'USB et branchez le 12 V : le socle rejoint le banc.
 
 ### 2. Sondes
 
+**D'abord, hors tension, les contrôles que le logiciel ne voit pas** : fusible 3 A sur le 12 V,
+un bilame 70 °C en série avec chaque tapis, thermofusible collé sur chaque plaque, masse en
+étoile, convertisseur à 5,00 V à vide, borniers serrés, pas de court-circuit entre 12 V et masse
+à l'ohmmètre. Cochez-les un à un puis « Contrôles faits » : l'heure et l'opérateur entrent dans
+la fiche. Rien ne s'identifie avant. Un socle repris déjà monté (12 V rebranché) en est dispensé.
+
 Dès que le socle est en ligne, l'atelier lit le bus (deux sondes attendues). Cliquez
 « Identifier la zone 1 » et serrez la sonde de cette zone dans la main. Le socle la reconnaît
 dès qu'elle a pris 1 °C (2 min au plus) et la lie à sa zone ; **l'identification de la zone 2
@@ -104,6 +113,18 @@ chauffe ». Chaque zone chauffe seule à pleine puissance, 10 minutes au plus, j
 du socle : c'est bien sa sonde qui monte, une autre monte à sa place (sondes inversées), ou rien
 ne bouge (12 V, tapis, bilame, MOSFET, ou fils de commande ailleurs que sur les bornes RX2 et
 TX2 de la carte). **Ne laissez pas un essai sans surveillance.**
+
+Avec le firmware 3.6.0, l'essai est un essai **d'atelier** : il ne regarde ni l'heure ni la
+consigne du moment (le soir, la consigne de nuit d'une zone fraîche, sous la température de
+l'atelier, ne le refuse plus) et s'arrête par sécurité à +5 °C du départ. Le socle rend ses
+mesures : hausse, durée, pente en °C par minute, ce qu'a fait l'autre sonde. La fiche les garde.
+Une zone sous la pente minimale réglée échoue ; un socle nettement plus lent (ou plus rapide) que
+le reste de son lot (quatre socles au moins pour comparer) est signalé : tapis faible, sonde mal
+plaquée, plaque d'une autre série.
+
+**« Tout couper »**, en haut de la fiche et du banc, arrête l'essai et l'identification en cours
+et suspend la chauffe quatre heures (le plus long que le socle accepte) ; « Rétablir la chauffe »
+la rend à la régulation. Le geste sûr reste de débrancher le 12 V.
 
 ### 4. Rodage
 
@@ -125,6 +146,19 @@ rodage » (Réglages de l'atelier) envoie chaque socle directement à l'étiquet
 de chauffe. Dans les deux cas, c'est noté au journal du socle et au registre (« rodage passé »).
 
 ### 5. Étiquette et expédition
+
+**Contrôle de sortie** : avant l'étiquette, l'atelier relit le socle. Aucun défaut, pas de
+chauffe suspendue, consignes et alimentation d'usine, mises à jour automatiques actives, accès
+support fermé, page locale protégée. Un écart retient l'étiquette et s'affiche ; « Remettre
+d'usine et préparer » corrige ce qui se corrige d'ici (consignes, alimentation, accès support,
+chauffe suspendue). Un défaut se lève à la main, sa cause réparée. Injoignable par le banc, le
+socle n'est pas contrôlé : c'est dit, et la fiche le note.
+
+**L'étiquette du client** porte la marque, « Scannez pour installer » et le QR du lien
+d'installation, la référence et le code (pour une saisie à la main), le **Wi-Fi d'installation
+en QR** (mot de passe tiré à l'étape 1 : l'appareil photo du téléphone rejoint le réseau sans rien
+recopier), l'identifiant et le mot de passe de la page locale, l'adresse d'aide. Rien qui ne
+parle qu'à l'atelier. Chaque exemplaire s'imprime sur sa page, à la taille du rouleau, sans marge.
 
 **Sans USB (firmware 3.5.1 et plus, socle resté sur le banc)** : « Préparer et imprimer, sans
 USB ». Par une commande signée (`expedier`), le socle oublie le Wi-Fi du banc (et le broker de

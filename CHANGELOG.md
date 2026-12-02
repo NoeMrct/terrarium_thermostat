@@ -17,6 +17,32 @@ serveur d'avant ignorent ce qu'il ajoute.
   d'expédition des e-mails) ; tout est retenu dans `/opt/terrarium/parametres`.
   `essai-bout-en-bout.sh` essaie aussi chaque alias.
 - `app/.well-known/security.txt` (RFC 9116) : signaler une faille à security@exotic-world.fr.
+- **Atelier, essai de chauffe « banc » et verdict chiffré** (firmware 3.6.0) : l'atelier lance
+  `essai` avec `"banc":true`, qui ne regarde ni l'heure ni la consigne du moment (le soir, la
+  consigne de nuit d'une zone fraîche refusait l'essai) et s'arrête par sécurité à +5 °C du
+  départ. Le socle rend son verdict en nombres (`bilan` : départ, hausse, durée, pente, réaction
+  de l'autre sonde) ; l'atelier les garde dans la fiche, écrit son propre texte, refuse une zone
+  sous la **pente minimale** réglée, et signale un socle nettement plus lent ou plus rapide que
+  le reste de son lot. Console série : `essai <zone> banc`.
+- **Atelier, contrôles avant le 12 V** : fusible, bilames, thermofusibles, masse en étoile,
+  5,00 V, borniers, court-circuit, à cocher à l'étape 2 avant que rien ne s'identifie ; l'heure
+  et l'opérateur (réglage « Opérateur ») entrent dans la fiche. Un socle repris déjà monté en est
+  dispensé.
+- **Atelier, « Tout couper »** : dans la fiche et en tête du banc, arrête l'essai et
+  l'identification en cours et suspend la chauffe quatre heures ; « Rétablir la chauffe » la
+  rend à la régulation.
+- **Atelier, contrôle de sortie** avant l'étiquette : aucun défaut, pas de chauffe suspendue,
+  consignes et alimentation d'usine, mises à jour automatiques actives, accès support fermé,
+  page locale protégée. Un écart retient l'étiquette ; « Remettre d'usine et préparer » corrige
+  ce qui se corrige d'ici.
+- **Atelier, étiquette du client** : marque et produit, « Scannez pour installer », référence et
+  code, **Wi-Fi d'installation en QR** (mot de passe tiré à l'étape 1 et donné au socle : le
+  téléphone rejoint le réseau sans rien recopier), page locale, adresse d'aide. Deux exemplaires
+  (sous le socle, sur la boîte), chacun sur sa page à la taille du rouleau, ou sur une feuille A4 ;
+  plaque signalétique en option (fabricant, alimentation, numéro de série).
+- **Atelier, redémarrage vu tout de suite** : un socle en rodage dont la durée de marche est plus
+  courte que le rodage a redémarré, que la page l'ait vu passer ou non ; c'est dit à la première
+  santé reçue.
 - **Atelier, socles déjà en ligne sur le 12 V repris sans USB** : un socle déjà réglé (monté ici
   ou ailleurs, réparé, de retour, resté à l'étape 1 d'un second passage) rejoint le serveur dès
   qu'on rebranche son 12 V. La page le détecte (« 1 socle en ligne sur le 12 V, hors du banc »,

@@ -668,6 +668,10 @@
           "type": "boolean",
           "description": "reseau : true envoie une alerte de test par l'adresse enregistrée (F18)."
         },
+        "banc": {
+          "type": "boolean",
+          "description": "essai (firmware 3.6) : essai d'atelier, sans regarder l'heure ni la consigne du moment ; arrêt de sécurité à +5 °C du départ (ou 3 °C sous la coupure)."
+        },
         "actif": {
           "type": "boolean",
           "description": "Pour « programme » : plages actives (sinon jour et nuit de chaque zone)."
@@ -927,6 +931,61 @@
                 },
                 "resultat": {
                   "type": "string"
+                },
+                "bilan": {
+                  "type": "object",
+                  "description": "Firmware 3.6 : le verdict du dernier essai, en nombres (l'atelier écrit son propre texte).",
+                  "required": [
+                    "zone",
+                    "verdict",
+                    "banc",
+                    "depart",
+                    "hausse",
+                    "autre",
+                    "secondes",
+                    "pente"
+                  ],
+                  "properties": {
+                    "zone": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2
+                    },
+                    "verdict": {
+                      "enum": [
+                        "ok",
+                        "echec",
+                        "inversees",
+                        "arrete",
+                        "defaut",
+                        "annule"
+                      ],
+                      "description": "ok ; echec : la sonde n'a pas pris assez ; inversees : l'autre sonde a chauffé ; arrete : coupure de sécurité ; defaut : la zone est passée en défaut ; annule : stop-essai."
+                    },
+                    "banc": {
+                      "type": "boolean"
+                    },
+                    "depart": {
+                      "type": "number",
+                      "description": "Température de la zone au lancement, en °C."
+                    },
+                    "hausse": {
+                      "type": "number",
+                      "description": "Ce que sa sonde a gagné, en °C."
+                    },
+                    "autre": {
+                      "type": "number",
+                      "description": "Ce que l'autre sonde a gagné, en °C."
+                    },
+                    "secondes": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "pente": {
+                      "type": "number",
+                      "description": "hausse / durée, en °C par minute."
+                    }
+                  }
                 }
               }
             },

@@ -99,9 +99,11 @@ public:
   virtual bool lierSonde(uint8_t z, const char *rom, char *message, size_t taille) = 0;
   virtual bool identifierSonde(uint8_t z, char *message, size_t taille) = 0;
   virtual void annulerIdentification() = 0;
-  virtual bool lancerEssai(uint8_t z, char *message, size_t taille) = 0;
+  // banc : sur le banc de l'atelier, sans regarder le programme jour et nuit.
+  virtual bool lancerEssai(uint8_t z, bool banc, char *message, size_t taille) = 0;
   virtual void annulerEssai() = 0;
-  virtual void corpsEssai(char *out, size_t taille) = 0;  // "essai":{…}
+  virtual void corpsEssai(char *out,
+                          size_t taille) = 0;  // "essai":{…}, avec le bilan chiffré du dernier essai
   virtual bool calibrer(char *message, size_t taille) = 0;
   virtual void corpsRapport(char *out, size_t taille) = 0;  // "texte":"…"
   virtual void envoyerRapport() = 0;

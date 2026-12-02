@@ -637,10 +637,11 @@ void traiter(String cmd) {
     }
     const int z = j[1].toInt();
     if (z < 1 || z > (int)NB_ZONES) {
-      Serial.println(F("Usage : essai <zone> | essai stop"));
+      Serial.println(F("Usage : essai <zone> [banc] | essai stop"));
       return;
     }
-    Essai::lancer((uint8_t)(z - 1), message, sizeof message);
+    // « banc » : à l'atelier, sans regarder le programme jour et nuit.
+    Essai::lancer((uint8_t)(z - 1), message, sizeof message, n >= 3 && j[2] == "banc");
     Serial.println(message);
     return;
   }
@@ -918,7 +919,7 @@ void aide() {
         "  autotune <z> | stop-autotune <z>\n"
         "  lier <index> <z>           associer une sonde du bus a une zone\n"
         "  identifier <z> | stop      lier la sonde que l'on chauffe dans la main\n"
-        "  essai <z> | stop           essai de chauffe de mise en service (verdict)\n"
+        "  essai <z> [banc] | stop    essai de chauffe (verdict) ; banc : atelier, sans l'heure\n"
         "  calibrer                   sondes cote a cote : aligner sur la zone 1\n"
         "  wifi <ssid> [mdp] | off    essaie le reseau et l'enregistre s'il repond ; off = l'oublier\n"
         "  wifi2 <ssid> [mdp] | off   reseau de secours, essaye en alternance\n"

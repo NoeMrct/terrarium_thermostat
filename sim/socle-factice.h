@@ -154,14 +154,17 @@ struct SocleFactice : public Protocole::Socle {
     return true;
   }
   void annulerIdentification() override { actions.push_back("stop-identifier"); }
-  bool lancerEssai(uint8_t z, char *message, size_t taille) override {
-    actions.push_back("essai " + std::to_string(z));
+  bool lancerEssai(uint8_t z, bool banc, char *message, size_t taille) override {
+    actions.push_back("essai " + std::to_string(z) + (banc ? " banc" : ""));
     snprintf(message, taille, "Essai lance sur la zone %u", (unsigned)z + 1);
     return true;
   }
   void annulerEssai() override { actions.push_back("stop-essai"); }
   void corpsEssai(char *out, size_t taille) override {
-    snprintf(out, taille, "\"essai\":{\"zone\":0,\"restantS\":0,\"resultat\":\"\"}");
+    snprintf(out, taille,
+             "\"essai\":{\"zone\":0,\"restantS\":0,\"resultat\":\"\",\"bilan\":{\"zone\":2,\"verdict\":"
+             "\"ok\",\"banc\":true,"
+             "\"depart\":24.10,\"hausse\":0.62,\"autre\":0.05,\"secondes\":65,\"pente\":0.57}}");
   }
   bool calibrer(char *message, size_t taille) override {
     snprintf(message, taille, "Calibration : zone 2 decalee de -0.31 C");

@@ -51,6 +51,35 @@
     <h3 class="mt">Étiquette</h3>
     <label for="r-url">Adresse de l'application (lien du QR code)</label>
     <input id="r-url" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://app.exemple.fr/">
+    <div class="rangee">
+      <div><label for="r-e-marque">Marque</label><input id="r-e-marque" autocomplete="off" maxlength="40" placeholder="Exotic World"></div>
+      <div><label for="r-e-produit">Produit</label><input id="r-e-produit" autocomplete="off" maxlength="40" placeholder="Socle chauffant"></div>
+    </div>
+    <label for="r-e-aide">Adresse d'aide imprimée</label>
+    <input id="r-e-aide" autocomplete="off" spellcheck="false" maxlength="80" placeholder="vide : l'aide de l'application" aria-describedby="r-e-aide-aide">
+    <p class="aide" id="r-e-aide-aide">Une adresse courte, sans https://, que le client peut taper.</p>
+    <div class="rangee">
+      <div><label for="r-e-largeur">Largeur du rouleau (mm)</label>
+        <input id="r-e-largeur" type="number" min="30" max="110" step="1" inputmode="numeric" placeholder="62"></div>
+      <div><label for="r-e-hauteur">Hauteur (mm, vide : selon l'étiquette)</label>
+        <input id="r-e-hauteur" type="number" min="20" max="300" step="1" inputmode="numeric"></div>
+      <div><label for="r-e-exemplaires">Exemplaires</label>
+        <input id="r-e-exemplaires" type="number" min="1" max="4" step="1" inputmode="numeric" placeholder="2"></div>
+    </div>
+    <label class="interrupteur" for="r-e-a4">Feuille A4 à découper, au lieu d'un rouleau
+      <input id="r-e-a4" type="checkbox"></label>
+    <label class="interrupteur" for="r-e-plaque">Imprimer aussi la plaque signalétique (fabricant, alimentation, numéro de série)
+      <input id="r-e-plaque" type="checkbox"></label>
+    <div class="rangee">
+      <div><label for="r-e-fabricant">Fabricant</label><input id="r-e-fabricant" autocomplete="organization" maxlength="60"></div>
+      <div><label for="r-e-modele">Modèle</label><input id="r-e-modele" autocomplete="off" maxlength="40" placeholder="Socle chauffant 2 zones"></div>
+    </div>
+    <label for="r-e-adresse">Adresse postale du fabricant</label>
+    <textarea id="r-e-adresse" rows="2" maxlength="160" autocomplete="street-address"></textarea>
+    <label for="r-e-email">Adresse électronique du fabricant</label>
+    <input id="r-e-email" type="email" autocomplete="email" maxlength="80">
+    <p class="aide">La plaque ne s'imprime qu'avec le fabricant et son adresse. Les marquages réglementaires (CE,
+      poubelle barrée) s'y ajouteront une fois la conformité établie.</p>
 
     <h3 class="mt">Wi-Fi du banc</h3>
     <p class="aide">Le socle le rejoint pour le rodage, puis l'oublie avant l'expédition. Vide, le premier socle
@@ -164,6 +193,19 @@
       <input id="r-sans-rodage" type="checkbox"></label>
     <p class="aide">Noté au journal du socle et au registre. Un socle en rodage peut aussi le passer d'un bouton, à l'étape 4.</p>
 
+    <h3 class="mt">Essais de chauffe</h3>
+    <div class="rangee">
+      <div><label for="r-pente-min">Pente minimale (°C par minute)</label>
+        <input id="r-pente-min" type="number" min="0" max="5" step="0.05" inputmode="decimal" placeholder="0" aria-describedby="r-pente-aide"></div>
+    </div>
+    <p class="aide" id="r-pente-aide">0 : le verdict du socle suffit. Au-dessus, une zone qui chauffe moins vite échoue (firmware 3.6.0
+      et plus, qui donne ses mesures). Un socle nettement plus lent ou plus rapide que le reste de son lot est signalé.</p>
+
+    <h3 class="mt">Opérateur</h3>
+    <label for="r-operateur">Ton nom ou tes initiales, sur cet ordinateur</label>
+    <input id="r-operateur" autocomplete="name" maxlength="40" aria-describedby="r-operateur-aide">
+    <p class="aide" id="r-operateur-aide">Ils signent les contrôles avant le 12 V et le contrôle de sortie, dans la fiche de chaque socle.</p>
+
     <h3 class="mt">Console USB</h3>
     <label class="interrupteur" for="r-auto">Démarrer seul quand une carte est branchée
       <input id="r-auto" type="checkbox" checked></label>
@@ -250,7 +292,11 @@
 <section id="banc" class="carte" aria-labelledby="t-banc" tabindex="-1" hidden>
   <div class="carte-tete">
     <h2 id="t-banc">Sur le banc</h2>
-    <button type="button" class="btn btn-secondaire btn-petit" data-action="detecter">Chercher les socles en ligne</button>
+    <div class="boutons">
+      <button type="button" class="btn btn-secondaire btn-petit" data-action="detecter">Chercher les socles en ligne</button>
+      <button type="button" id="banc-arret" class="btn btn-danger btn-petit" data-action="tout-couper-banc"
+        title="Arrête les essais et les identifications, suspend la chauffe de chaque socle 4 h">Tout couper</button>
+    </div>
   </div>
   <div id="banc-suivis">
     <div id="banc-grille" class="banc-grille"></div>

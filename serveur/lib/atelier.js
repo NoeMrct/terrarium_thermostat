@@ -39,7 +39,7 @@ const LOT = /^lot-[0-9a-z]{1,24}$/;
 const TAILLE_MAX_FICHE = 48 * 1024;
 // Champs que le serveur écrit lui-même, et secrets qui ne doivent pas venir.
 const CHAMPS_SERVEUR = ['rev', 'par', 'recu'];
-const CHAMPS_SECRETS = ['code', 'web', 'jeton', 'motDePasse'];
+const CHAMPS_SECRETS = ['code', 'web', 'ap', 'jeton', 'motDePasse'];
 const ETATS = ['actif', 'pret', 'expedie', 'cote'];
 // Un socle hors ligne à la fin du rodage : attendu un moment, puis rodage échoué.
 const ATTENTE_FIN_MS = 30 * 60000;

@@ -421,7 +421,8 @@ bool traiterDistant(Socle &socle, JsonDocument &doc, const char *req, const char
     else if (strcmp(action, "identifier") == 0)
       ok = socle.identifierSonde((uint8_t)z, message, sizeof message);
     else
-      ok = socle.lancerEssai((uint8_t)z, message, sizeof message);
+      ok = socle.lancerEssai((uint8_t)z, doc["banc"].is<bool>() && doc["banc"].as<bool>(), message,
+                             sizeof message);
     resultat(socle, req, ok, message);
     return true;
   }

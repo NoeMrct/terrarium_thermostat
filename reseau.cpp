@@ -1432,7 +1432,11 @@ void routeEssaiGet() {
   String j = "{\"zone\":" + String(Essai::zoneEnCours() + 1) + ",\"restantS\":" + String(Essai::restantS());
   char echappe[400];
   formatEchapperJson(Essai::dernierResultat(), echappe, sizeof echappe);
-  j += ",\"resultat\":\"" + String(echappe) + "\"}";
+  j += ",\"resultat\":\"" + String(echappe) + "\"";
+  char bilan[180];
+  Essai::corpsBilan(bilan, sizeof bilan);
+  if (bilan[0]) j += "," + String(bilan);
+  j += "}";
   serveur.send(200, "application/json", j);
 }
 
@@ -2386,15 +2390,16 @@ public:
     return Sondes::lancerIdentification(z, message, taille);
   }
   void annulerIdentification() override { Sondes::annulerIdentification(); }
-  bool lancerEssai(uint8_t z, char *message, size_t taille) override {
-    return Essai::lancer(z, message, taille);
+  bool lancerEssai(uint8_t z, bool banc, char *message, size_t taille) override {
+    return Essai::lancer(z, message, taille, banc);
   }
   void annulerEssai() override { Essai::annuler(); }
   void corpsEssai(char *out, size_t taille) override {
-    char esc[400];
+    char esc[400], bilan[180];
     formatEchapperJson(Essai::dernierResultat(), esc, sizeof esc);
-    snprintf(out, taille, "\"essai\":{\"zone\":%d,\"restantS\":%u,\"resultat\":\"%s\"}",
-             Essai::zoneEnCours() + 1, (unsigned)Essai::restantS(), esc);
+    Essai::corpsBilan(bilan, sizeof bilan);
+    snprintf(out, taille, "\"essai\":{\"zone\":%d,\"restantS\":%u,\"resultat\":\"%s\"%s%s}",
+             Essai::zoneEnCours() + 1, (unsigned)Essai::restantS(), esc, bilan[0] ? "," : "", bilan);
   }
   bool calibrer(char *message, size_t taille) override { return Essai::calibrer(message, taille); }
   void corpsRapport(char *out, size_t taille) override { texte("texte", Taches::rapport(), out, taille); }
