@@ -20,6 +20,9 @@ void statistiques(uint32_t points, Stats &s);
 // Au démarrage, statistiques chargées : `epochSauvegarde` est la dernière heure
 // mise en flash avant l'arrêt (sert à estimer la durée d'une coupure).
 void demarrer(uint32_t epochSauvegarde);
+// "coupure":{…} dans la santé, pendant les 24 h qui suivent une coupure de
+// courant datée (traces.h) ; false sinon.
+bool corpsCoupure(char *out, size_t taille);
 void heureSynchronisee();  // depuis le rappel SNTP (autre tâche) : un drapeau, rien de plus
 void boucle(uint32_t maintenant);
 

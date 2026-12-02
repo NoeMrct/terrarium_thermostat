@@ -58,6 +58,8 @@ void publierMqtt(bool forcer = false);
 void noterTour(uint32_t ms);
 void noterLectureInvalide(uint8_t z);
 void journalAPublier(const char *ligne);
+// La santé part au prochain tour (coupure datée, réglage changé…).
+void santeAPublier();
 // Console : periodeS 0 coupe ; faux hors bornes (1 à 300 s, 1 à 400 jours).
 bool reglerSuivi(long periodeS, long jours);
 String etatSuivi();  // une ligne lisible

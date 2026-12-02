@@ -344,6 +344,67 @@
             }
           },
           "description": "Présent quand le suivi rapproché est actif (firmware 3.6, facultatif)."
+        },
+        "avantRedemarrage": {
+          "type": "object",
+          "description": "3.6, après un redémarrage anormal (watchdog, panique) : ce que faisait le socle juste avant, tenu par le mouchard en mémoire RTC.",
+          "properties": {
+            "etape": {
+              "type": "string",
+              "description": "« connexion MQTT », « envoi HTTP », « page locale »…"
+            },
+            "code": {
+              "type": "string",
+              "description": "« mqtt-connexion », « envoi-http », « web »…"
+            },
+            "marche": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "durée de marche avant le redémarrage (s)"
+            },
+            "t": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "dernier signe de vie (epoch), 0 inconnu"
+            },
+            "tasMin": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "mémoire libre la plus basse avant le redémarrage (octets)"
+            }
+          }
+        },
+        "plantages": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "3.6 : nombre de plantages gardés en flash (cinq au plus) ; l'action « plantages » les rend."
+        },
+        "coupure": {
+          "type": "object",
+          "description": "3.6 : coupure de courant datée au retour de l'heure (pendant 24 h) : du dernier signe de vie (point d'historique à la minute) au démarrage.",
+          "properties": {
+            "de": {
+              "type": "integer"
+            },
+            "a": {
+              "type": "integer"
+            },
+            "dureeS": {
+              "type": "integer",
+              "minimum": 60
+            },
+            "cause": {
+              "enum": [
+                "alimentation",
+                "chute de tension"
+              ]
+            }
+          },
+          "required": [
+            "de",
+            "a",
+            "cause"
+          ]
         }
       },
       "additionalProperties": true
@@ -509,7 +570,8 @@
             "majauto",
             "programme",
             "expedier",
-            "suivi"
+            "suivi",
+            "plantages"
           ],
           "description": "Les actions du protocole 4 qui suivent « maj » (sondes … reseau) font à distance ce que la page locale faisait seule. « service » ouvre, prolonge ou ferme l'accès support (V11). « majauto » lit l'état des mises à jour automatiques, demande une vérification ou les reporte (F15). « programme » lit ou écrit les plages horaires (F5). « expedier » (firmware 3.5.1) : fin d'atelier sans USB — Wi-Fi du banc oublié, historique vidé, socle montré prêt (écran, LED). « suivi » (firmware 3.6) lit, règle ou coupe le suivi rapproché : un relevé complet toutes les « periode » secondes pendant « jours » jours, pour un prototype ou un bêta-test."
         },
@@ -697,6 +759,12 @@
             "$ref": "#/$defs/plage"
           },
           "description": "Pour « programme » : plages du week-end, remplacées en entier."
+        },
+        "colonnes": {
+          "enum": [
+            "toutes"
+          ],
+          "description": "« historique » (3.6) : « toutes » ajoute demande1, demande2, defaut1, defaut2 (code du défaut, 0 aucun), chauffe1, chauffe2 (part de la minute où le tapis était alimenté, %, null si inconnue). Sans lui, les cinq colonnes d'avant."
         }
       },
       "additionalProperties": true
@@ -1121,6 +1189,46 @@
             }
           },
           "description": "Réponse à « suivi » : le réglage en vigueur."
+        },
+        "plantages": {
+          "type": "array",
+          "maxItems": 5,
+          "description": "Action « plantages » (3.6) : du plus ancien au plus récent.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "t": {
+                "type": "integer"
+              },
+              "marche": {
+                "type": "integer"
+              },
+              "tasMin": {
+                "type": "integer"
+              },
+              "etape": {
+                "type": "string"
+              },
+              "code": {
+                "type": "string"
+              },
+              "reset": {
+                "type": "string"
+              },
+              "resume": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "t",
+              "marche",
+              "etape",
+              "reset"
+            ]
+          }
         }
       },
       "additionalProperties": true,

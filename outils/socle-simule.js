@@ -381,7 +381,7 @@ client.on('message', (sujet, charge) => {
     signee = true;
   }
 
-  const lecture = ['etat', 'stats', 'version', 'historique'].includes(d.action);
+  const lecture = ['etat', 'stats', 'version', 'historique', 'plantages'].includes(d.action);
   if (!lecture && !signee && d.jeton !== JETON) {
     repondre(d.req, false, { erreur: 'jeton invalide' });
     console.log(`Commande refusée (jeton) : ${d.action}`);
@@ -481,11 +481,19 @@ client.on('message', (sujet, charge) => {
       const depuis = fin - heures * 3600;
       const dans   = socle.historique.filter(p => p[0] >= depuis && p[0] < fin);
       const pasEch = dans.length > maxi ? Math.ceil(dans.length / maxi) : 1;
-      const points = dans.filter((_, i) => i % pasEch === 0).slice(0, maxi);
+      // 3.6 : "colonnes":"toutes" ajoute demande, défaut et part de chauffe de chaque zone.
+      const toutes = d.colonnes === 'toutes';
+      const points = dans.filter((_, i) => i % pasEch === 0).slice(0, maxi).map(p => (toutes ? p : p.slice(0, 5)));
       return repondre(d.req, true, {
-        format: ['epoch', 't1', 'consigne1', 't2', 'consigne2'],
+        format: toutes ? ['epoch', 't1', 'consigne1', 't2', 'consigne2', 'demande1', 'demande2', 'defaut1', 'defaut2', 'chauffe1', 'chauffe2']
+          : ['epoch', 't1', 'consigne1', 't2', 'consigne2'],
         unite: 'centiemes de degre', pas: pasEch, heures, decalage, n: points.length, points
       });
+    }
+
+    // 3.6 : les plantages gardés (aucun ici, sauf réglage du banc d'essai).
+    case 'plantages': {
+      return repondre(d.req, true, { plantages: socle.plantages || [] });
     }
 
     case 'globaux': {
@@ -876,7 +884,11 @@ client.on('message', (sujet, charge) => {
 function enregistrerPoint() {
   socle.historique.push([
     Math.floor(Date.now() / 1000),
-    ...socle.zones.flatMap(z => [Math.round(z.temp * 100), Math.round(consigne(z) * 100)])
+    ...socle.zones.flatMap(z => [Math.round(z.temp * 100), Math.round(consigne(z) * 100)]),
+    // 3.6 : demande, défaut (code), part de chauffe, rendus avec "colonnes":"toutes".
+    ...socle.zones.map(z => Math.round((z.demande || 0) * 100)),
+    ...socle.zones.map(z => (z.defaut ? 1 : 0)),
+    ...socle.zones.map(z => (z.chauffe ? 100 : 0))
   ]);
   if (socle.historique.length > 20160) socle.historique.shift();
 }

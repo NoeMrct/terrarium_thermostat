@@ -2,11 +2,15 @@
 #include "reseau.h"
 #include "soleil.h"
 #include "stockage.h"
+#include "traces.h"
 #include <time.h>
 
 namespace {
 
 uint32_t g_epochSauvegarde = 0;
+uint32_t g_dernierPoint = 0;  // heure du dernier point d'historique d'avant le démarrage
+Traces::Coupure g_coupure = { 0, 0, 0 };
+bool g_coupureDatee = false;
 volatile bool g_ntpFrais = false;  // écrit par la tâche SNTP, lu par la boucle
 bool g_coupureTraitee = false;
 uint32_t g_derniereMinute = 0;
@@ -66,30 +70,48 @@ String hhmm(uint16_t m) {
   return String(b);
 }
 
-// Une coupure de courant se lit au retour de l'heure réseau : l'heure n'est
-// mise en flash que toutes les PERIODE_EPOCH_MS, la durée est donc donnée dans
-// une fourchette.
+// Une coupure de courant se lit au retour de l'heure réseau. Son début : le
+// dernier point d'historique (à la minute près), à défaut la dernière heure
+// mise en flash (toutes les PERIODE_EPOCH_MS : une fourchette). Elle part
+// aussi dans la santé (« coupure ») pendant 24 h : le serveur la date sur la
+// frise, même s'il ne l'apprend qu'au retour du réseau.
 void signalerCoupure() {
   g_coupureTraitee = true;
   const esp_reset_reason_t r = esp_reset_reason();
   if (r != ESP_RST_POWERON && r != ESP_RST_BROWNOUT) return;
-  if (g_epochSauvegarde < 1700000000UL) return;
   const uint32_t maintenant = (uint32_t)time(nullptr);
   const uint32_t demarrage = maintenant - marcheS();
-  if (demarrage <= g_epochSauvegarde) return;
-  const uint32_t auPlus = demarrage - g_epochSauvegarde;
-  const uint32_t periode = PERIODE_EPOCH_MS / 1000;
+  const bool precis = g_dernierPoint >= 1700000000UL && g_dernierPoint >= g_epochSauvegarde;
+  const uint32_t dernierSigne = precis ? g_dernierPoint : g_epochSauvegarde;
+  const uint8_t cause = r == ESP_RST_BROWNOUT ? Traces::COUPURE_CHUTE_TENSION : Traces::COUPURE_ALIMENTATION;
+  if (!Traces::dater(dernierSigne, demarrage, cause, 60, g_coupure)) return;
+  g_coupureDatee = true;
+  Reseau::santeAPublier();
+  const uint32_t auPlus = demarrage - dernierSigne;
+  const uint32_t periode = precis ? 60 : PERIODE_EPOCH_MS / 1000;
   const uint32_t auMoins = auPlus > periode ? auPlus - periode : 0;
   if (auMoins < 300) return;  // quelques minutes : un débranchement volontaire
-  time_t td = (time_t)demarrage;
-  struct tm tm;
+  time_t td = (time_t)demarrage, tc = (time_t)dernierSigne;
+  struct tm tm, tmc;
   localtime_r(&td, &tm);
-  char texte[160];
-  snprintf(texte, sizeof texte,
-           "Coupure de courant de %s a %s, retour a %02d:%02d : chauffage arrete pendant ce temps.",
-           duree(auMoins).c_str(), duree(auPlus).c_str(), tm.tm_hour, tm.tm_min);
+  localtime_r(&tc, &tmc);
+  char texte[200];
+  if (precis)
+    snprintf(texte, sizeof texte,
+             "Coupure de courant (%s) de %s, de %02d:%02d a %02d:%02d : chauffage arrete pendant ce temps.",
+             Traces::nomCause(cause), duree(auPlus).c_str(), tmc.tm_hour, tmc.tm_min, tm.tm_hour, tm.tm_min);
+  else
+    snprintf(texte, sizeof texte,
+             "Coupure de courant (%s) de %s a %s, retour a %02d:%02d : chauffage arrete pendant ce temps.",
+             Traces::nomCause(cause), duree(auMoins).c_str(), duree(auPlus).c_str(), tm.tm_hour, tm.tm_min);
   journal("%s", texte);
   Reseau::alerter(NOTIF_INFO, NB_ZONES, String(texte));
+}
+
+// Le dernier point d'historique gardé avant ce démarrage.
+bool visiteDernier(const Echantillon &e, void *ctx) {
+  *(uint32_t *)ctx = e.epoch;
+  return true;
 }
 
 void enregistrerJour() {
@@ -134,8 +156,15 @@ void statistiques(uint32_t points, Stats &s) {
   Stockage::histParcourir(debut, 1, visite, &s);
 }
 
+bool corpsCoupure(char *out, size_t taille) {
+  if (!g_coupureDatee || marcheS() >= 86400UL) return false;
+  return Traces::corpsCoupure(g_coupure, out, taille) > 0;
+}
+
 void demarrer(uint32_t epochSauvegarde) {
   g_epochSauvegarde = epochSauvegarde;
+  const uint32_t n = Stockage::histNombre();
+  if (n) Stockage::histParcourir(n - 1, 1, visiteDernier, &g_dernierPoint);
   for (uint8_t z = 0; z < NB_ZONES; z++) {
     g_baseSecondes[z] = secondesChauffeTotales(z);
     g_baseDefauts[z] = defautsCumules(z);

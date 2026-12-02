@@ -1,5 +1,6 @@
 #include "stockage.h"
 #include "anneau.h"
+#include "traces.h"
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,6 +24,7 @@ const char *CHEMIN_JOURNAL = "/journal.log";
 const char *CHEMIN_JOURNAL_PREC = "/journal.1.log";
 const char *CHEMIN_ALERTES = "/alertes.txt";
 const char *CHEMIN_JOURS = "/jours.bin";
+const char *CHEMIN_PLANTAGES = "/plantages.log";
 
 const uint32_t HIST_MAGIC = 0x54455231;  // "TER1"
 
@@ -634,6 +636,78 @@ void alerteDefiler() {
   if (!g) return;
   g.print(reste);
   g.close();
+}
+
+// --- plantages ---------------------------------------------------------------
+// Cinq lignes au plus : le fichier est réécrit en entier (quelques centaines
+// d'octets), par un fichier temporaire renommé.
+void plantageAjouter(const char *ligneJson) {
+  if (!g_fsPret || !ligneJson || !ligneJson[0]) return;
+  String lignes[Traces::PLANTAGES_GARDES];
+  uint8_t n = 0;
+  File f = LittleFS.open(CHEMIN_PLANTAGES, "r");
+  if (f) {
+    while (f.available()) {
+      String l = f.readStringUntil('\n');
+      l.trim();
+      if (!l.length()) continue;
+      if (n == Traces::PLANTAGES_GARDES) {
+        for (uint8_t i = 1; i < n; i++) lignes[i - 1] = lignes[i];
+        n--;
+      }
+      lignes[n++] = l;
+    }
+    f.close();
+  }
+  if (n == Traces::PLANTAGES_GARDES) {
+    for (uint8_t i = 1; i < n; i++) lignes[i - 1] = lignes[i];
+    n--;
+  }
+  lignes[n++] = String(ligneJson);
+  File g = LittleFS.open("/plantages.tmp", "w");
+  if (!g) return;
+  for (uint8_t i = 0; i < n; i++) {
+    g.print(lignes[i]);
+    g.print('\n');
+  }
+  g.close();
+  LittleFS.remove(CHEMIN_PLANTAGES);
+  LittleFS.rename("/plantages.tmp", CHEMIN_PLANTAGES);
+}
+
+uint8_t plantagesNombre() {
+  if (!g_fsPret) return 0;
+  File f = LittleFS.open(CHEMIN_PLANTAGES, "r");
+  if (!f) return 0;
+  uint8_t n = 0;
+  while (f.available())
+    if (f.read() == '\n' && n < 255) n++;
+  f.close();
+  return n;
+}
+
+String plantagesJson() {
+  String j = "[";
+  if (g_fsPret) {
+    File f = LittleFS.open(CHEMIN_PLANTAGES, "r");
+    if (f) {
+      bool premier = true;
+      while (f.available()) {
+        String l = f.readStringUntil('\n');
+        l.trim();
+        if (!l.length() || l[0] != '{') continue;
+        if (!premier) j += ",";
+        j += l;
+        premier = false;
+      }
+      f.close();
+    }
+  }
+  return j + "]";
+}
+
+void plantagesEffacer() {
+  if (g_fsPret) LittleFS.remove(CHEMIN_PLANTAGES);
 }
 
 uint16_t alertesEnAttente() {

@@ -23,12 +23,12 @@ const { Comptes } = require('./comptes');
 const { refCompte, empreinteCompte } = require('./audit');
 
 const NOM_RAPPORT = /^(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z-([A-Za-z0-9_]{1,80})\.txt$/;
-const R_SOCLE = /^\/api\/admin\/socles\/(terra[0-9A-Za-z]{6})(\/historique(?:\/rapatrier)?|\/frise|\/proprietaires(?:\/([^/]+))?)?$/;
+const R_SOCLE = /^\/api\/admin\/socles\/(terra[0-9A-Za-z]{6})(\/historique(?:\/rapatrier)?|\/frise|\/plantages|\/proprietaires(?:\/([^/]+))?)?$/;
 // Ce qu'un compte « support » peut faire : lire la flotte, les rapports et le
 // journal, et tout ce qui touche aux demandes et aux accès ouverts.
 const PERMIS_SUPPORT = [
   ['GET', /^\/api\/admin\/(moi|tableau|socles|rapports|audit)$/],
-  ['GET', /^\/api\/admin\/socles\/terra[0-9A-Za-z]{6}(\/historique|\/frise)?$/],
+  ['GET', /^\/api\/admin\/socles\/terra[0-9A-Za-z]{6}(\/historique|\/frise|\/plantages)?$/],
   // Redemander au socle les minutes que le serveur n'a pas eues : une lecture.
   ['*', /^\/api\/admin\/socles\/terra[0-9A-Za-z]{6}\/historique\/rapatrier$/],
   ['GET', /^\/api\/admin\/rapports\/[^/]+$/],
@@ -202,6 +202,13 @@ class Admin {
           demandes: a.support ? [...a.support.demandes.values()].filter(d => d.socle === id).map(d => ({ n: d.n, statut: d.statut, gravite: d.gravite, cree: d.cree })) : [] });
       }
       if (mS[2] === '/historique' && methode === 'GET') return a.repondreHistorique(res, id, url);
+      // Les plantages que le socle garde (firmware 3.6) : lus à la demande, sans code.
+      if (mS[2] === '/plantages' && methode === 'GET') {
+        let r;
+        try { r = await b.commander(id, 'plantages', {}, 8000); } catch (e) { return a.erreur(res, 504, e.message); }
+        if (!r || r.ok === false) return a.erreur(res, 502, (r && r.erreur) || 'le socle refuse');
+        return a.json(res, 200, { id, plantages: Array.isArray(r.plantages) ? r.plantages : [] });
+      }
       if (mS[2] === '/historique/rapatrier') {
         if (!a.rapatriement) return a.erreur(res, 404, 'rapatriement indisponible sur ce serveur');
         if (methode === 'GET') return a.json(res, 200, a.rapatriement.etat(id) || { etat: 'aucun' });

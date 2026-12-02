@@ -23,7 +23,7 @@ const mqtt = require('mqtt');
 const EventEmitter = require('events');
 const crypto = require('crypto');
 
-const LECTURES = ['etat', 'stats', 'version', 'historique'];
+const LECTURES = ['etat', 'stats', 'version', 'historique', 'plantages'];
 function lectureNonSignee(charge) {
   try {
     const d = JSON.parse(String(charge));
@@ -67,7 +67,8 @@ class Broker extends EventEmitter {
       this.flotte[id] = { statut: typeof f.statut === 'string' ? f.statut : null, sante: f.sante && typeof f.sante === 'object' ? f.sante : null,
         vu: Number(f.vu) || 0, zones: f.zones && typeof f.zones === 'object' ? f.zones : {}, maj: f.maj || null,
         ...(f.majDispo !== undefined ? { majDispo: f.majDispo } : {}), santeRecue: Number(f.santeRecue) || 0,
-        demarrage: Number(f.demarrage) || null, texteSante: typeof f.texteSante === 'string' ? f.texteSante : null };
+        demarrage: Number(f.demarrage) || null, texteSante: typeof f.texteSante === 'string' ? f.texteSante : null,
+        ...(typeof f.coupureVue === 'string' ? { coupureVue: f.coupureVue } : {}) };
     }
   }
 
@@ -238,6 +239,13 @@ class Broker extends EventEmitter {
         if (recule || nouveau) this.emit('redemarrage', s.id, f.sante, { demarrage: demarrage ? new Date(demarrage).toISOString() : null });
       }
       if (f.sante && !rejouee) this.emit('sante', s.id, f.sante);
+      // Une coupure de courant datée par le socle (3.6) : notée une fois, même
+      // apprise des heures plus tard (le socle la redit pendant 24 h).
+      const c = f.sante && f.sante.coupure;
+      if (c && typeof c === 'object' && Number.isFinite(c.de) && Number.isFinite(c.a) && c.a > c.de) {
+        const cle = `${c.de}-${c.a}`;
+        if (cle !== f.coupureVue) { f.coupureVue = cle; this.emit('coupure', s.id, c); }
+      }
       if (f.sante && f.sante.maj && f.sante.maj.etape && f.sante.maj.etape !== (f.maj && f.maj.etape)) {
         f.maj = f.sante.maj;
         this.emit('maj', s.id, f.sante.maj);

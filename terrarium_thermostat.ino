@@ -56,6 +56,7 @@
 #include "essai.h"
 #include "facade.h"
 #include "taches.h"
+#include "traces.h"
 
 #include <time.h>
 #include <sys/time.h>
@@ -96,6 +97,31 @@ uint32_t tMesure = 0, tLog = 0, tHist = 0, tEpoch = 0, tAffichage = 0, tBiais = 
 bool conversionDemandee = false;
 bool g_otaEnAttente = false;  // image neuve, pas encore confirmée auprès du chargeur
 char g_plantage[160] = "";    // résumé du dernier coredump, lu au démarrage
+
+// Mouchard : en mémoire RTC, il survit à un watchdog, à une panique ou à un
+// redémarrage demandé (pas à une coupure). Au démarrage, on garde une copie de
+// ce qu'il disait avant de le remettre à zéro : c'est ce que faisait le socle.
+RTC_NOINIT_ATTR Traces::Mouchard g_mouchard;
+Traces::Mouchard g_mouchardAvant;
+bool g_mouchardAvantValide = false;
+
+void mouchard(uint8_t etape) { Traces::entrer(g_mouchard, etape); }
+
+bool corpsAvantRedemarrage(char *out, size_t taille) {
+  if (!g_mouchardAvantValide || !redemarrageAnormal() || !out || !taille) return false;
+  const int n = snprintf(
+      out, taille,
+      "\"avantRedemarrage\":{\"etape\":\"%s\",\"code\":\"%s\",\"marche\":%lu,\"t\":%lu,\"tasMin\":%lu}",
+      Traces::nomEtape(g_mouchardAvant.etape), Traces::codeEtape(g_mouchardAvant.etape),
+      (unsigned long)g_mouchardAvant.marcheS, (unsigned long)g_mouchardAvant.epoch,
+      (unsigned long)(g_mouchardAvant.tasMin == 0xFFFFFFFFUL ? 0 : g_mouchardAvant.tasMin));
+  return n > 0 && (size_t)n < taille;
+}
+
+// Part de chauffe d'une minute sur 4 bits : 0 veut dire « inconnue » (points
+// écrits avant la 3.6.0, dont l'octet était toujours nul).
+uint8_t chauffeCodee(uint8_t partPct) { return (uint8_t)(1 + (partPct > 100 ? 100 : partPct) * 14 / 100); }
+int16_t chauffeDecodee(uint8_t code) { return code ? (int16_t)(((code & 0x0F) - 1) * 100 / 14) : -1; }
 
 // ---------------------------------------------------------------------------
 // Retour arrière automatique après une mise à jour : le cœur ESP32 valide par
@@ -386,6 +412,12 @@ void enregistrerHistorique() {
   // enregistre comme « aucun defaut ». La verification casse la compilation si
   // le nombre de zones augmente sans que ce champ soit elargi.
   static_assert(NB_ZONES * 4 <= 8, "Echantillon::defauts trop etroit");
+  // Part de la minute où chaque tapis était alimenté (firmware 3.6) : le cumul
+  // des secondes de chauffe depuis le point précédent, sur 4 bits par zone.
+  static_assert(NB_ZONES * 4 <= 8, "Echantillon::chauffe trop etroit");
+  static uint32_t chauffeAvant[NB_ZONES] = { 0, 0 };
+  static uint32_t marcheAvant = 0;
+  const uint32_t marche = marcheS();
   Echantillon e;
   memset(&e, 0, sizeof e);
   e.epoch = g_heureFiable ? (uint32_t)time(nullptr) : 0;
@@ -395,7 +427,14 @@ void enregistrerHistorique() {
     e.c[z] = isnan(s.consigneEff) ? -32768 : (int16_t)lroundf(s.consigneEff * 100);
     e.d[z] = (uint8_t)lroundf(s.demande * 100);
     e.defauts |= (uint8_t)((s.defaut & 0x0F) << (z * 4));
+    const uint32_t chauffe = secondesChauffeTotales(z);
+    if (marcheAvant && marche > marcheAvant && chauffe >= chauffeAvant[z]) {
+      const uint32_t part = (chauffe - chauffeAvant[z]) * 100UL / (marche - marcheAvant);
+      e.chauffe |= (uint8_t)(chauffeCodee((uint8_t)(part > 100 ? 100 : part)) << (z * 4));
+    }
+    chauffeAvant[z] = chauffe;
   }
+  marcheAvant = marche;
   Stockage::histAjouter(e);
 }
 
@@ -500,6 +539,14 @@ void setup() {
     digitalWrite(PIN_TAPIS[i], LOW);
   }
 
+  // Ce que disait le mouchard avant ce démarrage (illisible après une coupure).
+  {
+    const esp_reset_reason_t r = esp_reset_reason();
+    g_mouchardAvantValide = r != ESP_RST_POWERON && Traces::valide(g_mouchard);
+    if (g_mouchardAvantValide) g_mouchardAvant = g_mouchard;
+    Traces::initialiser(g_mouchard);
+  }
+
   Serial.begin(115200);
   delay(300);
   Serial.println(F("\n=== Thermostat terrarium v3 — un seul tapis alimente a la fois ==="));
@@ -562,7 +609,20 @@ void setup() {
   verifierImageEnAttente();
   lirePlantage();
   if (redemarrageAnormal()) {
+    // Les cinq derniers plantages restent en flash : heure, durée de marche,
+    // étape en cours, cause, coredump (action « plantages », page locale).
+    Traces::Plantage p;
+    Traces::depuisMouchard(p, g_mouchardAvantValide ? &g_mouchardAvant : nullptr, raisonRedemarrage(),
+                           g_plantage, FW_VERSION);
+    char ligne[400];
+    if (Traces::ligneJson(p, ligne, sizeof ligne)) Stockage::plantageAjouter(ligne);
     String texte = String("Redemarrage anormal : ") + raisonRedemarrage();
+    if (g_mouchardAvantValide) {
+      char etape[96];
+      snprintf(etape, sizeof etape, " pendant : %s, en marche depuis %lu s",
+               Traces::nomEtape(g_mouchardAvant.etape), (unsigned long)g_mouchardAvant.marcheS);
+      texte += etape;
+    }
     if (g_plantage[0]) texte += String(" (") + g_plantage + ")";
     if (g_otaEnAttente) texte += " — image fraichement installee, retour arriere possible";
     journal("%s", texte.c_str());
@@ -635,16 +695,26 @@ void tourRegulation(uint32_t maintenant) {
 
 void loop() {
   esp_task_wdt_reset();
+  mouchard(Traces::BOUCLE);
   const uint32_t maintenant = millis();
+  // Le mouchard, chaque seconde : durée de marche, heure, mémoire la plus basse.
+  static uint32_t tMouchard = 0;
+  if (maintenant - tMouchard >= 1000) {
+    tMouchard = maintenant;
+    Traces::noterSeconde(g_mouchard, marcheS(), g_heureFiable ? (uint32_t)time(nullptr) : 0,
+                         ESP.getFreeHeap());
+  }
   // Durée du tour précédent : un tour long (réseau lent, flash) retarde la
   // régulation, et la santé en garde le maximum.
   static uint32_t tTour = 0;
   if (tTour) Reseau::noterTour(maintenant - tTour);
   tTour = maintenant ? maintenant : 1;
 
+  mouchard(Traces::CONSOLE);
   Console::boucle();
   Facade::boucle(maintenant);  // bouton BOOT et LED d'état
   Reseau::boucle(maintenant);  // jamais bloquant : la régulation tient sans réseau
+  mouchard(Traces::TACHES);
   Taches::boucle(maintenant);  // rapport, résumés du jour, soleil, mémoire
 
   // Une mise à jour se joue tout entière dans l'un des appels ci-dessus : elle
@@ -654,9 +724,11 @@ void loop() {
     journal("Mise a jour : regime %u laisse en place, regulation retablie", (unsigned)g_regimeMaj);
     regimeMaj(REGIME_NORMAL);
   }
+  mouchard(Traces::REGULATION);
   tourRegulation(millis());
 
   traiterNotifications();
+  mouchard(Traces::FLASH);
 
   // --- validation d'une mise à jour fraîche : vivant depuis assez longtemps ---
   if (g_otaEnAttente && maintenant >= OTA_VALIDATION_MS) validerImage();
@@ -687,8 +759,10 @@ void loop() {
 
   if (maintenant - tAffichage >= 1000) {
     tAffichage = maintenant;
+    mouchard(Traces::AFFICHAGE);
     Affichage::rafraichir();
   }
+  mouchard(Traces::BOUCLE);
   if (maintenant - tLog >= PERIODE_LOG_MS) {
     tLog = maintenant;
     journaliserEtat();

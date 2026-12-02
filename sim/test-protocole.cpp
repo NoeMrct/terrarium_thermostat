@@ -72,6 +72,13 @@ int main() {
   VERIFIE(contient(s.derniere(), "\"decalage\":30"), "historique : fenêtre plus ancienne (decalage)");
   cmd(s, "{\"req\":\"5c\",\"action\":\"historique\",\"decalage\":9999}");
   VERIFIE(contient(s.derniere(), "\"decalage\":0"), "historique : decalage absurde ramené à 0");
+  VERIFIE(contient(s.derniere(), "\"toutes\":false"), "historique : cinq colonnes par défaut");
+  cmd(s, "{\"req\":\"5d\",\"action\":\"historique\",\"heures\":1,\"max\":60,\"colonnes\":\"toutes\"}");
+  VERIFIE(contient(s.derniere(), "\"toutes\":true") && contient(s.derniere(), "\"ok\":true"),
+          "historique : \"colonnes\":\"toutes\" (demande, défaut, chauffe), sans code");
+  cmd(s, "{\"req\":\"5e\",\"action\":\"plantages\"}");
+  VERIFIE(contient(s.derniere(), "\"ok\":true") && contient(s.derniere(), "\"plantages\":[{"),
+          "plantages : lecture seule, sans code");
 
   // --- jeton --------------------------------------------------------------
   s.vider();

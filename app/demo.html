@@ -4194,7 +4194,7 @@ const App = (() => {
       } else envoyer(JSON.stringify({ ...commande, jeton: s.jeton }));
     });
   }
-  const LECTURES = ['etat', 'stats', 'version', 'historique'];
+  const LECTURES = ['etat', 'stats', 'version', 'historique', 'plantages'];
   // Partagé avec moi en lecture seule, ou accès retiré par son titulaire (F12).
   const lectureSeule = s => !!(s && s.partage && s.partage.droit !== 'reglage');
   const accesRetire = s => !!(s && s.partage && s.partage.droit === 'retire');

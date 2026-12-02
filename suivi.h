@@ -76,7 +76,8 @@ void corpsCompteurs(const Compteurs &c, uint16_t journalPerdu, char *out, size_t
 // File des lignes du journal à publier. Pleine, elle sacrifie la plus ancienne
 // et le compte : le serveur voit le trou dans les numéros, et « journalPerdu »
 // dans la santé dit combien de lignes ne sont restées que dans la flash.
-const uint8_t FILE_N = 20;
+// 48 lignes (9 Ko) : plusieurs heures de journal ordinaire sans réseau.
+const uint8_t FILE_N = 48;
 const size_t FILE_L = 192;
 struct File {
   char lignes[FILE_N][FILE_L];

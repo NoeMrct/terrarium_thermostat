@@ -632,7 +632,7 @@ bool serviceActif(Socle &socle) {
 
 bool actionLectureSeule(const char *action) {
   return strcmp(action, "etat") == 0 || strcmp(action, "stats") == 0 || strcmp(action, "version") == 0 ||
-         strcmp(action, "historique") == 0;
+         strcmp(action, "historique") == 0 || strcmp(action, "plantages") == 0;
 }
 
 namespace {
@@ -838,6 +838,14 @@ void traiterCommande(Socle &socle, const char *charge, size_t taille) {
     return;
   }
 
+  // 3.6 : les cinq derniers plantages (heure, durée de marche, étape en cours,
+  // cause, résumé du coredump). Lecture seule : ni secret ni réglage.
+  if (strcmp(action, "plantages") == 0) {
+    socle.corpsPlantages(g_corps, sizeof g_corps);
+    repondre(socle, req, true, g_corps);
+    return;
+  }
+
   if (strcmp(action, "historique") == 0) {
     long heures = doc["heures"] | 24L;
     if (heures <= 0 || heures > 400) heures = 24;
@@ -846,7 +854,10 @@ void traiterCommande(Socle &socle, const char *charge, size_t taille) {
     // Fenêtre plus ancienne, pour lire quatorze jours par pages.
     long decalage = doc["decalage"].is<long>() ? doc["decalage"].as<long>() : 0L;
     if (decalage < 0 || decalage > 400) decalage = 0;
-    socle.corpsHistorique((uint32_t)heures, (uint16_t)maxi, (uint32_t)decalage, g_corps, sizeof g_corps);
+    // 3.6 : "colonnes":"toutes" ajoute demande, défaut et part de chauffe de chaque zone.
+    const char *colonnes = doc["colonnes"] | "";
+    socle.corpsHistorique((uint32_t)heures, (uint16_t)maxi, (uint32_t)decalage,
+                          strcmp(colonnes, "toutes") == 0, g_corps, sizeof g_corps);
     repondre(socle, req, true, g_corps);
     return;
   }

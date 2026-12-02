@@ -17,6 +17,23 @@ serveur d'avant ignorent ce qu'il ajoute.
   d'expédition des e-mails) ; tout est retenu dans `/opt/terrarium/parametres`.
   `essai-bout-en-bout.sh` essaie aussi chaque alias.
 - `app/.well-known/security.txt` (RFC 9116) : signaler une faille à security@exotic-world.fr.
+- **Firmware, mouchard du chien de garde** (3.6.0) : l'étape où en est la boucle (connexion MQTT,
+  envoi HTTP, page locale, mise à jour…), la durée de marche, l'heure et la mémoire la plus basse
+  sont tenues dans la mémoire RTC, qui survit à un watchdog ou à une panique. Après un
+  redémarrage anormal, la santé dit ce que faisait le socle (`avantRedemarrage`), le journal
+  aussi, et les **cinq derniers plantages** restent en flash (heure, durée de marche, étape,
+  cause, coredump résumé) : action `plantages` (lecture seule), console série `plantages`, fiche
+  de la console.
+- **Firmware, coupure de courant datée** (3.6.0) : du dernier point d'historique (à la minute
+  près) au démarrage, avec sa cause (alimentation coupée, chute de tension), au journal et dans
+  la santé pendant 24 h (`coupure`) ; le serveur la place sur la frise et sur la courbe, même
+  s'il ne l'apprend qu'au retour du réseau.
+- **Firmware, point minute plus riche** (3.6.0) : la part de la minute où chaque tapis était
+  alimenté est gardée dans l'historique du socle ; `historique` avec `"colonnes":"toutes"` rend
+  demande, défaut et part de chauffe de chaque zone (le serveur s'en sert pour rapatrier) ; le
+  CSV de la page locale y gagne les défauts et la part de chauffe (en fin de ligne).
+- **Firmware, journal gardé hors ligne** (3.6.0, suivi rapproché) : 48 lignes en attente au lieu
+  de 20, publiées au retour du réseau.
 - **Serveur, historique complet de chaque socle** : le point minute garde, en plus de la
   température et de la consigne de chaque zone, la demande du régulateur, la **part de la
   minute où le tapis était alimenté**, l'alerte (défaut, trop chaud, dérive), le signal Wi-Fi,
@@ -171,6 +188,11 @@ serveur d'avant ignorent ce qu'il ajoute.
   panne « aucun tapis ne chauffe » d'un socle câblé sur D25 et D26 d'après un ancien schéma.
 
 ### Corrigé
+- **Firmware, redémarrages par le chien de garde pendant une connexion** (3.6.0) : une connexion
+  au broker (DNS, TCP, TLS, réponse) ou un envoi HTTPS pouvaient cumuler plus que les 15 s du
+  chien de garde quand le réseau traîne (deux WATCHDOG le 30/11 après des coupures du réseau).
+  Le temps de l'appel, il passe à 45 s, puis revient ; un vrai blocage fait toujours
+  redémarrer, et le mouchard dit lequel.
 - **Serveur, registre de l'atelier jamais écrit depuis le site** : la pré-vérification CORS
   n'annonçait pas `PUT`, la méthode des fiches, des lots et du Wi-Fi du banc. Depuis une page
   servie ailleurs que le serveur (l'atelier en ligne), le navigateur bloquait donc chaque

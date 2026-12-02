@@ -1362,7 +1362,9 @@
 
   function grapheSocle(id, frise) {
     const g = etatGraphe(id);
-    g.evenements = (frise || []).filter(e => e.source === 'socle' && REPERES[e.type]).map(e => ({ t: Math.floor(Date.parse(e.t) / 1000), type: e.type, details: e.details || {} }));
+    // Une coupure se place à son début, un redémarrage à l'instant où le socle a démarré.
+    const instant = e => { const d = e.details || {}; const x = e.type === 'coupure' ? d.de : e.type === 'redemarrage' ? d.demarrage : null; return Math.floor(Date.parse(x || e.t) / 1000); };
+    g.evenements = (frise || []).filter(e => e.source === 'socle' && REPERES[e.type]).map(e => ({ t: instant(e), type: e.type, details: e.details || {} }));
     const champDate = (idc, libelle, valeur) => [h('label', { for: idc, texte: libelle }),
       h('input', { id: idc, type: 'datetime-local', class: 'champ-date', value: valeur ? versDateLocale(valeur) : null })];
     const boite = h('div', { class: 'graphe-socle' },
@@ -1600,9 +1602,12 @@
   }
   function blocPlantage(sa) {
     const p = lirePlantage(sa.plantage);
-    if (!p) return h('p', { class: 'aide', texte: `Résumé brut : ${String(sa.plantage)}` });
+    const av = sa.avantRedemarrage && typeof sa.avantRedemarrage === 'object' ? sa.avantRedemarrage : null;
+    const mouchardTexte = av ? h('p', { class: 'aide' }, h('b', { texte: `Pendant : ${av.etape || 'inconnue'}` }),
+      ` — en marche depuis ${duree(av.marche)}${av.t ? `, dernier signe le ${new Date(av.t * 1000).toLocaleString('fr-FR')}` : ''}${av.tasMin ? `, mémoire libre ${Math.round(av.tasMin / 1024)} Ko au plus bas` : ''} (mouchard du socle).`) : null;
+    if (!p) return h('div', {}, mouchardTexte, sa.plantage ? h('p', { class: 'aide', texte: `Résumé brut : ${String(sa.plantage)}` }) : null);
     const adresses = [p.pc, ...p.pile].join(' ');
-    return h('div', {},
+    return h('div', {}, mouchardTexte,
       stat([['tâche', p.tache], ['adresse', p.pc], ['cause', `${p.cause} — ${CAUSES_XTENSA[p.cause] || 'voir le code d\'exception Xtensa'}`],
         ['redémarrage', sa.reset || '—'], ['firmware', sa.version || '—']]),
       h('p', { class: 'aide', texte: `Pile : ${p.pile.join(' ') || '—'}. Pour lire les fonctions en cause, avec le fichier .elf de la version ${sa.version || 'du socle'} :` }),
@@ -1639,7 +1644,10 @@
       section('Câblage, en direct', schemaCablage(x)),
       section('Historique', grapheSocle(id, fr ? fr.frise : []),
         x.historique ? h('p', { class: 'discret', texte: `Gardé par le serveur : ${nombre(x.historique.jours)} jour(s), ${octets(x.historique.octets)} sur le disque.` }) : null),
-      sa.plantage ? section('Dernier plantage', blocPlantage(sa)) : null,
+      sa.plantage || sa.avantRedemarrage ? section('Dernier plantage', blocPlantage(sa)) : null,
+      sa.plantages ? section(`Plantages gardés par le socle (${sa.plantages})`,
+        h('div', { class: 'plantages-socle', 'data-id': id }, h('p', { class: 'aide', texte: 'Les cinq derniers : heure, durée de marche, ce que faisait le socle, cause. Lus au socle, sans son code.' }),
+          h('div', { class: 'boutons' }, h('button', { type: 'button', class: 'btn btn-secondaire btn-petit', 'data-action': 'plantages-lire', 'data-id': id, texte: 'Lire les plantages' })))) : null,
       section('Accès support', x.acces && x.acces.actif
         ? h('div', {}, h('p', { class: 'aide', texte: `Ouvert par le propriétaire jusqu'au ${date(x.acces.jusqua)}${x.acces.prolonge ? ' (prolongé)' : ''}.` }),
           h('div', { class: 'boutons' }, x.demandes.find(d => d.statut !== 'résolue')
@@ -2118,6 +2126,19 @@
         await chargerGraphe(g, true);
         if (g.boite && g.boite.isConnected) dessinerGraphe(g);
       } else dire(`Rapatriement : ${t ? t.erreur || t.etat : 'sans réponse'}.`);
+    },
+    async 'plantages-lire'(el) {
+      const id = el.dataset.id;
+      const r = await admin('GET', `/api/admin/socles/${id}/plantages`);
+      const boite = el.closest('.plantages-socle');
+      if (!boite) return;
+      remplir(boite, r.plantages.length ? h('div', { class: 'table-defile', tabindex: '0', role: 'region', 'aria-label': 'Plantages gardés par le socle' },
+        h('table', { class: 'table-console' },
+          h('thead', {}, h('tr', {}, ['Dernier signe', 'En marche depuis', 'Pendant', 'Cause', 'Coredump', 'Version'].map(t => h('th', { scope: 'col', texte: t })))),
+          h('tbody', {}, r.plantages.slice().reverse().map(p => h('tr', {},
+            h('td', { texte: p.t ? new Date(p.t * 1000).toLocaleString('fr-FR') : 'heure inconnue' }), h('td', { texte: duree(p.marche) }),
+            h('td', { texte: p.etape || '—' }), h('td', { texte: p.reset || '—' }), h('td', { class: 'extrait', texte: p.resume || '—' }), h('td', { texte: p.version || '—' }))))))
+        : h('p', { class: 'aide', texte: 'Le socle ne garde aucun plantage.' }));
     },
     async 'coffre-voir'(el) {
       const id = el.dataset.id;

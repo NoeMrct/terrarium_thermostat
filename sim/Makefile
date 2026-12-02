@@ -34,7 +34,7 @@ ARDUINOJSON_VERSION = 7.4.2
 ARDUINOJSON_INC ?= tiers/arduinojson/src
 INC = -I.. -I$(ARDUINOJSON_INC)
 
-BANCS = simulateur test-anneau test-format test-qr test-protocole test-migration test-liaisons test-soleil test-majauto test-suivi
+BANCS = simulateur test-anneau test-format test-qr test-protocole test-migration test-liaisons test-soleil test-majauto test-suivi test-traces
 SRC_PROTOCOLE = ../protocole.cpp ../format.cpp ../controle.cpp ../reglages.cpp ../signature.cpp ../majauto.cpp ../suivi.cpp
 
 all: $(BANCS)
@@ -73,7 +73,10 @@ test-majauto: test-majauto.cpp ../majauto.cpp ../majauto.h $(ARDUINOJSON_INC)/Ar
 test-suivi: test-suivi.cpp ../suivi.cpp ../suivi.h
 	$(CXX) $(CXXFLAGS) $(INC) -o $@ test-suivi.cpp ../suivi.cpp
 
-test: regulation anneau format qr protocole migration liaisons soleil majauto suivi
+test-traces: test-traces.cpp ../traces.cpp ../traces.h
+	$(CXX) $(CXXFLAGS) $(INC) -o $@ test-traces.cpp ../traces.cpp
+
+test: regulation anneau format qr protocole migration liaisons soleil majauto suivi traces
 
 regulation: simulateur
 	./simulateur
@@ -105,6 +108,9 @@ majauto: test-majauto
 suivi: test-suivi
 	./test-suivi
 
+traces: test-traces
+	./test-traces
+
 sanitize: $(ARDUINOJSON_INC)/ArduinoJson.h
 	$(CXX) $(SANFLAGS) -o san_simulateur simulateur.cpp ../controle.cpp -lm && ./san_simulateur
 	$(CXX) $(SANFLAGS) -o san_anneau     test-anneau.cpp ../anneau.cpp     && ./san_anneau
@@ -116,6 +122,7 @@ sanitize: $(ARDUINOJSON_INC)/ArduinoJson.h
 	$(CXX) $(SANFLAGS) $(INC) -o san_soleil test-soleil.cpp ../soleil.cpp -lm && ./san_soleil
 	$(CXX) $(SANFLAGS) $(INC) -o san_majauto test-majauto.cpp ../majauto.cpp && ./san_majauto
 	$(CXX) $(SANFLAGS) $(INC) -o san_suivi test-suivi.cpp ../suivi.cpp && ./san_suivi
+	$(CXX) $(SANFLAGS) $(INC) -o san_traces test-traces.cpp ../traces.cpp && ./san_traces
 
 # Fuzzing : clang et sa bibliothèque libFuzzer (paquet libclang-rt-<n>-dev).
 # Le corpus de départ est engendré par le harnais lui-même ; -max_len borne la
@@ -131,7 +138,7 @@ fuzz: fuzz.cpp socle-factice.h ../format.cpp ../anneau.cpp ../qr.cpp ../controle
 # module est compilé une fois en objet instrumenté, lié dans tous les bancs qui
 # l'utilisent : les exécutions s'additionnent dans un seul compteur par fichier.
 # Le seuil porte sur chaque fichier du firmware, pas sur les bancs eux-mêmes.
-MODULES = controle anneau format qr protocole reglages liaisons soleil signature majauto suivi
+MODULES = controle anneau format qr protocole reglages liaisons soleil signature majauto suivi traces
 COVFLAGS = -std=c++11 -O0 --coverage $(INC)
 couverture: $(ARDUINOJSON_INC)/ArduinoJson.h
 	rm -rf couverture && mkdir -p couverture
@@ -146,6 +153,7 @@ couverture: $(ARDUINOJSON_INC)/ArduinoJson.h
 	$(CXX) $(COVFLAGS) -o couverture/soleil test-soleil.cpp couverture/soleil.o -lm && ./couverture/soleil > /dev/null
 	$(CXX) $(COVFLAGS) -o couverture/majauto test-majauto.cpp couverture/majauto.o && ./couverture/majauto > /dev/null
 	$(CXX) $(COVFLAGS) -o couverture/suivi test-suivi.cpp couverture/suivi.o && ./couverture/suivi > /dev/null
+	$(CXX) $(COVFLAGS) -o couverture/traces test-traces.cpp couverture/traces.o && ./couverture/traces > /dev/null
 	cd couverture && for m in $(MODULES); do gcov -o . ../../$$m.cpp > /dev/null 2>&1; done; \
 	  for m in $(MODULES); do \
 	    p=$$(grep -h "Lines executed" <(gcov -n -o . ../../$$m.cpp 2>/dev/null | grep -A1 "File '.*/$$m.cpp'") | sed 's/.*executed://;s/%.*//'); \
@@ -157,8 +165,8 @@ couverture: $(ARDUINOJSON_INC)/ArduinoJson.h
 # clang-tidy sur ce qui se compile ici (les modules Arduino ne le peuvent pas).
 tidy: $(ARDUINOJSON_INC)/ArduinoJson.h
 	clang-tidy --quiet -checks='-*,bugprone-*,clang-analyzer-*,performance-*,-bugprone-easily-swappable-parameters,-bugprone-narrowing-conversions,-bugprone-implicit-widening-of-multiplication-result,-bugprone-branch-clone,-bugprone-signed-char-misuse,-clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling' \
-	  -warnings-as-errors='*' -header-filter='.*/(controle|anneau|format|qr|protocole|reglages|liaisons|soleil|signature|majauto|suivi)\.h' \
-	  ../controle.cpp ../anneau.cpp ../format.cpp ../qr.cpp ../protocole.cpp ../reglages.cpp ../liaisons.cpp ../soleil.cpp ../signature.cpp ../majauto.cpp ../suivi.cpp -- -std=c++11 -I.. -isystem $(ARDUINOJSON_INC)
+	  -warnings-as-errors='*' -header-filter='.*/(controle|anneau|format|qr|protocole|reglages|liaisons|soleil|signature|majauto|suivi|traces)\.h' \
+	  ../controle.cpp ../anneau.cpp ../format.cpp ../qr.cpp ../protocole.cpp ../reglages.cpp ../liaisons.cpp ../soleil.cpp ../signature.cpp ../majauto.cpp ../suivi.cpp ../traces.cpp -- -std=c++11 -I.. -isystem $(ARDUINOJSON_INC)
 
 csv: simulateur
 	./simulateur --csv $(N) > run.csv

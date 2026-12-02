@@ -244,16 +244,18 @@ async function demarrerServeur(surcharge = {}) {
       notifications.notifierProprietaires(comptes, id, { titre: '{nom}', corps: 'De nouveau en ligne. Les valeurs sont à jour.', socle: id, genre: 'en ligne' }).catch(() => {});
     }
   });
-  // Un redémarrage, daté de l'instant où le socle a démarré ; une coupure de
-  // courant que le socle a datée lui-même (firmware 3.6) a sa ligne à part.
+  // Un redémarrage, daté de l'instant où le socle a démarré, avec ce qu'il
+  // faisait avant (mouchard, firmware 3.6) quand il n'était pas voulu.
   broker.on('redemarrage', (id, sante, info = {}) => {
+    const av = sante.avantRedemarrage && typeof sante.avantRedemarrage === 'object' ? sante.avantRedemarrage : null;
     evenements.noter(id, 'redemarrage', { reset: sante.reset || null, version: sante.version || null, demarrage: info.demarrage || null,
-      ...(sante.plantage ? { plantage: String(sante.plantage).slice(0, 300) } : {}) });
-    const c = sante.coupure;
-    if (c && typeof c === 'object' && Number.isFinite(c.de) && Number.isFinite(c.a) && c.a >= c.de) {
-      evenements.noter(id, 'coupure', { de: new Date(c.de * 1000).toISOString(), a: new Date(c.a * 1000).toISOString(),
-        dureeS: c.a - c.de, cause: typeof c.cause === 'string' ? c.cause.slice(0, 40) : null });
-    }
+      ...(sante.plantage ? { plantage: String(sante.plantage).slice(0, 300) } : {}),
+      ...(av ? { pendant: String(av.etape || '').slice(0, 60) || null, marcheAvantS: Number.isFinite(av.marche) ? av.marche : null } : {}) });
+  });
+  // Une coupure de courant datée par le socle : du dernier signe de vie au retour.
+  broker.on('coupure', (id, c) => {
+    evenements.noter(id, 'coupure', { de: new Date(c.de * 1000).toISOString(), a: new Date(c.a * 1000).toISOString(),
+      dureeS: c.a - c.de, cause: typeof c.cause === 'string' ? c.cause.slice(0, 40) : null });
   });
   broker.on('horsLigne', id => {
     evenements.noter(id, 'hors ligne');

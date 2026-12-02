@@ -118,7 +118,8 @@ class Rapatriement {
       if (decalage && this.pauseMs) await new Promise(r => setTimeout(r, this.pauseMs));
       let r;
       try {
-        r = await this.broker.commander(id, 'historique', { heures: FENETRE_H, max: FENETRE_H * 60, decalage }, this.delaiMs);
+        // « toutes » : demande, défaut et part de chauffe (firmware 3.6) ; un socle d'avant l'ignore.
+        r = await this.broker.commander(id, 'historique', { heures: FENETRE_H, max: FENETRE_H * 60, decalage, colonnes: 'toutes' }, this.delaiMs);
       } catch (e) {
         if (++echecs >= 3) throw new Error(`le socle ne répond plus (fenêtre de ${decalage} h)`, { cause: e });
         decalage -= FENETRE_H;                                // la même fenêtre, une fois de plus

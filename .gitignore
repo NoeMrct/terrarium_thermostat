@@ -9,6 +9,7 @@ sim/test-liaisons
 sim/test-soleil
 sim/test-majauto
 sim/test-suivi
+sim/test-traces
 sim/san_*
 sim/run.csv
 sim/fuzz

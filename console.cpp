@@ -283,6 +283,18 @@ void traiter(String cmd) {
     }
     return;
   }
+  // 3.6 : les cinq derniers plantages (heure, durée de marche, étape, cause).
+  if (v == "plantages") {
+    if (n >= 2 && j[1] == "effacer") {
+      Stockage::plantagesEffacer();
+      journal("Plantages gardes effaces depuis la console");
+      Serial.println(F("Plantages effaces."));
+    } else {
+      Serial.printf("Plantages gardes (%u) : %s\n", (unsigned)Stockage::plantagesNombre(),
+                    Stockage::plantagesJson().c_str());
+    }
+    return;
+  }
   if (v == "appairage") {
     Affichage::appairage(Reseau::identifiant().c_str(), Stockage::reseau().jeton, 60);
     Serial.println(F("QR d'appairage affiche pendant 60 s."));
@@ -682,6 +694,7 @@ void traiter(String cmd) {
   }
   if (v == "effacer-historique") {
     Stockage::histEffacer();
+    Stockage::plantagesEffacer();  // fin d'atelier : rien des essais ne part chez le client
     Serial.println(F("Historique efface."));
     return;
   }
@@ -892,6 +905,7 @@ void aide() {
         "  test usine [oui]           auto-test ecran, sondes, memoire, WiFi ; `oui` = MOSFET aussi\n"
         "  suivi [<s> [jours]|off]    suivi rapproche : releve complet, journal et alertes sur MQTT\n"
         "  coredump [effacer]         resume du dernier plantage, ou effacement\n"
+        "  plantages [effacer]        les cinq derniers plantages (heure, etape, cause)\n"
         "  entretien [min]            coupure temporaire, reprise automatique\n"
         "  entretien-defaut <min>     duree proposee par defaut\n"
         "  alim <amperes> [watts] [volts]  puissance disponible -> zones simultanees\n"

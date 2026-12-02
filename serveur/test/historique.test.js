@@ -279,16 +279,23 @@ test('serveur : exports, rapatriement depuis la console, flotte relue, redémarr
     assert.equal(s.broker.flotte[id].sante.version, '3.6.0', 'santé connue avant tout message');
     socle = await connecterSocle();
     const maintenant = Math.floor(Date.now() / 1000);
-    await publierEtats(1, { proto: 4, version: '3.6.0', uptime: 900, epoch: maintenant, rssi: -60, heap: 158000, reset: 'mise sous tension',
+    await publierEtats(1, { proto: 4, version: '3.6.0', uptime: 900, epoch: maintenant, rssi: -60, heap: 158000, reset: 'WATCHDOG de tache',
+      avantRedemarrage: { etape: 'connexion MQTT', code: 'mqtt-connexion', marche: 7380, t: maintenant - 950, tasMin: 118000 },
       coupure: { de: maintenant - 1500, a: maintenant - 900, cause: 'alimentation' } });
     await attendreQue(() => s.evenements.lire(id, { limite: 20 }).some(e => e.type === 'coupure'));
     const ev = s.evenements.lire(id, { limite: 20 });
     const red = ev.find(e => e.type === 'redemarrage');
     assert.ok(red, 'redémarrage noté bien que la durée de marche ait grandi');
     assert.equal(Date.parse(red.demarrage) / 1000, maintenant - 900, 'daté du démarrage du socle (son heure moins sa durée de marche)');
+    assert.equal(red.pendant, 'connexion MQTT', 'ce que faisait le socle avant (mouchard)');
+    assert.equal(red.marcheAvantS, 7380);
     const c = ev.find(e => e.type === 'coupure');
     assert.equal(c.dureeS, 600);
     assert.equal(c.cause, 'alimentation');
+    // Le socle redit sa coupure pendant 24 h : notée une seule fois.
+    await publierEtats(1, { proto: 4, version: '3.6.0', uptime: 960, epoch: maintenant + 60, rssi: -60, heap: 158000, reset: 'WATCHDOG de tache',
+      coupure: { de: maintenant - 1500, a: maintenant - 900, cause: 'alimentation' } });
+    assert.equal(s.evenements.lire(id, { limite: 20 }).filter(e => e.type === 'coupure').length, 1, 'une coupure, une ligne');
     // La même santé rejouée (message retenu) : rien de plus.
     const n = ev.filter(e => e.type === 'redemarrage').length;
     s.broker.surPublication({ topic: `terrarium/${id}/sante`, payload: Buffer.from(s.broker.flotte[id].texteSante), retain: true }, null);

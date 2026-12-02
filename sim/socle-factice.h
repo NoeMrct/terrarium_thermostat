@@ -57,9 +57,13 @@ struct SocleFactice : public Protocole::Socle {
              zones[0].nom, zones[1].nom);
   }
   void corpsStats(char *out, size_t taille) override { snprintf(out, taille, "\"zones\":[]"); }
-  void corpsHistorique(uint32_t heures, uint16_t maxi, uint32_t decalage, char *out, size_t taille) override {
-    snprintf(out, taille, "\"heures\":%u,\"n\":%u,\"decalage\":%u,\"points\":[]", (unsigned)heures,
-             (unsigned)maxi, (unsigned)decalage);
+  void corpsHistorique(uint32_t heures, uint16_t maxi, uint32_t decalage, bool toutes, char *out,
+                       size_t taille) override {
+    snprintf(out, taille, "\"heures\":%u,\"n\":%u,\"decalage\":%u,\"toutes\":%s,\"points\":[]",
+             (unsigned)heures, (unsigned)maxi, (unsigned)decalage, toutes ? "true" : "false");
+  }
+  void corpsPlantages(char *out, size_t taille) override {
+    snprintf(out, taille, "\"plantages\":[{\"t\":1764547200,\"etape\":\"connexion MQTT\"}]");
   }
   void corpsGlobaux(char *out, size_t taille) override {
     snprintf(out, taille,

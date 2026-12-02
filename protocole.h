@@ -54,9 +54,12 @@ public:
   virtual void corpsVersion(char *out, size_t taille) = 0;
   virtual void corpsEtat(char *out, size_t taille) = 0;
   virtual void corpsStats(char *out, size_t taille) = 0;
-  // decalage : heures sautées au plus récent (fenêtre plus ancienne, par pages).
-  virtual void corpsHistorique(uint32_t heures, uint16_t maxi, uint32_t decalage, char *out,
+  // decalage : heures sautées au plus récent (fenêtre plus ancienne, par pages) ;
+  // toutes : demande, défaut et part de chauffe en plus (3.6, rapatriement).
+  virtual void corpsHistorique(uint32_t heures, uint16_t maxi, uint32_t decalage, bool toutes, char *out,
                                size_t taille) = 0;
+  // Les plantages gardés (traces.h) : "plantages":[{…},…] (3.6).
+  virtual void corpsPlantages(char *out, size_t taille) = 0;
   virtual void corpsGlobaux(char *out, size_t taille) = 0;
   // Réglages.
   virtual ReglagesZone &zone(uint8_t z) = 0;

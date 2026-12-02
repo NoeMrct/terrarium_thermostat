@@ -95,6 +95,12 @@ void journalAjouter(const String &ligne);
 String journalQueue(size_t maxOctets);  // fin du fichier
 void journalEffacer();
 
+// --- plantages (traces.h) : les cinq derniers, une ligne JSON chacun ---
+void plantageAjouter(const char *ligneJson);
+uint8_t plantagesNombre();
+String plantagesJson();  // « [{…},{…}] », du plus ancien au plus récent
+void plantagesEffacer();
+
 // --- file d'alertes persistante ---
 void alerteEmpiler(const String &texte);
 bool alerteTete(String &texte);

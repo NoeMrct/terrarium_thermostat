@@ -13,6 +13,7 @@
 #include "affichage.h"
 #include "majauto.h"
 #include "suivi.h"
+#include "traces.h"
 
 #include <WiFi.h>
 #include <esp_mac.h>
@@ -30,6 +31,7 @@
 #include <mbedtls/pk.h>
 #include <ArduinoJson.h>
 #include <esp_partition.h>
+#include <esp_task_wdt.h>
 #if __has_include(<esp_core_dump.h>)
 #include <esp_core_dump.h>
 #define AVEC_COREDUMP 1
@@ -47,6 +49,33 @@ extern const uint8_t rootca_crt_bundle_start[] asm("_binary_x509_crt_bundle_star
 extern const uint8_t rootca_crt_bundle_end[] asm("_binary_x509_crt_bundle_end");
 
 namespace {
+
+// Une attente réseau bloquante (DNS, TCP, TLS, réponse) peut cumuler une
+// vingtaine de secondes, au-delà du chien de garde (WDT_SECONDES) : le temps de
+// l'appel, il passe à WDT_RESEAU_SECONDES, puis revient. Le mouchard dit
+// laquelle était en cours si cela ne suffit pas.
+void reglerChienDeGarde(uint32_t secondes) {
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
+  esp_task_wdt_config_t c = { .timeout_ms = secondes * 1000UL, .idle_core_mask = 0, .trigger_panic = true };
+  esp_task_wdt_reconfigure(&c);
+#else
+  esp_task_wdt_init(secondes, true);
+#endif
+  esp_task_wdt_reset();
+}
+class AttenteReseau {
+public:
+  explicit AttenteReseau(uint8_t etape) {
+    mouchard(etape);
+    reglerChienDeGarde(WDT_RESEAU_SECONDES);
+  }
+  ~AttenteReseau() {
+    reglerChienDeGarde(WDT_SECONDES);
+    mouchard(Traces::BOUCLE);
+  }
+  AttenteReseau(const AttenteReseau &) = delete;
+  AttenteReseau &operator=(const AttenteReseau &) = delete;
+};
 
 WebServer serveur(80);
 DNSServer g_dns;  // portail captif du point d'accès de configuration
@@ -472,6 +501,21 @@ String corpsSante() {
          echapperJson(m.version) + "\",\"detail\":\"" + echapperJson(m.detail) + "\"}";
   }
   if (resumePlantage()[0]) j += ",\"plantage\":\"" + echapperJson(resumePlantage()) + "\"";
+  // 3.6 : ce que faisait le socle avant un redémarrage anormal (mouchard), les
+  // plantages gardés (action « plantages »), une coupure de courant datée.
+  {
+    char trace[200];
+    if (corpsAvantRedemarrage(trace, sizeof trace)) {
+      j += ",";
+      j += trace;
+    }
+    const uint8_t np = Stockage::plantagesNombre();
+    if (np) j += ",\"plantages\":" + String(np);
+    if (Taches::corpsCoupure(trace, sizeof trace)) {
+      j += ",";
+      j += trace;
+    }
+  }
   // Accès support ouvert par le propriétaire (V11) : jusqu'à quand.
   const Protocole::SessionService &sv = Stockage::service();
   if (sv.cle[0] && ::heureFiable() && (uint32_t)time(nullptr) < sv.jusqua)
@@ -708,6 +752,16 @@ bool visiteCsv(const Echantillon &e, void *ctx) {
     if (e.c[z] != -32768) c->bloc += String(e.c[z] / 100.0f, 2);
     c->bloc += "," + String(e.d[z]);
   }
+  for (uint8_t z = 0; z < NB_ZONES; z++) {
+    const uint8_t d = (e.defauts >> (z * 4)) & 0x0F;
+    c->bloc += ",";
+    if (d) c->bloc += nomDefaut((Defaut)d);
+  }
+  for (uint8_t z = 0; z < NB_ZONES; z++) {
+    const int16_t ch = chauffeDecodee((e.chauffe >> (z * 4)) & 0x0F);
+    c->bloc += ",";
+    if (ch >= 0) c->bloc += String(ch);
+  }
   c->bloc += "\n";
   if (c->bloc.length() > 1200) {
     serveur.sendContent(c->bloc);
@@ -744,8 +798,10 @@ void routeHistoryCsv() {
   serveur.setContentLength(CONTENT_LENGTH_UNKNOWN);
   serveur.sendHeader("Content-Disposition", "attachment; filename=terrarium.csv");
   serveur.send(200, "text/csv", "");
+  // Les colonnes d'avant restent à leur place ; défauts et part de chauffe (3.6) à la fin.
   serveur.sendContent(
-      "epoch,date,zone1_temp,zone1_consigne,zone1_demande,zone2_temp,zone2_consigne,zone2_demande\n");
+      "epoch,date,zone1_temp,zone1_consigne,zone1_demande,zone2_temp,zone2_consigne,zone2_demande,"
+      "zone1_defaut,zone2_defaut,zone1_chauffe,zone2_chauffe\n");
   CtxHist c;
   c.premier = true;
   c.csv = true;
@@ -813,6 +869,7 @@ struct CtxHistMqtt {
   uint16_t n;
   uint16_t maxi;
   size_t limite;
+  bool toutes;  // + demande, défaut et part de chauffe par zone (rapatriement du serveur)
 };
 
 bool visiteHistMqtt(const Echantillon &e, void *ctx) {
@@ -826,6 +883,14 @@ bool visiteHistMqtt(const Echantillon &e, void *ctx) {
     c->bloc += (e.t[z] == -32768) ? String("null") : String(e.t[z]);
     c->bloc += ",";
     c->bloc += (e.c[z] == -32768) ? String("null") : String(e.c[z]);
+  }
+  if (c->toutes) {
+    for (uint8_t z = 0; z < NB_ZONES; z++) c->bloc += "," + String(e.d[z]);
+    for (uint8_t z = 0; z < NB_ZONES; z++) c->bloc += "," + String((e.defauts >> (z * 4)) & 0x0F);
+    for (uint8_t z = 0; z < NB_ZONES; z++) {
+      const int16_t ch = chauffeDecodee((e.chauffe >> (z * 4)) & 0x0F);
+      c->bloc += ch < 0 ? String(",null") : "," + String(ch);
+    }
   }
   c->bloc += "]";
   c->n++;
@@ -1700,8 +1765,10 @@ bool ouvrirRelease(HTTPClient &http, WiFiClientSecure &securise, const String &u
       snprintf(erreur, taille, "URL illisible");
       return false;
     }
-    esp_task_wdt_reset();
-    code = http.GET();
+    {
+      AttenteReseau attente(Traces::MAJ_AUTO);
+      code = http.GET();
+    }
     const bool redirection = code == HTTP_CODE_MOVED_PERMANENTLY || code == HTTP_CODE_FOUND ||
                              code == HTTP_CODE_SEE_OTHER || code == HTTP_CODE_TEMPORARY_REDIRECT ||
                              code == HTTP_CODE_PERMANENT_REDIRECT;
@@ -1758,7 +1825,10 @@ bool majDepuisUrl(const String &url, bool forcer, char *erreur, size_t taille) {
   publierMaj("telechargement", 0, nullptr);
   // Négociation TLS et redirections : quelques secondes sans rendre la main.
   regimeMaj(REGIME_COUPE);
-  if (!ouvrirRelease(http, securise, url, erreur, taille)) {
+  mouchard(Traces::MAJ);
+  const bool ouverte = ouvrirRelease(http, securise, url, erreur, taille);
+  mouchard(Traces::MAJ);
+  if (!ouverte) {
     regimeMaj(REGIME_NORMAL);
     return false;
   }
@@ -2222,7 +2292,12 @@ public:
 
   void corpsStats(char *out, size_t taille) override { copier(out, taille, ::corpsStats()); }
 
-  void corpsHistorique(uint32_t heures, uint16_t maxi, uint32_t decalage, char *out, size_t taille) override {
+  void corpsPlantages(char *out, size_t taille) override {
+    copier(out, taille, "\"plantages\":" + Stockage::plantagesJson());
+  }
+
+  void corpsHistorique(uint32_t heures, uint16_t maxi, uint32_t decalage, bool toutes, char *out,
+                       size_t taille) override {
     // Un point par minute : la fenêtre [fin - heures, fin[, fin reculée de
     // « decalage » heures depuis le plus récent.
     const uint32_t total = Stockage::histNombre();
@@ -2239,9 +2314,12 @@ public:
     c.maxi = (uint16_t)(dansFenetre < maxi ? dansFenetre : maxi);
     // Marge sous la taille du tampon MQTT pour l'enveloppe de la réponse.
     c.limite = 6500;
+    c.toutes = toutes;
     c.bloc.reserve(1600);
     Stockage::histParcourir(debut, pas, visiteHistMqtt, &c);
-    String d = "\"format\":[\"epoch\",\"t1\",\"consigne1\",\"t2\",\"consigne2\"]";
+    String d = toutes ? "\"format\":[\"epoch\",\"t1\",\"consigne1\",\"t2\",\"consigne2\",\"demande1\","
+                        "\"demande2\",\"defaut1\",\"defaut2\",\"chauffe1\",\"chauffe2\"]"
+                      : "\"format\":[\"epoch\",\"t1\",\"consigne1\",\"t2\",\"consigne2\"]";
     d += ",\"unite\":\"centiemes de degre\"";
     d += ",\"pas\":" + String(pas) + ",\"heures\":" + String(heures) + ",\"decalage\":" + String(decalage);
     d += ",\"n\":" + String(c.n);
@@ -2325,7 +2403,12 @@ public:
     return ctrl.lancerAutotune(z, millis(), erreur, taille);
   }
   void arreterAutotune(uint8_t z) override { ctrl.arreterAutotune(z); }
-  void effacerHistorique() override { Stockage::histEffacer(); }
+  // L'historique et les plantages gardés : un socle qui part chez un client
+  // (action « expedier ») ne garde rien des essais de l'atelier.
+  void effacerHistorique() override {
+    Stockage::histEffacer();
+    Stockage::plantagesEffacer();
+  }
   void redemarrer() override {
     mqtt.loop();
     delay(200);
@@ -2644,6 +2727,7 @@ void publierSuivi(uint32_t maintenant) {
 void gererMqtt(uint32_t maintenant) {
   ReglagesReseau &r = Stockage::reseau();
   if (!r.mqttActif || r.mqttHote[0] == '\0' || !g_connecte || g_ap) return;
+  mouchard(Traces::MQTT);
 
   if (!mqtt.connected()) {
     if (g_mqttEtaitConnecte) {
@@ -2682,9 +2766,14 @@ void gererMqtt(uint32_t maintenant) {
     mqtt.setKeepAlive(30);
     mqtt.setCallback(rappelMqtt);
     const String statut = sujetBase() + "/statut";
-    const bool ok = r.mqttUtilisateur[0] ? mqtt.connect(g_id.c_str(), r.mqttUtilisateur, r.mqttMotDePasse,
-                                                        statut.c_str(), 0, true, "hors ligne")
-                                         : mqtt.connect(g_id.c_str(), statut.c_str(), 0, true, "hors ligne");
+    bool ok;
+    {
+      // DNS, TCP (5 s), TLS (5 s), réponse du broker (4 s) : sous un chien de garde élargi.
+      AttenteReseau attente(Traces::MQTT_CONNEXION);
+      ok = r.mqttUtilisateur[0] ? mqtt.connect(g_id.c_str(), r.mqttUtilisateur, r.mqttMotDePasse,
+                                               statut.c_str(), 0, true, "hors ligne")
+                                : mqtt.connect(g_id.c_str(), statut.c_str(), 0, true, "hors ligne");
+    }
     if (!ok) {
       // Un essai toutes les 15 s : la même raison n'est écrite qu'une fois.
       const String raison = raisonMqtt(mqtt.state(), r.mqttTls);
@@ -2785,7 +2874,11 @@ bool envoyerHttp(const char *url, const String &corps, bool post,
     http.addHeader("Priority", priorite);
     http.addHeader("Tags", strcmp(priorite, "high") == 0 ? "warning" : "information_source");
   }
-  const int code = post ? http.POST(corps) : http.GET();
+  int code;
+  {
+    AttenteReseau attente(Traces::ENVOI_HTTP);
+    code = post ? http.POST(corps) : http.GET();
+  }
   http.end();
   return code > 0 && code < 400;
 }
@@ -3109,6 +3202,7 @@ void demarrer() {
 }
 
 void boucle(uint32_t maintenant) {
+  mouchard(Traces::WIFI);
   if (!g_ap) {
     const bool ok = WiFi.status() == WL_CONNECTED;
     if (ok && !g_connecte) {
@@ -3150,13 +3244,17 @@ void boucle(uint32_t maintenant) {
 
   if (g_ap) suivrePortail(maintenant);
   if (g_servicesLances) {
+    mouchard(Traces::WEB);
     if (g_ap) g_dns.processNextRequest();
     serveur.handleClient();
     if (g_otaLancee) ArduinoOTA.handle();
   }
   gererMqtt(maintenant);
+  mouchard(Traces::ENVOI_HTTP);
   gererEnvois(maintenant);
+  mouchard(Traces::MAJ_AUTO);
   gererMajAuto(maintenant);
+  mouchard(Traces::BOUCLE);
   // Accès support échu : la session est retirée (écran, NVS, santé).
   if (maintenant - g_dernierControleService >= 10000) {
     g_dernierControleService = maintenant;
@@ -3184,6 +3282,8 @@ void noterTour(uint32_t ms) {
 }
 
 void noterLectureInvalide(uint8_t z) { Suivi::noterLectureInvalide(g_cpt, z); }
+
+void santeAPublier() { g_santeAPublier = true; }
 
 void journalAPublier(const char *ligne) {
   if (Suivi::actif(Stockage::suivi())) Suivi::fileAjouter(g_fileJournal, ligne);

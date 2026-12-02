@@ -113,6 +113,10 @@ static const uint32_t PERIODE_MQTT_MAX_MS = 60000;
 static const uint32_t PERIODE_SANTE_MS = 60000;  // signal, mémoire, uptime…
 static const uint32_t ANTISPAM_MS = 1800000;     // 30 min entre 2 alertes identiques
 static const uint8_t WDT_SECONDES = 15;
+// Le temps d'une connexion bloquante (DNS, TCP, TLS, réponse du serveur : une
+// vingtaine de secondes cumulées au pire), le chien de garde est porté à cette
+// durée, puis rendu à WDT_SECONDES. Un vrai blocage fait toujours redémarrer.
+static const uint8_t WDT_RESEAU_SECONDES = 45;
 // Une mise à jour fraîchement installée doit tenir ce temps sans planter pour
 // être validée ; sinon le chargeur revient de lui-même à l'image précédente.
 static const uint32_t OTA_VALIDATION_MS = 90000;
@@ -127,7 +131,8 @@ struct Echantillon {
   int16_t c[NB_ZONES];  // consigne en centièmes de °C
   uint8_t d[NB_ZONES];  // demande en %
   uint8_t defauts;      // 4 bits par zone
-  uint8_t reserve;
+  uint8_t
+      chauffe;  // 3.6.0 : part de la minute tapis alimenté, 4 bits par zone (0 : inconnue, 1-15 : 0-100 %)
 };
 
 // Résumé d'une journée, gardé un an (/jours.bin) : au-delà des 14 jours de
@@ -163,6 +168,15 @@ const char *raisonRedemarrage();                // « mise sous tension », « P
 bool redemarrageAnormal();                      // panique, watchdog, chute d'alimentation
 const char *resumePlantage();                   // résumé du dernier coredump, ou ""
 bool otaEnAttenteValidation();                  // image neuve pas encore confirmée
+// Mouchard (traces.h) : l'étape en cours, gardée en mémoire RTC pour qu'un
+// redémarrage par le chien de garde dise ce que faisait le socle.
+void mouchard(uint8_t etape);
+// "avantRedemarrage":{…} dans la santé après un redémarrage anormal ; false sinon.
+bool corpsAvantRedemarrage(char *out, size_t taille);
+// Un point d'historique : part de la minute où le tapis de la zone était
+// alimenté, codée sur 4 bits (0 : inconnue, 1 à 15 : 0 à 100 %).
+uint8_t chauffeCodee(uint8_t partPct);
+int16_t chauffeDecodee(uint8_t code);  // -1 : inconnue
 
 // Mise à jour du firmware : la boucle principale ne tourne plus pendant qu'une
 // image s'écrit. Régime du chauffage pendant ce temps (terrarium_thermostat.ino).

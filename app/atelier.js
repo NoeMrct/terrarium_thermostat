@@ -880,7 +880,7 @@
 
   // Commande au socle par le broker, signée avec le code d'appairage
   // (protocole 4), en clair avant. Les lectures ne demandent rien.
-  const LECTURES = ['etat', 'stats', 'version', 'historique'];
+  const LECTURES = ['etat', 'stats', 'version', 'historique', 'plantages'];
   async function signer(code, texte) {
     const enc = new TextEncoder();
     const cle = await crypto.subtle.importKey('raw', enc.encode(code), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
