@@ -212,9 +212,10 @@ test('serveur : comptes, droits, appairage, historique, push, API', async t => {
     assert.equal(r.donnees.pas, 60, 'l\'API ne descend pas sous un point par minute');
     assert.ok(r.donnees.n >= 1, `${r.donnees.n} point(s)`);
     const p = bruts[bruts.length - 1];
-    assert.equal(p.length, 5);
+    assert.equal(p.length, 14, 'température, consigne, demande, chauffe, alerte par zone ; signal, mémoire, marche');
     assert.ok(p[1] >= 3000 && p[1] <= 3050 && p[3] >= 2500, 'centièmes de degré, deux zones');
-    assert.equal(r.donnees.points[0].length, 5, 'même format par l\'API');
+    assert.equal(r.donnees.points[0].length, 14, 'même format par l\'API');
+    assert.deepEqual(r.donnees.format.slice(0, 5), ['epoch', 't1', 'consigne1', 't2', 'consigne2'], 'les cinq premières colonnes n\'ont pas changé');
     assert.equal((await appel(s.port, 'GET', '/api/socles/terraD4E5F6/historique', undefined, jeton)).status, 403, 'socle d\'autrui : refusé');
     assert.ok(fs.existsSync(path.join(donnees, 'historique', 'terraA1B2C3')), 'fichiers NDJSON sur disque');
     const purges = s.historique.purger(Date.now() + 500 * 86400000);

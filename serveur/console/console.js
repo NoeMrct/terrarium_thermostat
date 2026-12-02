@@ -42,6 +42,7 @@
     suivi: { liste: [], id: null, direct: null, socle: null, periode: '1h', serie: null, bilan: null, bilanPeriode: '30j', jours: [], fil: [],
       filtre: 'evenements', pause: false, flux: null, branche: false, charge: 0 },
     fiche: null,              // { type: 'socle' | 'compte', id }
+    graphe: /** @type {any} */ (null),   // courbes de la fiche ouverte : période, données, point lu
     lecture: null,            // nom du rapport ouvert
     emailEnCours: null,
     minuteur: null
@@ -333,7 +334,7 @@
     const f = $('#fiche');
     const actif = document.activeElement;
     if (actif && f.contains(actif) && /^(INPUT|TEXTAREA|SELECT)$/.test(actif.tagName)) return true;
-    return [...f.querySelectorAll('input, textarea')].some(x => /** @type {HTMLInputElement} */ (x).value.trim() !== '');
+    return [...f.querySelectorAll('input:not(.champ-date), textarea')].some(x => /** @type {HTMLInputElement} */ (x).value.trim() !== '');
   }
 
   function rerendre() {
@@ -801,7 +802,7 @@
         h('div', { id: 'sv-systeme', class: 'stat' })),
       h('section', { class: 'carte', 'aria-labelledby': 'sv-t-courbe' },
         h('div', { class: 'barre' }, h('h4', { id: 'sv-t-courbe', texte: 'Courbes' }), puces('periode-suivi', 'Période des courbes', PERIODES_SUIVI, sv.periode)),
-        h('div', { id: 'sv-courbe', tabindex: '0', role: 'region', 'aria-label': 'Courbes des températures' }),
+        h('div', { id: 'sv-courbe', tabindex: '0', role: 'region', 'aria-label': 'Courbes des températures. Flèches gauche et droite : lire les relevés un à un.' }),
         h('p', { class: 'legende-suivi' },
           h('span', { class: 'l-z1', texte: 'zone 1' }), h('span', { class: 'l-c1', texte: 'sa consigne' }),
           h('span', { class: 'l-z2', texte: 'zone 2' }), h('span', { class: 'l-c2', texte: 'sa consigne' }),
@@ -999,6 +1000,18 @@
     if (!el) return;
     const { de, a } = bornesSerie();
     remplir(el, courbeSuivi(sv.serie, de, a));
+    // Survol : l'heure et les valeurs exactes du relevé le plus proche.
+    const L = 960, mg = 40, md = 8, avant = el._survol;
+    el._survol = {
+      points: ((sv.serie && sv.serie.points) || []).filter(p => p[0] >= de), de, a, L, mg, md, haut: 10, bas: 252,
+      x: t => mg + (L - mg - md) * (t - de) / Math.max(1, a - de), cle: avant ? avant.cle : null, clavier: avant ? avant.clavier : false,
+      contenu: p => [[1, 1, 2, 4, 3], [2, 5, 6, 8, 7]].map(([n, t, c, d, ch]) => h('div', {}, h('b', { texte: `Zone ${n} ` }),
+        `${degres(p[t])} pour ${degres(p[c])}`, definie(p[d]) ? ` · demande ${Math.round(p[d])} %` : '', definie(p[ch]) ? ` · chauffe ${Math.round(p[ch])} %` : ''))
+        .concat(definie(p[9]) || definie(p[10]) ? [h('div', { class: 'discret', texte: [definie(p[9]) ? `signal ${Math.round(p[9])} dBm` : '', definie(p[10]) ? `mémoire ${Math.round(p[10] / 1024)} Ko` : ''].filter(Boolean).join(' · ') })] : [])
+    };
+    if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '0');
+    brancherSurvol(el);
+    majSurvol(el);
     remplir($('#sv-mini'),
       miniCourbe(sv.serie, 9, 'Signal Wi-Fi', val => `${Math.round(val)} dBm`, de, a),
       miniCourbe(sv.serie, 10, 'Mémoire libre', val => `${Math.round(val / 1024)} Ko`, de, a));
@@ -1238,27 +1251,264 @@
     return vider($('#fiche-corps'));
   }
 
-  // Courbe des 24 dernières heures (deux zones), dessinée en SVG.
-  function courbe(points) {
-    const L = 600, H = 120, m = 4;
-    const svg = s('svg', { class: 'courbe-24h', viewBox: `0 0 ${L} ${H}`, preserveAspectRatio: 'none', role: 'img' });
-    const valeurs = points.flatMap(p => [p[1], p[3]]).filter(v => v !== null && v !== undefined);
-    if (points.length < 2 || !valeurs.length) {
-      svg.setAttribute('aria-label', 'Pas encore de mesures enregistrées sur 24 heures');
-      svg.append(s('text', { x: L / 2, y: H / 2, 'text-anchor': 'middle' }, 'Pas encore de mesures sur 24 h'));
-      return svg;
+  // ------------------------------------------------------------------ survol des courbes
+  // Sur une courbe (fiche d'un socle, onglet Suivi) : une ligne verticale suit
+  // le pointeur, ou les flèches du clavier quand la courbe a le focus, et une
+  // bulle donne l'heure et les valeurs exactes du point le plus proche. La
+  // configuration vit sur le conteneur (zone._survol) : la courbe peut être
+  // redessinée sans perdre le point lu.
+  function pointProche(pts, t) {
+    let a = 0, b = pts.length - 1;
+    while (b - a > 1) { const m = (a + b) >> 1; if (pts[m][0] < t) a = m; else b = m; }
+    return Math.abs(pts[a][0] - t) <= Math.abs(pts[b][0] - t) ? a : b;
+  }
+
+  function brancherSurvol(zone) {
+    if (zone.dataset.survol) return;
+    zone.dataset.survol = '1';
+    zone.addEventListener('pointermove', e => {
+      const c = zone._survol, svg = zone.querySelector('svg');
+      if (!c || !svg || c.points.length < 2) return;
+      const r = svg.getBoundingClientRect();
+      if (!r.width) return;
+      const xv = (e.clientX - r.left) * c.L / r.width;
+      c.clavier = false;
+      c.cle = c.points[pointProche(c.points, c.de + (xv - c.mg) * (c.a - c.de) / (c.L - c.mg - c.md))][0];
+      majSurvol(zone);
+    });
+    zone.addEventListener('pointerleave', () => { const c = zone._survol; if (c && !c.clavier) { c.cle = null; majSurvol(zone); } });
+    zone.addEventListener('blur', () => { const c = zone._survol; if (c && c.clavier) { c.cle = null; c.clavier = false; majSurvol(zone); } });
+    zone.addEventListener('keydown', e => {
+      const c = zone._survol;
+      if (!c || !c.points.length) return;
+      const pas = { ArrowLeft: -1, ArrowRight: 1, PageUp: -60, PageDown: 60 }[e.key];
+      if (pas === undefined && !['Home', 'End', 'Escape'].includes(e.key)) return;
+      e.preventDefault();
+      c.clavier = e.key !== 'Escape';
+      const n = c.points.length;
+      const i = c.cle === null ? n - 1 : pointProche(c.points, c.cle);
+      c.cle = e.key === 'Escape' ? null : e.key === 'Home' ? c.points[0][0] : e.key === 'End' ? c.points[n - 1][0]
+        : c.points[Math.max(0, Math.min(n - 1, (c.cle === null ? n : i) + pas))][0];
+      majSurvol(zone);
+    });
+  }
+
+  function majSurvol(zone) {
+    const c = zone._survol, svg = zone.querySelector('svg');
+    let bulle = zone.querySelector('.bulle-graphe');
+    if (!bulle) { bulle = h('div', { class: 'bulle-graphe', 'aria-live': 'polite', hidden: true }); zone.append(bulle); }
+    let ligne = svg ? svg.querySelector('.curseur') : null;
+    if (svg && !ligne && c) { ligne = s('line', { class: 'curseur', x1: 0, x2: 0, y1: c.haut, y2: c.bas, visibility: 'hidden' }); svg.append(ligne); }
+    if (!c || c.cle === null || c.points.length < 2 || !svg) {
+      if (ligne) ligne.setAttribute('visibility', 'hidden');
+      bulle.hidden = true;
+      if (c && c.surCle) c.surCle(c.cle);
+      return;
     }
-    const t0 = points[0][0], t1 = points[points.length - 1][0];
-    let min = Math.min(...valeurs), max = Math.max(...valeurs);
-    if (max - min < 100) { min -= 50; max += 50; }
-    const x = t => m + (L - 2 * m) * (t - t0) / Math.max(1, t1 - t0);
-    const y = v => H - m - (H - 2 * m) * (v - min) / (max - min);
-    for (const [i, cls] of [[1, 'z1'], [3, 'z2']]) {
-      const pts = points.filter(p => p[i] !== null && p[i] !== undefined).map(p => `${x(p[0]).toFixed(1)},${y(p[i]).toFixed(1)}`);
-      if (pts.length > 1) svg.append(s('polyline', { class: cls, points: pts.join(' ') }));
+    const p = c.points[pointProche(c.points, c.cle)];
+    if (p[0] < c.de || p[0] > c.a) { ligne.setAttribute('visibility', 'hidden'); bulle.hidden = true; return; }
+    const xs = c.x(p[0]);
+    ligne.setAttribute('x1', xs.toFixed(1)); ligne.setAttribute('x2', xs.toFixed(1)); ligne.setAttribute('visibility', 'visible');
+    remplir(bulle, h('div', { class: 'quand', texte: new Date(p[0] * 1000).toLocaleString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit', year: c.a - c.de > 300 * 86400 ? 'numeric' : undefined, hour: '2-digit', minute: '2-digit' }) }), c.contenu(p));
+    bulle.hidden = false;
+    // La bulle reste dans le cadre : à droite du curseur, à sa gauche près du bord droit.
+    const rs = svg.getBoundingClientRect(), rz = zone.getBoundingClientRect();
+    const px = rs.left - rz.left + zone.scrollLeft + xs / c.L * rs.width;
+    const gauche = xs > c.L * 0.6 ? px - 12 - bulle.offsetWidth : px + 12;
+    bulle.style.left = `${Math.max(0, Math.round(gauche))}px`;
+    if (c.surCle) c.surCle(c.cle);
+  }
+
+  // ------------------------------------------------------------------ courbes d'un socle (fiche)
+  // L'historique que garde le serveur pour ce socle, une minute par point :
+  // températures, consignes (pointillés), demande et part de chauffe, alertes,
+  // signal, mémoire, durée de marche. Axes en heures et en degrés, trous laissés
+  // vides (bande grise : pas de données, socle éteint ou hors réseau), rubans
+  // de chauffe, repères des événements de la frise. Période d'une heure à un an,
+  // ou dates libres ; CSV et JSON de la période ; « Rapatrier » redemande au
+  // socle les minutes que le serveur n'a pas reçues (quatorze jours au plus).
+  const PERIODES_SOCLE = { '1h': ['1 h', 3600], '6h': ['6 h', 21600], '24h': ['24 h', 86400], '7j': ['7 j', 604800], '30j': ['30 j', 2592000], '1an': ['1 an', 31536000] };
+  const COL = { t1: 1, c1: 2, t2: 3, c2: 4, d1: 5, d2: 6, ch1: 7, ch2: 8, al1: 9, al2: 10, rssi: 11, mem: 12, up: 13 };
+  const ALERTES_POINT = ['', 'défaut', 'trop chaud', 'dérive'];
+  // Les événements de la frise marqués sur la courbe.
+  const REPERES = { redemarrage: 'redémarrage', defaut: 'défaut', trop_chaud: 'trop chaud', derive: 'dérive', retabli: 'rétabli',
+    'hors ligne': 'hors ligne', 'en ligne': 'de retour en ligne', maj: 'mise à jour', coupure: 'coupure de courant', plantage: 'plantage', rapatriement: 'minutes rapatriées' };
+  const definie = v => v !== null && v !== undefined;
+  const cent = v => (definie(v) ? v / 100 : null);
+
+  function bornesGraphe(g) {
+    if (g.periode === 'dates' && g.deChoisi && g.aChoisi) return { de: g.deChoisi, a: g.aChoisi };
+    const a = Math.floor(Date.now() / 1000);
+    return { de: a - PERIODES_SOCLE[g.periode][1], a };
+  }
+
+  // L'état de la courbe survit au rafraîchissement de la fiche (toutes les 15 s).
+  function etatGraphe(id) {
+    if (!etat.graphe || etat.graphe.id !== id) etat.graphe = { id, periode: '24h', deChoisi: null, aChoisi: null, cle: null, donnees: null, charge: 0, de: 0, a: 0, pas: 60, rapatriement: '' };
+    return etat.graphe;
+  }
+
+  async function chargerGraphe(g, forcer = false) {
+    const { de, a } = bornesGraphe(g);
+    // Une période courte suit le direct ; une longue se relit au plus toutes les cinq minutes.
+    const etendue = a - de;
+    const cle = `${g.periode}:${g.periode === 'dates' ? `${de}-${a}` : ''}`;
+    if (!forcer && g.donnees && g.cleDonnees === cle && Date.now() - g.charge < (etendue <= 86400 ? 0 : 300000)) return;
+    // 1 500 points au plus : au-delà, l'écran n'en montre pas plus.
+    const pas = Math.max(60, Math.ceil(etendue / 1500 / 60) * 60);
+    const d = await admin('GET', `/api/admin/socles/${g.id}/historique?depuis=${de}&jusqua=${a}&pas=${pas}`).catch(() => null);
+    Object.assign(g, { donnees: d, charge: Date.now(), cleDonnees: cle, de, a, pas });
+  }
+
+  function grapheSocle(id, frise) {
+    const g = etatGraphe(id);
+    g.evenements = (frise || []).filter(e => e.source === 'socle' && REPERES[e.type]).map(e => ({ t: Math.floor(Date.parse(e.t) / 1000), type: e.type, details: e.details || {} }));
+    const champDate = (idc, libelle, valeur) => [h('label', { for: idc, texte: libelle }),
+      h('input', { id: idc, type: 'datetime-local', class: 'champ-date', value: valeur ? versDateLocale(valeur) : null })];
+    const boite = h('div', { class: 'graphe-socle' },
+      h('div', { class: 'barre-graphe' },
+        h('div', { class: 'filtres', role: 'group', 'aria-label': 'Période' },
+          Object.entries(PERIODES_SOCLE).map(([k, [lib]]) => h('button', { type: 'button', 'data-periode-socle': k, 'aria-pressed': String(k === g.periode), texte: lib }))),
+        h('form', { class: 'dates-graphe', 'data-form': 'graphe-dates', novalidate: true },
+          champDate('gs-de', 'Du', g.deChoisi), champDate('gs-a', 'au', g.aChoisi),
+          h('button', { type: 'submit', class: 'btn btn-secondaire btn-petit', 'aria-pressed': String(g.periode === 'dates'), texte: 'Afficher' }))),
+      h('div', { class: 'zone-graphe', tabindex: '0', role: 'group', 'aria-label': 'Courbes du socle. Flèches gauche et droite : lire les valeurs minute par minute ; début et fin : premier et dernier point.' },
+        h('p', { class: 'aide', texte: 'Chargement…' })),
+      h('p', { class: 'legende-suivi' },
+        h('span', { class: 'l-z1', texte: 'zone 1' }), h('span', { class: 'l-c1', texte: 'consigne 1' }),
+        h('span', { class: 'l-z2', texte: 'zone 2' }), h('span', { class: 'l-c2', texte: 'consigne 2' }),
+        h('span', { class: 'l-h', texte: 'tapis alimenté (part de la minute)' }), h('span', { class: 'l-trou', texte: 'pas de données' }),
+        h('span', { class: 'l-repere', texte: 'événement (survol : lequel)' })),
+      h('div', { class: 'mini-courbes graphe-sante' }),
+      h('p', { class: 'resume-graphe discret' }),
+      h('div', { class: 'boutons' },
+        h('button', { type: 'button', class: 'btn btn-secondaire btn-petit', 'data-action': 'graphe-export', 'data-format': 'csv', 'data-id': id, texte: 'CSV de la période (à la minute)' }),
+        h('button', { type: 'button', class: 'btn btn-secondaire btn-petit', 'data-action': 'graphe-export', 'data-format': 'ndjson', 'data-id': id, texte: 'NDJSON' }),
+        estSupport() ? null : h('button', { type: 'button', class: 'btn btn-secondaire btn-petit', 'data-action': 'graphe-rapatrier', 'data-id': id,
+          title: 'Redemande au socle les minutes que le serveur n\'a pas reçues (quatorze jours au plus)', texte: 'Rapatrier l\'historique du socle' }),
+        h('span', { class: 'discret etat-rapatriement', role: 'status', texte: g.rapatriement || '' })));
+    g.boite = boite;
+    chargerGraphe(g).then(() => { if (g.boite === boite) dessinerGraphe(g); }).catch(() => {});
+    return boite;
+  }
+
+  // AAAA-MM-JJTHH:MM à l'heure du poste, pour un champ datetime-local.
+  function versDateLocale(sec) {
+    const d = new Date(sec * 1000), z = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`;
+  }
+
+  function dessinerGraphe(g) {
+    const zone = g.boite.querySelector('.zone-graphe');
+    const pts = (g.donnees && g.donnees.points) || [];
+    const L = 960, H = 320, mg = 44, md = 10, mh = 12, mb = 70;
+    const svg = s('svg', { class: 'courbe-suivi courbe-socle', viewBox: `0 0 ${L} ${H}`, role: 'img' });
+    const valeurs = pts.flatMap(p => [p[COL.t1], p[COL.c1], p[COL.t2], p[COL.c2]]).filter(definie).map(v => v / 100);
+    const deS = g.de, aS = g.a;
+    if (pts.length < 2 || !valeurs.length) {
+      svg.setAttribute('aria-label', 'Pas de mesures sur cette période');
+      svg.append(s('text', { class: 'axe', x: L / 2, y: H / 2, 'text-anchor': 'middle' }, g.donnees ? 'Pas de mesures sur cette période' : 'Historique indisponible'));
+      zone._survol = null;
+      remplir(zone, svg);
+      remplir(g.boite.querySelector('.graphe-sante'));
+      remplir(g.boite.querySelector('.resume-graphe'), g.donnees ? 'Aucun point enregistré par le serveur sur cette période.' : '');
+      return;
     }
-    svg.setAttribute('aria-label', `Températures sur 24 heures, de ${degres(min / 100)} à ${degres(max / 100)}`);
-    return svg;
+    const min = Math.floor(Math.min(...valeurs) - 0.5);
+    let max = Math.ceil(Math.max(...valeurs) + 0.5);
+    if (max - min < 2) max = min + 2;
+    const x = t => mg + (L - mg - md) * (t - deS) / Math.max(1, aS - deS);
+    const y = v => mh + (H - mh - mb) * (max - v) / (max - min);
+    const pasY = max - min <= 6 ? 1 : max - min <= 14 ? 2 : 5;
+    for (let v = Math.ceil(min / pasY) * pasY; v <= max; v += pasY) {
+      svg.append(s('line', { class: 'grille', x1: mg, x2: L - md, y1: y(v).toFixed(1), y2: y(v).toFixed(1) }),
+        s('text', { class: 'axe', x: mg - 6, y: (y(v) + 4).toFixed(1), 'text-anchor': 'end' }, `${v}°`));
+    }
+    // Axe du temps : sept repères ; au-delà de deux jours, la date (et l'heure jusqu'à huit jours).
+    for (let i = 0; i <= 6; i++) {
+      const t = deS + (aS - deS) * i / 6;
+      svg.append(s('line', { class: 'grille', x1: x(t).toFixed(1), x2: x(t).toFixed(1), y1: mh, y2: H - mb }),
+        s('text', { class: 'axe', x: x(t).toFixed(1), y: H - mb + 14, 'text-anchor': i === 0 ? 'start' : i === 6 ? 'end' : 'middle' }, etiquetteTemps(t, aS - deS)));
+    }
+    // Trous : plus de trois pas (cinq minutes au moins) sans point, avant le premier, après le dernier.
+    const ecart = Math.max(300, 3 * g.pas);
+    const trous = [];
+    let prec = deS;
+    for (const p of pts) { if (p[0] - prec > ecart) trous.push([prec, p[0]]); prec = p[0]; }
+    if (aS - prec > ecart) trous.push([prec, aS]);
+    for (const [d, f] of trous) {
+      svg.append(s('rect', { class: 'trou', x: x(d).toFixed(1), y: mh, width: Math.max(1, x(f) - x(d)).toFixed(1), height: H - mh - mb },
+        s('title', {}, `Pas de données du ${new Date(d * 1000).toLocaleString('fr-FR')} au ${new Date(f * 1000).toLocaleString('fr-FR')} (${duree(f - d)})`)));
+    }
+    const ligne = (col, cls) => {
+      let seg = [], t0 = null;
+      const finir = () => { if (seg.length > 1) svg.append(s('polyline', { class: cls, points: seg.join(' ') })); seg = []; };
+      for (const p of pts) {
+        if (!definie(p[col])) { finir(); t0 = null; continue; }
+        if (t0 !== null && p[0] - t0 > ecart) finir();
+        seg.push(`${x(p[0]).toFixed(1)},${y(p[col] / 100).toFixed(1)}`);
+        t0 = p[0];
+      }
+      finir();
+    };
+    ligne(COL.c1, 'c1'); ligne(COL.c2, 'c2'); ligne(COL.t1, 'z1'); ligne(COL.t2, 'z2');
+    // Sous l'axe : par zone, le ruban de chauffe (opacité : part de la minute) et les alertes.
+    const yRuban = [H - mb + 26, H - mb + 40];
+    svg.append(s('text', { class: 'axe', x: mg - 6, y: yRuban[0] + 7, 'text-anchor': 'end' }, 'z1'), s('text', { class: 'axe', x: mg - 6, y: yRuban[1] + 7, 'text-anchor': 'end' }, 'z2'));
+    [[COL.ch1, 'h1', 0], [COL.ch2, 'h2', 1]].forEach(([col, cls, i]) => {
+      for (let k = 0; k < pts.length; k++) {
+        const v = pts[k][col];
+        if (!(v > 0)) continue;
+        const fin = k + 1 < pts.length && pts[k + 1][0] - pts[k][0] <= ecart ? pts[k + 1][0] : pts[k][0] + g.pas;
+        svg.append(s('rect', { class: cls, x: x(pts[k][0]).toFixed(1), y: yRuban[i], width: Math.max(0.8, x(Math.min(fin, aS)) - x(pts[k][0])).toFixed(1), height: 8, opacity: (0.2 + 0.8 * v / 100).toFixed(2) }));
+      }
+    });
+    [[COL.al1, 0], [COL.al2, 1]].forEach(([col, i]) => {
+      for (const p of pts) {
+        if (p[col] > 0) svg.append(s('rect', { class: `alerte alerte-${p[col]}`, x: x(p[0]).toFixed(1), y: yRuban[i] + 9, width: 2.5, height: 4 }, s('title', {}, `${ALERTES_POINT[p[col]]} — ${new Date(p[0] * 1000).toLocaleString('fr-FR')}`)));
+      }
+    });
+    // Repères des événements dans la période.
+    const reperes = g.evenements.filter(e => e.t >= deS && e.t <= aS);
+    for (const e of reperes) {
+      const xe = x(e.t).toFixed(1);
+      svg.append(s('g', { class: `repere repere-${e.type.replace(/[^a-z]/g, '-')}` },
+        s('line', { x1: xe, x2: xe, y1: mh, y2: H - mb }), s('circle', { cx: xe, cy: mh + 4, r: 4 }),
+        s('title', {}, `${REPERES[e.type]}${e.details.reset ? ` (${e.details.reset})` : ''} — ${new Date(e.t * 1000).toLocaleString('fr-FR')}`)));
+    }
+    const derniere = col => { for (let i = pts.length - 1; i >= 0; i--) if (definie(pts[i][col])) return pts[i][col] / 100; return null; };
+    const sansDonnees = trous.reduce((n, [d, f]) => n + (f - d), 0);
+    svg.setAttribute('aria-label', `Températures de ${dec(Math.min(...valeurs), 1)} à ${dec(Math.max(...valeurs), 1)} °C du ${new Date(deS * 1000).toLocaleString('fr-FR')} au ${new Date(aS * 1000).toLocaleString('fr-FR')} ;`
+      + ` dernières mesures : zone 1 ${dec(derniere(COL.t1), 1)} °C pour ${dec(derniere(COL.c1), 1)}, zone 2 ${dec(derniere(COL.t2), 1)} °C pour ${dec(derniere(COL.c2), 1)} ;`
+      + ` ${trous.length ? `${trous.length} période(s) sans données (${duree(sansDonnees)})` : 'aucun trou'} ; ${reperes.length} événement(s).`);
+    remplir(zone, svg);
+    zone._survol = {
+      points: pts, de: deS, a: aS, L, mg, md, haut: mh, bas: H - mb, x, cle: g.cle, clavier: false,
+      contenu: p => {
+        const zoneTexte = (n, t, c, d, ch, al) => h('div', {}, h('b', { texte: `Zone ${n} ` }), `${degres(cent(p[t]))} pour ${degres(cent(p[c]))}`,
+          definie(p[d]) ? ` · demande ${p[d]} %` : '', definie(p[ch]) ? ` · chauffe ${p[ch]} %` : '',
+          p[al] > 0 ? h('span', { class: 'alerte-texte', texte: ` · ${ALERTES_POINT[p[al]]}` }) : null);
+        const proches = g.evenements.filter(e => Math.abs(e.t - p[0]) <= Math.max(90, g.pas));
+        return [zoneTexte(1, COL.t1, COL.c1, COL.d1, COL.ch1, COL.al1), zoneTexte(2, COL.t2, COL.c2, COL.d2, COL.ch2, COL.al2),
+          definie(p[COL.rssi]) || definie(p[COL.mem]) ? h('div', { class: 'discret', texte: [definie(p[COL.rssi]) ? `signal ${p[COL.rssi]} dBm` : '',
+            definie(p[COL.mem]) ? `mémoire ${Math.round(p[COL.mem] / 1024)} Ko` : '', definie(p[COL.up]) ? `en marche depuis ${duree(p[COL.up])}` : ''].filter(Boolean).join(' · ') }) : null,
+          g.pas > 60 ? h('div', { class: 'discret', texte: `moyenne sur ${duree(g.pas)}` }) : null,
+          proches.map(e => h('div', { class: 'evenement', texte: `${REPERES[e.type]}${e.details.reset ? ` (${e.details.reset})` : ''} à ${new Date(e.t * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}` }))];
+      }
+    };
+    zone._survol.surCle = cle => { g.cle = cle; };
+    brancherSurvol(zone);
+    majSurvol(zone);
+    // Santé au fil du temps : signal, mémoire, durée de marche (les points qui l'ont).
+    const serie = { points: pts.map(p => [p[0], definie(p[COL.rssi]) ? p[COL.rssi] : null, definie(p[COL.mem]) ? p[COL.mem] / 1024 : null, definie(p[COL.up]) ? p[COL.up] / 3600 : null]) };
+    const sante = [[1, 'Signal Wi-Fi', v => `${Math.round(v)} dBm`], [2, 'Mémoire libre', v => `${Math.round(v)} Ko`],
+      [3, 'En marche depuis', v => (v >= 48 ? `${dec(v / 24, 1)} j` : `${dec(v, 1)} h`)]].filter(([col]) => serie.points.filter(p => definie(p[col])).length >= 2);
+    remplir(g.boite.querySelector('.graphe-sante'), sante.length ? sante.map(([col, lib, f]) => miniCourbe(serie, col, lib, f, deS, aS))
+      : h('p', { class: 'discret', texte: 'Signal Wi-Fi, mémoire et durée de marche : pas encore d\'historique sur cette période.' }));
+    remplir(g.boite.querySelector('.resume-graphe'),
+      `${nombre(pts.length)} point(s)${g.pas > 60 ? `, un par ${duree(g.pas)} (moyennes)` : ', un par minute'}`
+      + (trous.length ? ` ; ${trous.length} période(s) sans données, ${duree(sansDonnees)} en tout — « Rapatrier » comble celles où seul le réseau manquait` : ' ; aucun trou')
+      + (g.donnees.tronque ? ' ; période trop longue pour ce pas : la fin n\'est pas affichée' : '') + '.');
   }
 
   // Pourquoi un socle n'installe pas (encore) la dernière version (sante.majAuto.attente).
@@ -1336,9 +1586,30 @@
     return h('div', { class: 'schema' }, g, h('ul', { class: 'legende-schema' }, textes.map(t => h('li', { texte: t }))));
   }
 
+  // Le dernier plantage, tel que le socle le résume (« tache loopTask PC 0x… cause 28
+  // pile 0x… ») : en clair, avec la commande qui traduit les adresses en fonctions.
+  const CAUSES_XTENSA = { 0: 'instruction illégale', 2: 'instruction illisible', 3: 'erreur d\'accès mémoire', 6: 'division entière par zéro',
+    9: 'accès mémoire mal aligné', 20: 'saut vers une adresse interdite', 28: 'lecture à une adresse interdite (pointeur nul ?)',
+    29: 'écriture à une adresse interdite (pointeur nul ?)' };
+  function lirePlantage(texte) {
+    const m = /tache (\S+) PC (0x[0-9a-f]+) cause (\d+)(?: pile((?: 0x[0-9a-f]+)*))?/i.exec(String(texte || ''));
+    if (!m) return null;
+    return { tache: m[1], pc: m[2], cause: +m[3], pile: m[4] ? m[4].trim().split(/\s+/) : [] };
+  }
+  function blocPlantage(sa) {
+    const p = lirePlantage(sa.plantage);
+    if (!p) return h('p', { class: 'aide', texte: `Résumé brut : ${String(sa.plantage)}` });
+    const adresses = [p.pc, ...p.pile].join(' ');
+    return h('div', {},
+      stat([['tâche', p.tache], ['adresse', p.pc], ['cause', `${p.cause} — ${CAUSES_XTENSA[p.cause] || 'voir le code d\'exception Xtensa'}`],
+        ['redémarrage', sa.reset || '—'], ['firmware', sa.version || '—']]),
+      h('p', { class: 'aide', texte: `Pile : ${p.pile.join(' ') || '—'}. Pour lire les fonctions en cause, avec le fichier .elf de la version ${sa.version || 'du socle'} :` }),
+      h('pre', { class: 'bloc-texte', texte: `xtensa-esp32-elf-addr2line -pfiaC -e terrarium_thermostat.ino.elf ${adresses}` }),
+      h('p', { class: 'aide', texte: 'Le coredump complet se télécharge sur la page locale du socle (/api/coredump).' }));
+  }
+
   async function ficheSocle(id, ouvrir = true) {
-    const [x, hist, fr] = await Promise.all([admin('GET', `/api/admin/socles/${id}`),
-      admin('GET', `/api/admin/socles/${id}/historique?pas=300`).catch(() => null),
+    const [x, fr] = await Promise.all([admin('GET', `/api/admin/socles/${id}`),
       admin('GET', `/api/admin/socles/${id}/frise`).catch(() => null)]);
     etat.fiche = { type: 'socle', id };
     if (!ouvrir && !$('#fiche').open) return;
@@ -1364,7 +1635,9 @@
           h('span', { class: 'discret', texte: `demande ${z.demande !== undefined ? z.demande + ' %' : '—'} · ${z.chauffe === '1' || z.chauffe === 1 ? 'chauffe' : 'au repos'}` })),
         z.defaut && z.defaut !== '0' && z.defaut !== 0 ? badge(z.defaut_libelle || 'défaut', 'ko') : badge('normal', 'ok')))) : h('p', { class: 'aide', texte: 'Aucun état de zone reçu depuis le démarrage du serveur.' })),
       section('Câblage, en direct', schemaCablage(x)),
-      section('Dernières 24 heures', courbe(hist ? hist.points : []), h('p', { class: 'legende-courbe' }, h('span', { texte: 'zone 1' }), h('span', { texte: 'zone 2' }))),
+      section('Historique', grapheSocle(id, fr ? fr.frise : []),
+        x.historique ? h('p', { class: 'discret', texte: `Gardé par le serveur : ${nombre(x.historique.jours)} jour(s), ${octets(x.historique.octets)} sur le disque.` }) : null),
+      sa.plantage ? section('Dernier plantage', blocPlantage(sa)) : null,
       section('Accès support', x.acces && x.acces.actif
         ? h('div', {}, h('p', { class: 'aide', texte: `Ouvert par le propriétaire jusqu'au ${date(x.acces.jusqua)}${x.acces.prolonge ? ' (prolongé)' : ''}.` }),
           h('div', { class: 'boutons' }, x.demandes.find(d => d.statut !== 'résolue')
@@ -1386,6 +1659,13 @@
           h('label', { class: 'sr-only', for: 'rattacher-login', texte: 'Compte à rattacher' }),
           h('input', { id: 'rattacher-login', placeholder: 'identifiant ou e-mail du compte', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' }),
           h('button', { type: 'submit', class: 'btn btn-secondaire btn-petit', texte: 'Rattacher' }))),
+      estSupport() ? null : section('Mots de passe du socle (coffre)', x.coffre
+        ? h('div', {}, h('p', { class: 'aide', texte: `Gardés chiffrés depuis le ${date(x.coffre.maj)} : ${[x.coffre.web ? 'page locale' : '', x.coffre.code ? 'code d\'appairage' : '', x.coffre.ap ? 'Wi-Fi d\'installation' : ''].filter(Boolean).join(', ')}`
+            + `${x.coffre.garder ? ' — prototype de l\'équipe : gardés après l\'expédition' : ' — effacés à l\'expédition chez un client'}. Chaque lecture entre au journal.` }),
+          h('div', { class: 'boutons' },
+            h('button', { type: 'button', class: 'btn btn-secondaire btn-petit', 'data-action': 'coffre-voir', 'data-id': id, texte: 'Afficher' }),
+            h('button', { type: 'button', class: 'btn btn-danger btn-petit', 'data-action': 'coffre-effacer', 'data-id': id, texte: 'Effacer du coffre' })))
+        : h('p', { class: 'aide', texte: 'Rien au coffre : socle monté avant le coffre, ou expédié chez un client (ses mots de passe ne vivent plus que sur son étiquette).' })),
       estSupport() ? null : section('Compte d\'appareil (MQTT)', x.appareil
         ? h('div', {}, h('p', { class: 'aide', texte: `Créé le ${date(x.appareil.cree)}${x.appareil.renouvele ? `, mot de passe changé le ${date(x.appareil.renouvele)}` : ''}.` }),
           h('div', { class: 'boutons' },
@@ -1811,6 +2091,50 @@
     async 'suivi-fermer'() { fermerSuivi(); vueSuivi(); const t = $('#t-suivi'); t.setAttribute('tabindex', '-1'); t.focus(); },
     async 'suivi-fiche'(el) { await ficheSocle(el.dataset.id); },
     async 'suivi-voir'(el) { $('#fiche').close(); onglet('suivi', false); await ouvrirSuivi(el.dataset.id); },
+    async 'graphe-export'(el) {
+      const g = etat.graphe, format = el.dataset.format;
+      if (!g) return;
+      const { de, a } = bornesGraphe(g);
+      const r = await admin('GET', `/api/admin/socles/${g.id}/historique?depuis=${de}&jusqua=${a}&pas=60&format=${format}`, undefined, { brut: true });
+      const jour = sec => new Date(sec * 1000).toISOString().slice(0, 10);
+      telechargerBlob(`historique-${g.id}-${jour(de)}-${jour(a)}.${format}`, await r.blob());
+    },
+    async 'graphe-rapatrier'(el) {
+      const g = etat.graphe;
+      if (!g) return;
+      const dire = t => { g.rapatriement = t; const e = g.boite && g.boite.querySelector('.etat-rapatriement'); if (e) remplir(e, t); };
+      let t = await admin('POST', `/api/admin/socles/${g.id}/historique/rapatrier`, {});
+      dire('Demandé au socle…');
+      for (let i = 0; i < 400 && t && (t.etat === 'en attente' || t.etat === 'en cours'); i++) {
+        await new Promise(r => setTimeout(r, 1500));
+        t = await admin('GET', `/api/admin/socles/${g.id}/historique/rapatrier`);
+        if (t && t.etat === 'en cours') dire(`Lecture du socle : ${t.fenetres} heure(s) lue(s), ${nombre(t.recus)} point(s) reçu(s)…`);
+      }
+      if (t && t.etat === 'fini') {
+        dire(t.ajoutes ? `${nombre(t.ajoutes)} minute(s) rapatriée(s) du socle.${t.manquantApres > 300 ? ` Reste ${duree(t.manquantApres)} sans données : socle éteint, ou sans heure.` : ''}`
+          : `Rien à rapatrier : le serveur avait déjà tout ce que garde le socle.${t.manquantApres > 300 ? ` Les ${duree(t.manquantApres)} sans données : socle éteint, ou sans heure.` : ''}`);
+        await chargerGraphe(g, true);
+        if (g.boite && g.boite.isConnected) dessinerGraphe(g);
+      } else dire(`Rapatriement : ${t ? t.erreur || t.etat : 'sans réponse'}.`);
+    },
+    async 'coffre-voir'(el) {
+      const id = el.dataset.id;
+      if (!await confirmer({ titre: `Afficher les mots de passe de ${id} ?`, texte: 'La lecture entre au journal d\'audit, à ton nom.', bouton: 'Afficher' })) return;
+      const r = (await admin('GET', `/api/atelier/socles/${id}/secrets`)).secrets;
+      const lignes = [];
+      if (r.web) lignes.push(`Page locale : ${r.web.utilisateur} / ${r.web.motDePasse}`);
+      if (r.code) lignes.push(`Code d'appairage : ${(r.code.match(/.{1,6}/g) || []).join('-')}`);
+      if (r.ap) lignes.push(`Wi-Fi d'installation : ${r.ap.ssid} / ${r.ap.motDePasse}`);
+      if (r.illisibles.length) lignes.push(`Illisibles (jeton d'administration changé depuis) : ${r.illisibles.join(', ')}`);
+      await montrerSecret({ titre: `Mots de passe de ${id}`, aide: 'Tels que le poste de montage les a versés au coffre. Ils ne restent pas affichés.', valeur: lignes.join('\n') });
+    },
+    async 'coffre-effacer'(el) {
+      const id = el.dataset.id;
+      if (!await confirmer({ titre: `Effacer du coffre les mots de passe de ${id} ?`, texte: 'Ils ne resteront que sur l\'étiquette du socle et dans le navigateur du poste qui l\'a monté.', reference: id, bouton: 'Effacer' })) return;
+      await admin('DELETE', `/api/atelier/socles/${id}/secrets`);
+      message(`Mots de passe de ${id} effacés du coffre.`);
+      await actualiser();
+    },
     async 'suivi-commencer'(el) {
       const id = el.dataset.id;
       await admin('POST', `/api/admin/suivi/${id}`, {});
@@ -1918,6 +2242,17 @@
       else { sv.filtre = el.dataset.filSuivi; chargerFil().catch(echec); }
       return;
     }
+    if (el.dataset.periodeSocle) {
+      const g = etat.graphe;
+      if (!g) return;
+      g.periode = el.dataset.periodeSocle;
+      g.cle = null;
+      for (const b of el.parentElement.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b === el));
+      const afficher = g.boite && g.boite.querySelector('.dates-graphe [type="submit"]');
+      if (afficher) afficher.setAttribute('aria-pressed', 'false');
+      chargerGraphe(g, true).then(() => { if (g.boite && g.boite.isConnected) dessinerGraphe(g); }).catch(echec);
+      return;
+    }
     if (el.dataset.demande && !el.dataset.action) { ficheDemande(el.dataset.demande).catch(echec); return; }
     if (el.dataset.socle && el.classList.contains('lien')) { ficheSocle(el.dataset.socle).catch(echec); return; }
     if (el.dataset.compte) { ficheCompte(el.dataset.compte).catch(echec); return; }
@@ -1958,6 +2293,15 @@
         await chargerSuivi();
         await ouvrirSuivi(id);
       }).catch(echec);
+    } else if (f.dataset.form === 'graphe-dates') {
+      const g = etat.graphe;
+      const lire = sel => { const v = /** @type {HTMLInputElement} */ (f.querySelector(sel)).value; return v ? Math.floor(new Date(v).getTime() / 1000) : NaN; };
+      const de = lire('#gs-de'), a = lire('#gs-a');
+      if (!g || !(de > 0) || !(a > de)) { message('Choisis deux dates, la seconde après la première.', true); return; }
+      Object.assign(g, { periode: 'dates', deChoisi: de, aChoisi: Math.min(a, Math.floor(Date.now() / 1000)), cle: null });
+      for (const b of g.boite.querySelectorAll('[data-periode-socle]')) b.setAttribute('aria-pressed', 'false');
+      /** @type {HTMLElement} */ (f.querySelector('[type="submit"]')).setAttribute('aria-pressed', 'true');
+      chargerGraphe(g, true).then(() => { if (g.boite && g.boite.isConnected) dessinerGraphe(g); }).catch(echec);
     } else if (f.dataset.form === 'rattacher') {
       const login = f.querySelector('input').value.trim();
       if (!login) return;

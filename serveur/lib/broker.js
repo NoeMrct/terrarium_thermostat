@@ -14,6 +14,8 @@
    Tout ce qui passe alimente l'historique, l'état de la flotte et les
    notifications. */
 
+const fs = require('fs');
+const path = require('path');
 const net = require('net');
 const { Aedes } = require('aedes');
 const { WebSocketServer, createWebSocketStream } = require('ws');
@@ -29,6 +31,14 @@ function lectureNonSignee(charge) {
   } catch (e) { return false; }
 }
 
+// Le démarrage d'un socle, en ms : de son heure (firmware 3.6) si elle est
+// sûre, sinon de l'heure de réception ; moins sa durée de marche.
+function demarrageDe(sante, recuMs) {
+  if (!sante || typeof sante.uptime !== 'number' || !(sante.uptime >= 0)) return null;
+  if (typeof sante.epoch === 'number' && sante.epoch > 1500000000) return (sante.epoch - sante.uptime) * 1000;
+  return recuMs - sante.uptime * 1000;
+}
+
 class Broker extends EventEmitter {
   constructor(comptes, options = {}) {
     super();
@@ -41,6 +51,36 @@ class Broker extends EventEmitter {
     this.optionsAmont = options.amont || null;
     this.journal = options.journal || (() => {});
     this.atelier = options.atelier || null;   // registre de l'atelier (lib/atelier.js), branché par le serveur
+    // La flotte survit au redémarrage du serveur (donnees/flotte.json) : un
+    // socle qui a redémarré pendant que le serveur était arrêté se voit quand même.
+    this.fichierFlotte = options.dossier ? path.join(options.dossier, 'flotte.json') : null;
+    this.flotteModifiee = false;
+    this.chargerFlotte();
+  }
+
+  chargerFlotte() {
+    if (!this.fichierFlotte) return;
+    let lu;
+    try { lu = JSON.parse(fs.readFileSync(this.fichierFlotte, 'utf8')); } catch (e) { return; }     // premier démarrage
+    for (const [id, f] of Object.entries((lu && lu.socles) || {})) {
+      if (!/^terra[0-9A-Za-z]{6}$/.test(id) || !f || typeof f !== 'object') continue;
+      this.flotte[id] = { statut: typeof f.statut === 'string' ? f.statut : null, sante: f.sante && typeof f.sante === 'object' ? f.sante : null,
+        vu: Number(f.vu) || 0, zones: f.zones && typeof f.zones === 'object' ? f.zones : {}, maj: f.maj || null,
+        ...(f.majDispo !== undefined ? { majDispo: f.majDispo } : {}), santeRecue: Number(f.santeRecue) || 0,
+        demarrage: Number(f.demarrage) || null, texteSante: typeof f.texteSante === 'string' ? f.texteSante : null };
+    }
+  }
+
+  // Écrite au plus chaque minute (le serveur l'appelle), et à l'arrêt.
+  sauverFlotte() {
+    if (!this.fichierFlotte || !this.flotteModifiee) return false;
+    this.flotteModifiee = false;
+    const tmp = `${this.fichierFlotte}.${process.pid}.tmp`;
+    try {
+      fs.writeFileSync(tmp, JSON.stringify({ v: 1, t: new Date().toISOString(), socles: this.flotte }));
+      fs.renameSync(tmp, this.fichierFlotte);
+      return true;
+    } catch (e) { this.flotteModifiee = true; this.journal(`flotte : non écrite (${e.message})`); return false; }
   }
 
   async demarrer({ portTcp = 1883, serveurHttp = null, cheminWs = '/mqtt' } = {}) {
@@ -174,6 +214,7 @@ class Broker extends EventEmitter {
     }
     const f = this.flotte[s.id] || (this.flotte[s.id] = { statut: null, sante: null, vu: 0, zones: {}, maj: null });
     f.vu = Date.now();
+    this.flotteModifiee = true;
     if (s.reste === 'statut') {
       const avant = f.statut;
       f.statut = texte;
@@ -181,12 +222,22 @@ class Broker extends EventEmitter {
       // Retour après une absence vue par ce serveur (pas le statut retenu rejoué au démarrage).
       if (avant === 'hors ligne' && texte === 'en ligne') this.emit('enLigne', s.id);
     } else if (s.reste === 'sante') {
-      const uptimeAvant = f.sante ? f.sante.uptime : undefined;
-      try { f.sante = JSON.parse(texte); f.santeRecue = Date.now(); } catch (e) { /* ignoré */ }
-      // La durée de marche qui recule : le socle a redémarré.
-      if (f.sante && typeof uptimeAvant === 'number' && typeof f.sante.uptime === 'number' && f.sante.uptime < uptimeAvant) {
-        this.emit('redemarrage', s.id, f.sante);
+      const avant = f.sante, demarrageAvant = f.demarrage;
+      // La même santé rejouée (message retenu, pont amont qui se reconnecte) n'apprend rien.
+      const rejouee = texte === f.texteSante;
+      try { f.sante = JSON.parse(texte); f.santeRecue = Date.now(); f.texteSante = texte; } catch (e) { /* ignoré */ }
+      const demarrage = demarrageDe(f.sante, f.santeRecue);
+      if (demarrage) f.demarrage = demarrage;
+      // Redémarrage : la durée de marche qui recule, ou un démarrage plus récent
+      // que celui connu (le serveur était peut-être arrêté entre les deux santés).
+      // Sans l'heure du socle, la réception fait foi, à dix minutes près.
+      if (f.sante && !rejouee && avant) {
+        const recule = typeof avant.uptime === 'number' && typeof f.sante.uptime === 'number' && f.sante.uptime < avant.uptime;
+        const tolerance = typeof f.sante.epoch === 'number' ? 120000 : 600000;
+        const nouveau = !!(demarrage && demarrageAvant && demarrage - demarrageAvant > tolerance);
+        if (recule || nouveau) this.emit('redemarrage', s.id, f.sante, { demarrage: demarrage ? new Date(demarrage).toISOString() : null });
       }
+      if (f.sante && !rejouee) this.emit('sante', s.id, f.sante);
       if (f.sante && f.sante.maj && f.sante.maj.etape && f.sante.maj.etape !== (f.maj && f.maj.etape)) {
         f.maj = f.sante.maj;
         this.emit('maj', s.id, f.sante.maj);

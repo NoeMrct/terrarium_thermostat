@@ -17,6 +17,33 @@ serveur d'avant ignorent ce qu'il ajoute.
   d'expédition des e-mails) ; tout est retenu dans `/opt/terrarium/parametres`.
   `essai-bout-en-bout.sh` essaie aussi chaque alias.
 - `app/.well-known/security.txt` (RFC 9116) : signaler une faille à security@exotic-world.fr.
+- **Serveur, historique complet de chaque socle** : le point minute garde, en plus de la
+  température et de la consigne de chaque zone, la demande du régulateur, la **part de la
+  minute où le tapis était alimenté**, l'alerte (défaut, trop chaud, dérive), le signal Wi-Fi,
+  la mémoire libre et la durée de marche. Les cinq premières colonnes n'ont pas changé. Au-delà
+  d'une minute, un point par tranche (moyennes, l'alerte la plus grave). Exports **CSV** (tableur
+  français) et **NDJSON** de toute une période, sans plafond ; la réponse JSON dit quand elle
+  est tronquée. Les jours passés sont compressés.
+- **Serveur, rapatriement** : au retour d'un socle (Wi-Fi perdu, box redémarrée, serveur
+  arrêté), le serveur lui redemande les minutes qu'il n'a pas reçues — le socle en garde
+  quatorze jours — et les range à leur place, sans jamais remplacer un point qu'il avait. Ce
+  qui reste vide, c'est que le socle était éteint. À la demande depuis la console.
+- **Serveur, flotte relue au redémarrage** : dernière santé, statut et état des zones gardés
+  sur le disque ; un socle qui a redémarré pendant l'arrêt du serveur se voit quand même. Le
+  redémarrage est daté de l'instant où le socle a démarré ; une coupure de courant datée par le
+  socle a sa ligne à la frise.
+- **Serveur, coffre des secrets** : mot de passe de la page locale, code d'appairage et Wi-Fi
+  d'installation versés par le poste de montage, chiffrés, relus par l'équipe depuis n'importe
+  quel poste ou depuis la console (chaque lecture au journal d'audit), effacés à l'expédition
+  chez un client sauf pour un prototype de l'équipe marqué « garder ».
+- **Console, historique d'un socle** : d'une heure à un an ou entre deux dates ; axes en heures
+  et en degrés, consignes en pointillés, rubans de chauffe, alertes, trous laissés vides avec
+  leur durée, repères des événements (redémarrage, défaut, hors ligne, mise à jour, coupure) ;
+  au survol ou au clavier, l'heure et les valeurs exactes de chaque minute ; signal, mémoire et
+  durée de marche au fil du temps ; CSV et NDJSON de la période ; « Rapatrier l'historique du
+  socle ». La courbe de l'onglet Suivi se lit aussi au survol et au clavier.
+- **Console, dernier plantage en clair** : tâche, adresse, cause (en mots), pile, et la commande
+  `addr2line` qui nomme les fonctions en cause.
 - **Atelier, essai de chauffe « banc » et verdict chiffré** (firmware 3.6.0) : l'atelier lance
   `essai` avec `"banc":true`, qui ne regarde ni l'heure ni la consigne du moment (le soir, la
   consigne de nuit d'une zone fraîche refusait l'essai) et s'arrête par sécurité à +5 °C du

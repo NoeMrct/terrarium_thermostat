@@ -23,12 +23,14 @@ const { Comptes } = require('./comptes');
 const { refCompte, empreinteCompte } = require('./audit');
 
 const NOM_RAPPORT = /^(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z-([A-Za-z0-9_]{1,80})\.txt$/;
-const R_SOCLE = /^\/api\/admin\/socles\/(terra[0-9A-Za-z]{6})(\/historique|\/frise|\/proprietaires(?:\/([^/]+))?)?$/;
+const R_SOCLE = /^\/api\/admin\/socles\/(terra[0-9A-Za-z]{6})(\/historique(?:\/rapatrier)?|\/frise|\/proprietaires(?:\/([^/]+))?)?$/;
 // Ce qu'un compte « support » peut faire : lire la flotte, les rapports et le
 // journal, et tout ce qui touche aux demandes et aux accès ouverts.
 const PERMIS_SUPPORT = [
   ['GET', /^\/api\/admin\/(moi|tableau|socles|rapports|audit)$/],
   ['GET', /^\/api\/admin\/socles\/terra[0-9A-Za-z]{6}(\/historique|\/frise)?$/],
+  // Redemander au socle les minutes que le serveur n'a pas eues : une lecture.
+  ['*', /^\/api\/admin\/socles\/terra[0-9A-Za-z]{6}\/historique\/rapatrier$/],
   ['GET', /^\/api\/admin\/rapports\/[^/]+$/],
   ['*', /^\/api\/admin\/support\//],
   // Suivi complet d'un prototype : le lire, le lancer, l'arrêter. Effacer ce
@@ -194,9 +196,21 @@ class Admin {
           dernierPoint: a.historique.dernierPoint(id), journal: a.audit.lire({ limite: 50, filtre: e => e.cible === id }),
           acces: a.support ? a.support.vueAcces(id) : null,
           suivi: a.suivi && a.suivi.estSuivi(id) ? a.suivi.config.socles[id] : null,
+          coffre: a.atelier && a.atelier.coffre ? a.atelier.coffre.resume(id) : null,
+          rapatriement: a.rapatriement ? a.rapatriement.etat(id) : null,
+          historique: { octets: a.historique.octets(id), jours: a.historique.jours(id).length },
           demandes: a.support ? [...a.support.demandes.values()].filter(d => d.socle === id).map(d => ({ n: d.n, statut: d.statut, gravite: d.gravite, cree: d.cree })) : [] });
       }
       if (mS[2] === '/historique' && methode === 'GET') return a.repondreHistorique(res, id, url);
+      if (mS[2] === '/historique/rapatrier') {
+        if (!a.rapatriement) return a.erreur(res, 404, 'rapatriement indisponible sur ce serveur');
+        if (methode === 'GET') return a.json(res, 200, a.rapatriement.etat(id) || { etat: 'aucun' });
+        if (methode === 'POST') {
+          const t = a.rapatriement.lancer(id, { raison: 'console' });
+          this.noter(qui, 'historique.rapatrier', id, null);
+          return a.json(res, 202, t);
+        }
+      }
       if (mS[2] === '/frise' && methode === 'GET') return a.json(res, 200, { id, frise: this.frise(id), acces: a.support ? a.support.vueAcces(id) : null });
       if (mS[2] && mS[2].startsWith('/proprietaires')) {
         if (methode === 'POST' && !mS[3]) {

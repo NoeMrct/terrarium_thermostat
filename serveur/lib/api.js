@@ -18,11 +18,21 @@ const { refCompte } = require('./audit');
 const { RoutesSupport } = require('./support');
 const { moisCouvert, prochainEnvoi } = require('./carnets');
 const { Tunnels } = require('./tunnel');
+const { COLONNES, ENTETE_CSV, ligneCsv, parMinute } = require('./historique');
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
                 '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.map': 'application/json',
                 '.webmanifest': 'application/manifest+json', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8', '.woff2': 'font/woff2' };
 const LIMITE_CORPS = 64 * 1024;
+// Ce que dit chaque colonne d'un point d'historique (réponse JSON).
+const DESCRIPTION_COLONNES = {
+  epoch: 'secondes depuis 1970 (UTC)', t1: 'température de la zone 1, centièmes de °C', consigne1: 'consigne de la zone 1, centièmes de °C',
+  t2: 'température de la zone 2, centièmes de °C', consigne2: 'consigne de la zone 2, centièmes de °C',
+  demande1: 'demande du régulateur, zone 1, %', demande2: 'demande du régulateur, zone 2, %',
+  chauffe1: 'part de la minute où le tapis 1 était alimenté, %', chauffe2: 'part de la minute où le tapis 2 était alimenté, %',
+  alerte1: 'zone 1 : 0 rien, 1 défaut, 2 trop chaud, 3 dérive', alerte2: 'zone 2 : 0 rien, 1 défaut, 2 trop chaud, 3 dérive',
+  rssi: 'signal Wi-Fi, dBm', memoire: 'mémoire libre, octets', marche: 'durée de marche du socle, secondes'
+};
 const VALIDITE_CODE_MS = 10 * 60000;
 const VALIDITE_DEFI_MS = 5 * 60000;
 const empreinteCode = (email, code) => crypto.createHash('sha256').update(`${email}:${code}`).digest();
@@ -243,14 +253,54 @@ class Api {
       noms: { ...(c.noms || {}) }, dernier: c.dernier || null, prochain: prochainEnvoi(), ...suite };
   }
 
-  // Historique d'un socle (application du propriétaire, ou console).
-  repondreHistorique(res, id, url) {
+  // Historique d'un socle (application du propriétaire, ou console). Au pas
+  // d'une minute, les points tels qu'enregistrés ; au-delà, un point par
+  // tranche du pas (moyennes, alerte la plus grave). JSON par défaut, au plus
+  // 5 000 points (« tronque » le dit) ; format=csv (tableur français) ou
+  // format=ndjson : toute la période, envoyée jour après jour, sans plafond.
+  async repondreHistorique(res, id, url) {
     const maintenant = Math.floor(Date.now() / 1000);
     const jusqua = Math.min(maintenant, parseInt(url.searchParams.get('jusqua') || maintenant, 10) || maintenant);
     const depuis = Math.max(0, parseInt(url.searchParams.get('depuis') || (jusqua - 86400), 10) || (jusqua - 86400));
     let pas = parseInt(url.searchParams.get('pas') || '60', 10); if (!(pas >= 60)) pas = 60;
-    const points = this.historique.lire(id, depuis, jusqua, pas, 5000);
-    return this.json(res, 200, { format: ['epoch', 't1', 'consigne1', 't2', 'consigne2'], unite: 'centiemes de degre', pas, depuis, jusqua, n: points.length, points });
+    const format = url.searchParams.get('format') || 'json';
+    if (format === 'csv' || format === 'ndjson') return this.exporterHistorique(res, id, depuis, jusqua, pas, format);
+    if (format !== 'json') return this.erreur(res, 400, 'format : json, csv ou ndjson');
+    const info = {};
+    const points = this.historique.lire(id, depuis, jusqua, pas, 5000, info);
+    return this.json(res, 200, { format: COLONNES, unite: 'centiemes de degre', colonnes: DESCRIPTION_COLONNES,
+      pas, depuis, jusqua, n: points.length, tronque: !!info.tronque, points });
+  }
+
+  async exporterHistorique(res, id, depuis, jusqua, pas, format) {
+    const jour = s => new Date(s * 1000).toISOString().slice(0, 10);
+    res.writeHead(200, { 'Content-Type': format === 'csv' ? 'text/csv; charset=utf-8' : 'application/x-ndjson; charset=utf-8',
+      'Content-Disposition': `attachment; filename="historique-${id}-${jour(depuis)}-${jour(jusqua)}.${format}"`, 'Cache-Control': 'no-store' });
+    const ligne = format === 'csv' ? ligneCsv : p => JSON.stringify(p);
+    // La première ligne : les noms des colonnes (le BOM fait lire l'UTF-8 au tableur).
+    let tampon = format === 'csv' ? `\ufeff${ENTETE_CSV.join(';')}\r\n` : `${JSON.stringify({ format: COLONNES, unite: 'centiemes de degre', pas, depuis, jusqua })}\n`;
+    const fin = format === 'csv' ? '\r\n' : '\n';
+    const vider = async () => {
+      if (!tampon) return;
+      const plein = !res.write(tampon);
+      tampon = '';
+      if (plein) await new Promise(r => res.once('drain', r));
+    };
+    try {
+      // Un point par minute du calendrier, comme la réponse JSON.
+      const source = pas > 60 ? this.historique.lire(id, depuis, jusqua, pas, Infinity) : parMinute(this.historique.parcourir(id, depuis, jusqua));
+      for (const p of source) {
+        tampon += ligne(p) + fin;
+        if (tampon.length > 65536) await vider();
+        if (res.destroyed) return;
+      }
+      await vider();
+      res.end();
+    } catch (e) {
+      // L'en-tête est parti : un export coupé net plutôt qu'un fichier qui paraîtrait complet.
+      this.o.journal(`historique : export de ${id} interrompu (${e.message})`);
+      res.destroy(e);
+    }
   }
 
   cors(req, res) {

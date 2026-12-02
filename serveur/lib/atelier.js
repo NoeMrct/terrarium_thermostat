@@ -12,9 +12,11 @@
      en disant de quelle révision il part, et une fiche changée entre-temps par
      un autre poste (ou par le serveur pendant le rodage) lui est rendue au lieu
      d'être écrasée.
-   - Aucun secret du socle ici : ni code d'appairage, ni mot de passe de la page
-     locale. Ils restent dans le navigateur du poste qui a monté le socle, puis
-     sur l'étiquette — le serveur ne peut rien commander à un socle sans eux.
+   - Aucun secret du socle dans le registre : ni code d'appairage, ni mot de
+     passe de la page locale ou du Wi-Fi d'installation. Le poste qui a monté le
+     socle les verse au coffre (lib/coffre.js) : chiffrés, relus par l'équipe
+     depuis n'importe quel poste, chaque lecture tracée, effacés à l'expédition
+     chez un client (sauf un prototype de l'équipe, marqué « garder »).
    - Wi-Fi du banc : saisi une fois pour tout l'atelier, rendu aux postes
      connectés. Son mot de passe est chiffré (AES-256-GCM) par une clé tirée du
      jeton d'administration, qui ne vit pas avec les données : les sauvegardes
@@ -33,6 +35,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { Coffre } = require('./coffre');
 
 const ID = /^terra[0-9A-Za-z]{6}$/;
 const LOT = /^lot-[0-9a-z]{1,24}$/;
@@ -74,6 +77,7 @@ class Atelier {
     this.journal = journal;
     this.maintenant = maintenant;
     this.cle = Atelier.cleChiffrement(dossier, cleSecrete);
+    this.coffre = new Coffre(dossier, { cleSecrete, audit, maintenant });
     this.d = { v: 1, rev: 0, lots: {}, socles: {}, wifi: null };
     this.charger();
     this.alertes = new AlertesAtelier({ comptes, notifications, courriel, journal, lien, delaiMs: delaiAlertesMs });
@@ -153,7 +157,9 @@ class Atelier {
       socles: Object.values(this.d.socles).filter(s => s.rev > d),
       lots: Object.values(this.d.lots).filter(l => l.rev > d),
       ...(w !== undefined ? { wifi: w } : {}),
-      ...(d === 0 && !this.d.wifi ? { wifi: null } : {})
+      ...(d === 0 && !this.d.wifi ? { wifi: null } : {}),
+      // Ce que le coffre garde pour chaque socle (sans les valeurs) : peu de chose, toujours en entier.
+      coffre: this.coffre.liste()
     };
   }
 
@@ -185,8 +191,10 @@ class Atelier {
     const fiche = { ...f, rev: ++this.d.rev, par: qui, recu: this.maintenant() };
     this.d.socles[id] = fiche;
     this.sauver();
-    if (fiche.etat === 'expedie' && (!cur || cur.etat !== 'expedie') && this.audit) {
-      this.audit.noter({ qui, action: 'atelier.expedier', cible: id, details: fiche.lot ? { lot: fiche.lot } : null });
+    if (fiche.etat === 'expedie' && (!cur || cur.etat !== 'expedie')) {
+      if (this.audit) this.audit.noter({ qui, action: 'atelier.expedier', cible: id, details: fiche.lot ? { lot: fiche.lot } : null });
+      // Chez un client, le code d'appairage ne vit plus que sur l'étiquette.
+      this.coffre.surExpedition(id, qui);
     }
     // Un socle sorti de l'atelier qui y revient (repris en ligne sans USB, ou
     // repassé par la console) : au journal d'audit, comme sa sortie.
@@ -403,6 +411,26 @@ class Atelier {
       catch (e) { return api.erreur(res, 400, e.message); }
       if (r.conflit) return api.json(res, 409, { erreur: 'fiche changée entre-temps par un autre poste ou par le serveur', socle: r.socle });
       return api.json(res, 200, { socle: r.socle, rev: this.d.rev });
+    }
+    // Coffre : les secrets d'un socle, versés par le poste qui l'a monté.
+    // Le rôle atelier : les socles du registre, ou sans propriétaire (montage).
+    const mC = /^\/api\/atelier\/socles\/(terra[0-9A-Za-z]{6})\/secrets$/.exec(chemin);
+    if (mC) {
+      const id = mC[1];
+      if (qui.role !== 'admin' && !this.socle(id) && this.comptes && this.comptes.proprietaires(id).length) {
+        return api.json(res, 403, { erreur: 'socle d\'un client, hors du registre de l\'atelier : réservé aux administrateurs', droits: 'admin' });
+      }
+      if (methode === 'PUT') {
+        const d = await api.lireJson(req);
+        try { return api.json(res, 200, { coffre: this.coffre.ecrire(id, d, qui.qui) }); }
+        catch (e) { return api.erreur(res, 400, e.message); }
+      }
+      if (methode === 'GET') {
+        const r = this.coffre.lire(id, qui.qui);
+        return r ? api.json(res, 200, { secrets: r }) : api.erreur(res, 404, 'rien au coffre pour ce socle');
+      }
+      if (methode === 'DELETE') return api.json(res, 200, { efface: this.coffre.effacer(id, qui.qui) });
+      return api.erreur(res, 405, 'méthode non prise en charge');
     }
     const mL = /^\/api\/atelier\/lots\/([^/]+)$/.exec(chemin);
     if (mL && methode === 'PUT') {

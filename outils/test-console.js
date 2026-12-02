@@ -161,7 +161,28 @@ const JETON = 'admin-console-test';
     const fiche = await texte('#fiche-corps');
     v('la fiche s\'ouvre : santé publiée', /3\.5\.0/.test(fiche) && /1 j 2 h/.test(fiche) && /192\.168\.1\.42/.test(fiche) && /protégée/.test(fiche), fiche.replace(/\s+/g, ' ').slice(0, 70));
     v('les zones, la seconde en défaut', /Zone 1.*30,5° pour 31,0°/.test(fiche) && /sonde absente/.test(fiche));
-    v('la courbe des 24 heures est tracée', (await page.$$('#fiche-corps svg.courbe-24h polyline')).length === 2);
+    await page.waitForSelector('#fiche-corps svg.courbe-socle polyline', { timeout: 5000 }).catch(() => {});
+    v('l\'historique est tracé : deux zones, deux consignes, axes, trou d\'avant les mesures', (await page.$$('#fiche-corps svg.courbe-socle polyline')).length === 4
+      && (await page.$$('#fiche-corps svg.courbe-socle text.axe')).length >= 10 && (await page.$$('#fiche-corps svg.courbe-socle rect.trou')).length >= 1,
+      `${(await page.$$('#fiche-corps svg.courbe-socle polyline')).length} ligne(s)`);
+    // Survol au clavier : la courbe prend le focus, les flèches lisent les points.
+    await page.focus('#fiche-corps .zone-graphe');
+    await page.keyboard.press('End');
+    await page.keyboard.press('ArrowLeft');
+    const bulle = await texte('#fiche-corps .bulle-graphe');
+    if (process.env.CAPTURE_GRAPHE) await page.locator('#fiche-corps .graphe-socle').screenshot({ path: process.env.CAPTURE_GRAPHE });
+    v('au clavier : l\'heure et les valeurs exactes du point lu', /Zone 1 \d\d,\d° pour 31,0°/.test(bulle) && /Zone 2/.test(bulle) && /\d\d:\d\d/.test(bulle), bulle.replace(/\s+/g, ' ').slice(0, 80));
+    await page.keyboard.press('Escape');
+    v('Échap cache la bulle', !(await page.isVisible('#fiche-corps .bulle-graphe')));
+    await page.click('#fiche-corps [data-periode-socle="6h"]');
+    await page.waitForFunction(() => /6 h/.test(document.querySelector('#fiche-corps [aria-pressed="true"][data-periode-socle]').textContent)
+      && document.querySelectorAll('#fiche-corps svg.courbe-socle polyline').length === 4, null, { timeout: 4000 }).catch(() => {});
+    v('la période se choisit (6 h)', await page.getAttribute('#fiche-corps [data-periode-socle="6h"]', 'aria-pressed') === 'true'
+      && /point\(s\), un par minute/.test(await texte('#fiche-corps .resume-graphe')));
+    const [csv] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }).catch(() => null), page.click('#fiche-corps [data-action="graphe-export"][data-format="csv"]')]);
+    const contenuCsv = csv ? fs.readFileSync(await csv.path(), 'utf8') : '';
+    v('CSV de la période à la minute, pour un tableur', /^\ufeffepoch;date \(heure de Paris\);zone 1 \(°C\)/.test(contenuCsv) && contenuCsv.trim().split('\r\n').length >= 20 && /;30,\d\d;31,00;/.test(contenuCsv),
+      csv ? csv.suggestedFilename() : 'aucun');
     v('le schéma du câblage : tapis 1 en chauffe, la zone 2 en cause',
       (await page.$$('#fiche-corps svg.schema-cablage .sch-chauffe')).length === 1 && (await page.$$('#fiche-corps svg.schema-cablage .sch-ko')).length === 2
         && /Tapis 1 .*: chauffe, demande 40 %/.test(fiche) && /Sonde de la zone 2 .*en cause \(sonde absente\)/.test(fiche));
@@ -490,7 +511,7 @@ const JETON = 'admin-console-test';
         await p2.click('[data-onglet="socles"]');
         await p2.waitForSelector('#corps-socles button[data-socle]');
         await p2.click('#corps-socles button[data-socle="terraA1B2C3"]');
-        await p2.waitForSelector('#fiche[open] .courbe-24h');
+        await p2.waitForSelector('#fiche[open] .courbe-socle');
         await p2.waitForTimeout(250);
         await analyser('fiche du socle');
         await p2.click('#fiche-corps [data-action="detacher"]');

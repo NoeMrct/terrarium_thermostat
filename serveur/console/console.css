@@ -103,14 +103,39 @@ label.case input { width: 18px; height: 18px; min-height: 0; margin: 0; }
 .fiche-console .stat { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
 .fiche-console .stat div { background: var(--carte); }
 .fiche-console .stat b { font-size: 15px; }
-.courbe-24h { width: 100%; height: 120px; display: block; background: var(--carte); border-radius: var(--rayon-petit); }
-.courbe-24h .z1 { stroke: var(--zone-1); }
-.courbe-24h .z2 { stroke: var(--zone-2); }
-.courbe-24h polyline { fill: none; stroke-width: 1.6; vector-effect: non-scaling-stroke; }
-.courbe-24h text { fill: var(--texte-2); font-size: 10px; }
-.legende-courbe { display: flex; gap: 14px; font-size: 12.5px; color: var(--texte-2); margin-top: 4px; }
-.legende-courbe span::before { content: ""; display: inline-block; width: 14px; height: 2px; margin-right: 6px; vertical-align: middle; background: var(--zone-1); }
-.legende-courbe span + span::before { background: var(--zone-2); }
+/* Historique d'un socle dans sa fiche : période, courbes, survol, santé, exports. */
+.graphe-socle { display: flex; flex-direction: column; gap: 8px; }
+.barre-graphe { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.dates-graphe { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
+.dates-graphe label { margin: 0; font-size: 13px; color: var(--texte-2); }
+.dates-graphe input { width: auto; min-height: 36px; padding: 4px 8px; font-size: 13.5px; }
+.dates-graphe [aria-pressed="true"] { background: var(--accent); color: var(--accent-texte); }
+.zone-graphe { position: relative; overflow-x: auto; border-radius: var(--rayon-petit); }
+.zone-graphe:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+#sv-courbe { position: relative; }
+.bulle-graphe { position: absolute; top: 8px; z-index: 2; min-width: 190px; max-width: 280px; padding: 8px 10px; border-radius: 10px;
+  background: var(--carte); border: 1px solid var(--ligne-forte); box-shadow: 0 6px 18px rgb(0 0 0 / .12); font-size: 12.5px; line-height: 1.45; pointer-events: none; }
+.bulle-graphe .quand { font-weight: 600; margin-bottom: 2px; font-variant-numeric: tabular-nums; }
+.bulle-graphe div { font-variant-numeric: tabular-nums; }
+.bulle-graphe .alerte-texte { color: var(--danger); font-weight: 600; }
+.bulle-graphe .evenement { color: var(--attention); font-weight: 500; }
+.courbe-suivi .curseur { stroke: var(--texte); stroke-width: 1; stroke-dasharray: 2 2; }
+.courbe-suivi .trou { fill: var(--ligne); opacity: .55; }
+.courbe-suivi .repere line { stroke: var(--attention); stroke-width: 1; stroke-dasharray: 3 3; }
+.courbe-suivi .repere circle { fill: var(--attention); }
+.courbe-suivi .repere-redemarrage line, .courbe-suivi .repere-plantage line, .courbe-suivi .repere-coupure line { stroke: var(--danger); }
+.courbe-suivi .repere-redemarrage circle, .courbe-suivi .repere-plantage circle, .courbe-suivi .repere-coupure circle { fill: var(--danger); }
+.courbe-suivi .alerte { fill: var(--danger); }
+.courbe-suivi .alerte-2 { fill: var(--attention); }
+.courbe-suivi .alerte-3 { fill: var(--texte-2); }
+.legende-suivi .l-trou::before { height: 8px; border: 0; background: var(--ligne); }
+.legende-suivi .l-repere::before { width: 8px; height: 8px; border: 0; border-radius: 50%; background: var(--attention); }
+.resume-graphe { margin: 0; font-size: 13px; }
+@media (forced-colors: active) {
+  .courbe-suivi .curseur { stroke: CanvasText; }
+  .courbe-suivi .trou { fill: GrayText; }
+  .courbe-suivi .repere line, .courbe-suivi .repere circle { stroke: Highlight; fill: Highlight; }
+}
 .liste-actions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .liste-actions li {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px;

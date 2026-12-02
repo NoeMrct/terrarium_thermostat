@@ -38,6 +38,7 @@
      RETENTION_JOURS=400       durée de conservation de l'historique
      SUIVI_JOURS=400           durée de conservation du suivi complet d'un socle
      SUIVI_AUTO=0              ne suit pas d'office un socle qui se met en suivi rapproché
+     RAPATRIEMENT=0            ne redemande pas au socle qui revient les minutes manquées
      SMTP_URL=smtps://u:m@h    envoi des codes de connexion (smtps:// 465, ou smtp:// avec STARTTLS)
      COURRIEL_DE="Terrariums <ne-pas-repondre@domaine>"   expéditeur des e-mails
      COURRIEL_JOURNAL=1        sans SMTP, écrit les e-mails dans le journal (développement)
@@ -76,6 +77,7 @@ const { Carnets } = require('./lib/carnets');
 const { Atelier } = require('./lib/atelier');
 const { Tunnels } = require('./lib/tunnel');
 const { Suivi } = require('./lib/suivi');
+const { Rapatriement } = require('./lib/rapatriement');
 
 const VERSION = require('./package.json').version;
 
@@ -109,6 +111,8 @@ function configuration(surcharge = {}) {
     retentionJours: +env.RETENTION_JOURS || 400,
     suiviJours: +env.SUIVI_JOURS || 400,
     suiviAuto: env.SUIVI_AUTO !== '0',
+    // Au retour d'un socle, lui redemander les minutes que le serveur n'a pas eues.
+    rapatriement: env.RAPATRIEMENT !== '0',
     pushActif: env.PUSH !== '0',
     // Un socle qui quitte le broker n'est annoncé qu'après ce délai : un
     // redémarrage ou une box qui se reconnecte ne réveille personne (U34).
@@ -141,7 +145,7 @@ async function demarrerServeur(surcharge = {}) {
   const comptes = new Comptes(o.donnees);
   const historique = new Historique(o.donnees, { retentionJours: o.retentionJours, pasMs: o.pasHistoriqueMs });
   const notifications = o.pushActif ? new Notifications(o.donnees, { contact: o.contactVapid, envoyer: o.envoyerPush, antiSpamMs: o.antiSpamMs }) : null;
-  const broker = new Broker(comptes, { prefixe: o.prefixe, adminJeton: o.adminJeton, amont: o.amont, journal: o.journal });
+  const broker = new Broker(comptes, { prefixe: o.prefixe, adminJeton: o.adminJeton, amont: o.amont, journal: o.journal, dossier: o.donnees });
   const audit = new Audit(o.donnees, { retentionMois: o.auditMois || 12 });
   const support = new Support(o.donnees);
   const evenements = new Evenements(o.donnees, { retentionJours: o.retentionJours });
@@ -161,6 +165,10 @@ async function demarrerServeur(surcharge = {}) {
   const suivi = new Suivi(o.donnees, { retentionJours: o.suiviJours, journal: o.journal, auto: o.suiviAuto, maintenant: o.maintenantSuivi,
     compresser: o.suiviCompresser !== false });
   const api = new Api({ comptes, broker, historique, notifications, audit, support, evenements, carnets, atelier, suivi, options: o });
+  // Les minutes qu'un socle a gardées pendant qu'il ne joignait pas le serveur.
+  const rapatriement = new Rapatriement({ broker, historique, evenements, journal: o.journal,
+    ...(o.rapatriementDemarrageMs !== undefined ? { demarrageMs: o.rapatriementDemarrageMs } : {}) });
+  api.rapatriement = rapatriement;
 
   const serveurHttp = http.createServer((req, res) => api.traiter(req, res));
   await broker.demarrer({ portTcp: o.portMqtt, serveurHttp, cheminWs: '/mqtt' });
@@ -182,7 +190,14 @@ async function demarrerServeur(surcharge = {}) {
     notifications.surNotification = (id, n, envois) => suivi.surServeur(id, 'notification',
       { genre: n.genre || null, urgent: !!n.urgent, corps: String(n.corps || '').slice(0, 200), envois });
   }
+  // Premier signe d'un socle depuis le démarrage du serveur : s'il avait déjà
+  // un historique ici, le trou de l'arrêt (ou de son absence) se rapatrie.
+  const vusDepuisDemarrage = new Set();
   broker.on('etat', (id, zone, etat, avant) => {
+    if (!vusDepuisDemarrage.has(id)) {
+      vusDepuisDemarrage.add(id);
+      if (o.rapatriement && historique.dernierPoint(id)) rapatriement.surRetour(id);
+    }
     historique.noterZone(id, zone, etat);
     if (!notifications) return;
     const defaut = x => !!x && x.defaut !== undefined && x.defaut !== '0' && x.defaut !== 0 && x.defaut !== null && x.defaut !== false;
@@ -216,8 +231,11 @@ async function demarrerServeur(surcharge = {}) {
   // Hors ligne (U34) : annoncé après un délai de grâce, puis le retour en ligne
   // aussi ; un socle revenu avant la fin du délai ne fait rien sonner.
   const absences = new Map();          // id -> { minuteur, annonce, depuis }
+  // Signal, mémoire et durée de marche : dans le point minute de l'historique.
+  broker.on('sante', (id, sante) => historique.noterSante(id, sante));
   broker.on('enLigne', id => {
     evenements.noter(id, 'en ligne');
+    if (o.rapatriement) rapatriement.surRetour(id);
     const a = absences.get(id);
     if (!a) return;
     clearTimeout(a.minuteur);
@@ -226,7 +244,17 @@ async function demarrerServeur(surcharge = {}) {
       notifications.notifierProprietaires(comptes, id, { titre: '{nom}', corps: 'De nouveau en ligne. Les valeurs sont à jour.', socle: id, genre: 'en ligne' }).catch(() => {});
     }
   });
-  broker.on('redemarrage', (id, sante) => evenements.noter(id, 'redemarrage', { reset: sante.reset || null, version: sante.version || null }));
+  // Un redémarrage, daté de l'instant où le socle a démarré ; une coupure de
+  // courant que le socle a datée lui-même (firmware 3.6) a sa ligne à part.
+  broker.on('redemarrage', (id, sante, info = {}) => {
+    evenements.noter(id, 'redemarrage', { reset: sante.reset || null, version: sante.version || null, demarrage: info.demarrage || null,
+      ...(sante.plantage ? { plantage: String(sante.plantage).slice(0, 300) } : {}) });
+    const c = sante.coupure;
+    if (c && typeof c === 'object' && Number.isFinite(c.de) && Number.isFinite(c.a) && c.a >= c.de) {
+      evenements.noter(id, 'coupure', { de: new Date(c.de * 1000).toISOString(), a: new Date(c.a * 1000).toISOString(),
+        dureeS: c.a - c.de, cause: typeof c.cause === 'string' ? c.cause.slice(0, 40) : null });
+    }
+  });
   broker.on('horsLigne', id => {
     evenements.noter(id, 'hors ligne');
     if (!notifications || absences.has(id)) return;
@@ -261,6 +289,7 @@ async function demarrerServeur(surcharge = {}) {
   });
   const purge = setInterval(() => {
     const n = historique.purger(); if (n) o.journal(`historique : ${n} fichier(s) purgé(s)`);
+    const z = historique.compresser(); if (z) o.journal(`historique : ${z} jour(s) compressé(s)`);
     const sv = suivi.purger(); if (sv) o.journal(`suivi : ${sv} fichier(s) de plus de ${o.suiviJours} jours effacé(s)`);
     const m = audit.purger(); if (m) o.journal(`journal d'audit : ${m} mois purgé(s)`);
     evenements.purger();
@@ -284,6 +313,12 @@ async function demarrerServeur(surcharge = {}) {
   // Suivi : résumés du jour écrits, jours passés compressés, chaque minute.
   const tourSuivi = setInterval(() => { try { suivi.tourner(); } catch (e) { o.journal(`suivi : ${e.message}`); } }, o.suiviMs || 60000);
   tourSuivi.unref();
+  // La flotte (dernière santé, statut, zones) sur le disque, chaque minute.
+  const tourFlotte = setInterval(() => broker.sauverFlotte(), o.flotteMs || 60000);
+  tourFlotte.unref();
+  // Les jours passés de l'historique, compressés peu après le démarrage.
+  const compression = setTimeout(() => { try { historique.compresser(); } catch (e) { o.journal(`historique : ${e.message}`); } }, 120000);
+  compression.unref();
 
   o.journal(`Serveur Terrariums ${VERSION} — HTTP ${port} (API /api, console /console/, MQTT /mqtt et /mqtt/tunnel)${portMqtt ? `, MQTT TCP ${portMqtt}` : ''}, données ${o.donnees}${o.amont ? `, pont vers ${o.amont.url}` : ''}${o.app ? ', application servie' : ''}`);
   if (!o.adminJeton) o.journal('ADMIN_JETON absent : console ouverte aux seuls comptes administrateurs (node serveur.js utilisateur admin <login> oui)');
@@ -291,9 +326,12 @@ async function demarrerServeur(surcharge = {}) {
   if (!o.rpId) o.journal('RP_ID et ORIGINES absents : chaque clé d\'accès se lie au domaine de la page qui la crée');
 
   return {
-    port, portMqtt, comptes, broker, historique, notifications, api, audit, support, evenements, carnets, atelier, tunnels, suivi,
+    port, portMqtt, comptes, broker, historique, notifications, api, audit, support, evenements, carnets, atelier, tunnels, suivi, rapatriement,
     async arreter() {
       clearInterval(purge); clearInterval(echeances); clearInterval(tourCarnets); clearInterval(tourAtelier); clearInterval(tourSuivi);
+      clearInterval(tourFlotte); clearTimeout(compression);
+      rapatriement.arreter();
+      broker.sauverFlotte();
       atelier.arreter();
       suivi.fermer();
       for (const a of absences.values()) clearTimeout(a.minuteur);

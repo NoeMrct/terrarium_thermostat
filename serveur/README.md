@@ -93,6 +93,7 @@ Variables d'environnement, ou `serveur/.env` :
 | `RETENTION_JOURS` | 400 | historique conservé |
 | `SUIVI_JOURS` | 400 | suivi complet d'un socle : durée de conservation |
 | `SUIVI_AUTO` | 1 | `0` : un socle qui passe en suivi rapproché n'est pas suivi d'office ; seule l'équipe lance un suivi |
+| `RAPATRIEMENT` | 1 | `0` : le serveur ne redemande pas au socle qui revient les minutes qu'il n'a pas reçues |
 | `PREFIXE` | terrarium | racine des sujets |
 | `SMTP_URL` | — | envoi des codes de connexion : `smtps://utilisateur:motdepasse@smtp.fournisseur:465`, ou `smtp://…:587` (STARTTLS exigé). Sans lui, pas de comptes en libre-service |
 | `COURRIEL_DE` | `Terrariums <ne-pas-repondre@hôte SMTP>` | expéditeur des e-mails |
@@ -132,8 +133,9 @@ en attente, jamais leur code), `POST /api/socles/:id/invitations {droit: lecture
 `POST /api/invitations/accepter {code}`. Un invité en lecture seule ne publie sur le broker que des
 lectures non signées (`etat`, `stats`, `version`, `historique`) ; `GET /api/moi` donne ses
 `partages`,
-`GET /api/socles/:id/historique?depuis&jusqua&pas` (même format que le socle :
-`[epoch, t1, consigne1, t2, consigne2]` en centièmes), `POST|DELETE
+`GET /api/socles/:id/historique?depuis&jusqua&pas&format` (voir « Historique » plus bas ; les
+cinq premières colonnes sont celles du socle : `[epoch, t1, consigne1, t2, consigne2]` en
+centièmes), `POST|DELETE
 /api/push/abonnement`, `POST /api/push/essai`, `POST /api/rapports` (texte).
 Administration (jeton d'administration, ou session d'un compte administrateur) :
 voir « Console d'administration ». Les scripts d'avant la console gardent
@@ -148,6 +150,59 @@ les ferment) ; changer de mot de passe les ferme toutes. Sur le disque, une
 session n'est qu'une empreinte SHA-256 de son jeton. Pour un compte ouvert par
 e-mail, le jeton de session est aussi le mot de passe présenté au broker
 (identifiant : l'adresse e-mail).
+
+## Historique
+
+Le serveur garde, pour chaque socle, un point par minute pendant `RETENTION_JOURS` jours
+(`donnees/historique/<id>/<AAAA-MM-JJ>.ndjson`, compressé en `.ndjson.gz` au-delà de deux
+jours) :
+
+`[epoch, t1, consigne1, t2, consigne2, demande1, demande2, chauffe1, chauffe2, alerte1,
+alerte2, rssi, memoire, marche]` — températures et consignes en centièmes de degré, demande
+du régulateur en %, **part de la minute où le tapis était alimenté** en %, alerte (0 rien,
+1 défaut, 2 trop chaud, 3 dérive), signal Wi-Fi (dBm), mémoire libre (octets), durée de
+marche (secondes). Un socle sans mesure (0 °C avec un défaut) n'a pas de température.
+
+`GET …/historique?depuis&jusqua&pas&format` (application du propriétaire :
+`/api/socles/:id/historique` ; console : `/api/admin/socles/:id/historique`) :
+- `pas=60` (défaut) : un point par minute, tel qu'enregistré ; au-delà, un point par tranche
+  du pas (moyennes, l'alerte la plus grave, la dernière santé) ;
+- `format=json` (défaut) : `{format, colonnes, unite, pas, depuis, jusqua, n, tronque,
+  points}`, 5 000 points au plus (`tronque: true` le dit) ;
+- `format=csv` (tableur français : point-virgule, virgule décimale, date à l'heure de Paris,
+  alertes en mots) ou `format=ndjson` (une ligne de colonnes, puis un point par ligne) :
+  toute la période, envoyée jour après jour, sans plafond.
+
+**Rapatriement.** Le socle garde lui-même quatorze jours à la minute. Quand il revient après
+une absence (Wi-Fi perdu, box redémarrée, serveur arrêté), le serveur lui redemande les
+minutes qui lui manquent (lecture `historique`, sans code d'appairage, par fenêtres d'une
+heure) et les range à leur place, sans jamais remplacer un point qu'il avait. Ce qui reste
+vide après, c'est que le socle était éteint. La console le relance à la demande (`POST
+/api/admin/socles/:id/historique/rapatrier`, état par `GET`) ; la frise note les minutes
+rapatriées. `RAPATRIEMENT=0` le coupe.
+
+**Flotte relue.** La dernière santé, le statut et l'état des zones de chaque socle sont écrits
+chaque minute dans `donnees/flotte.json` et relus au démarrage : un socle qui a redémarré
+pendant que le serveur était arrêté se voit quand même (son démarrage, tiré de son heure et
+de sa durée de marche, est plus récent que celui connu). Le redémarrage est daté de l'instant
+où le socle a démarré ; une coupure de courant que le socle date lui-même (`coupure` dans sa
+santé, firmware 3.6) a sa ligne à la frise.
+
+## Coffre des secrets
+
+Le poste de l'atelier qui monte un socle verse au serveur ce que lui seul connaissait : mot de
+passe de la page locale, code d'appairage, mot de passe du Wi-Fi d'installation
+(`donnees/coffre.json`, chiffré AES-256-GCM par une clé tirée de `ADMIN_JETON`, qui ne vit pas
+avec les données). L'équipe le relit depuis n'importe quel poste de l'atelier ou depuis la
+fiche du socle dans la console ; chaque écriture, lecture et effacement entre au journal
+d'audit, sans les valeurs. À l'expédition chez un client, tout est effacé (le code
+d'appairage ne vit plus que sur l'étiquette), sauf pour un prototype de l'équipe marqué
+« garder ». Un jeton d'administration changé rend les secrets illisibles (dit comme tel).
+Routes (administrateurs et rôle atelier ; le rôle atelier : socles du registre ou sans
+propriétaire) : `PUT /api/atelier/socles/:id/secrets {web?: {utilisateur, motDePasse}, code?,
+ap?: {ssid, motDePasse}, garder?}` (une valeur `null` efface ce champ), `GET` (en clair,
+tracé), `DELETE`. Le registre (`GET /api/atelier/registre`) dit, pour chaque socle, ce que
+garde le coffre, sans les valeurs.
 
 ## Console d'administration
 
@@ -171,7 +226,13 @@ e-mail, le jeton de session est aussi le mot de passe présenté au broker
   courant mesuré, convertisseur, ESP32 et son signal, bilames, tapis qui
   chauffent, MOSFET (bornes RX2 et TX2 : GPIO16 et GPIO17), sondes sur le bus D4 avec leur température ; les
   organes à vérifier d'abord en rouge selon le défaut, la même chose en texte
-  dessous —, courbe des 24 heures, propriétaires à rattacher ou détacher,
+  dessous —, **historique** (une heure à un an, ou dates libres : axes en heures et en
+  degrés, consignes en pointillés, rubans de chauffe, alertes, trous laissés vides avec
+  leur durée, repères des événements ; au survol ou au clavier, l'heure et les valeurs
+  exactes ; signal, mémoire et durée de marche au fil du temps ; CSV et NDJSON de la
+  période ; « Rapatrier l'historique du socle »), dernier plantage en clair (tâche,
+  adresse, cause, pile, et la commande `addr2line` qui nomme les fonctions), mots de
+  passe gardés au coffre (affichage tracé), propriétaires à rattacher ou détacher,
   compte d'appareil, journal). Le serveur ne voit que ce que le
   socle publie : sans son code d'appairage, il ne peut rien lui commander.
 - **Comptes** : création (mot de passe tiré et montré une fois si laissé
@@ -196,7 +257,8 @@ en ligne, Trusted Types exigés, pas d'intégration dans un cadre) ; elle repren
 la feuille de style et la police de l'application.
 
 Routes (`/api/admin/…`) : `GET moi`, `GET tableau` ; `GET socles`,
-`GET socles/:id`, `GET socles/:id/historique`, `POST socles/:id/proprietaires
+`GET socles/:id`, `GET socles/:id/historique?depuis&jusqua&pas&format`, `GET|POST
+socles/:id/historique/rapatrier`, `GET socles/:id/frise`, `POST socles/:id/proprietaires
 {login}`, `DELETE socles/:id/proprietaires/:login` ; `GET|POST appareils`,
 `POST appareils/:id/renouveler`, `DELETE appareils/:id {confirmation: id}` ;
 `GET|POST utilisateurs`, `GET utilisateurs/:login`, `POST

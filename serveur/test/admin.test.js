@@ -149,6 +149,8 @@ test('console d\'administration : identité, routes, garde-fous, journal sans se
     await new Promise((res, rej) => { c.on('connect', res); c.on('error', rej); });
     c.publish('terrarium/terraA1B2C3/statut', 'en ligne', { retain: true });
     c.publish('terrarium/terraA1B2C3/sante', JSON.stringify({ proto: 4, version: '3.5.0', uptime: 3600, rssi: -61, heap: 170000, heapMin: 140000, reset: 'mise sous tension', ip: '192.168.1.42', plantage: { tache: 'loop' } }), { retain: true });
+    // Un message retenu passe par le stockage du broker : il peut arriver après les suivants.
+    await attendreQue(() => s.broker.flotte.terraA1B2C3 && s.broker.flotte.terraA1B2C3.sante);
     c.publish('terrarium/terraA1B2C3/zone1/etat', JSON.stringify({ temp: 30.6, consigne: 31, defaut: '0', defaut_libelle: 'OK', demande: 40, chauffe: '1' }));
     c.publish('terrarium/terraA1B2C3/zone2/etat', JSON.stringify({ temp: 85, consigne: 26, defaut: '1', defaut_libelle: 'sonde absente', demande: 0, chauffe: '0' }));
     await attendreQue(() => s.broker.flotte.terraA1B2C3 && Object.keys(s.broker.flotte.terraA1B2C3.zones).length === 2);
@@ -183,7 +185,12 @@ test('console d\'administration : identité, routes, garde-fous, journal sans se
     assert.equal((await appel(P, 'GET', '/api/admin/socles/terraZZZZZZ', undefined, ADMIN)).status, 404, 'socle inconnu');
     const hist = await appel(P, 'GET', '/api/admin/socles/terraA1B2C3/historique', undefined, ADMIN);
     assert.equal(hist.status, 200);
-    assert.deepEqual(hist.donnees.format, ['epoch', 't1', 'consigne1', 't2', 'consigne2']);
+    assert.deepEqual(hist.donnees.format.slice(0, 5), ['epoch', 't1', 'consigne1', 't2', 'consigne2'], 'les cinq premières colonnes n\'ont pas changé');
+    assert.deepEqual(hist.donnees.format.slice(5), ['demande1', 'demande2', 'chauffe1', 'chauffe2', 'alerte1', 'alerte2', 'rssi', 'memoire', 'marche']);
+    assert.equal(hist.donnees.tronque, false);
+    const p = hist.donnees.points[hist.donnees.points.length - 1];
+    assert.deepEqual([p[1], p[2], p[5], p[7], p[9], p[11], p[12], p[13]], [3060, 3100, 40, 0, 0, -61, 170000, 3600],
+      'point enrichi : demande, part de chauffe, alerte, signal, mémoire, durée de marche');
     const det = await appel(P, 'DELETE', `/api/admin/socles/terraA1B2C3/proprietaires/${encodeURIComponent('noe@exemple.fr')}`, undefined, ADMIN);
     assert.deepEqual(det.donnees.proprietaires, []);
     // Ancienne route des scripts : toujours là.
