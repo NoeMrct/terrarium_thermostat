@@ -153,6 +153,8 @@ test('suivi : la liste, la page riche (tête, conseil, valeurs, courbes et survo
   flux.pousser('data: {illisible\n\n');
   flux.pousser(bloc({ ...DIRECT, sante: { ...DIRECT.sante, suivi: { periode: 5 } }, releve: null, etats: undefined }, 'direct'));
   flux.pousser(bloc({ t: Date.now(), type: 'socle', sujet: 'statut', v: 'hors ligne' }));
+  // L'en-tête se redessine à son rythme : on attend qu'il le dise avant la suite du flux.
+  assert.ok(await jusqua(() => /hors ligne/.test(c.texte('#sv-tete')), 2000), c.texte('#sv-tete'));
   flux.pousser(bloc({ t: Date.now(), type: 'socle', sujet: 'statut', v: 'reconnexion' }));
   flux.pousser(bloc({ t: Date.now(), type: 'socle', sujet: 'sante', v: { rssi: 3, heap: 150000, suivi: { periode: 5 } } }));
   flux.pousser(bloc({ t: Date.now(), type: 'socle', sujet: 'suivi', v: { zones: [{ temp: 30, consigne: 31, chauffe: 1, demande: 40 }], rssi: -55, heap: 150000 } }));
