@@ -152,6 +152,42 @@ chiffres à l'appui. L'équipe reçoit une alerte (e-mail groupé,
 notification) : rodage réussi, échoué, incident, socle disparu plus de cinq minutes. Un socle
 hors ligne à la fin est attendu une demi-heure, puis le rodage échoue.
 
+**Le rapport détaillé**, pendant et après le rodage (le serveur le refait à la demande avec les
+mesures qu'il garde ; la fiche n'en garde que la synthèse) :
+
+- **La courbe**, minute par minute : températures et consignes des deux zones, la bande de
+  tolérance autour de chaque consigne, et dessous, par zone, l'**état de chaque minute** (en
+  régime dans la tolérance, hors tolérance, en route vers la consigne, plus chaude sans chauffer,
+  tapis à fond) et la **part de chauffe** ; les événements notés par le serveur (redémarrage,
+  coupure, absence, mise à jour) et les points à vérifier en repères. **Molette** : zoomer ;
+  **glisser** : se déplacer ; **double-clic** : tout le rodage ; boutons 24 h, 6 h, 1 h. Au
+  **survol** (ou aux **flèches du clavier**, la courbe ayant le focus : minute par minute ; pages :
+  heure par heure ; + et − : zoomer ; 0 : tout ; Échap), une bulle donne l'heure et les valeurs
+  exactes : température, consigne et écart, demande, part de chauffe, état de la minute, alerte,
+  signal, mémoire, durée de marche, événements et points à vérifier de cet instant.
+- **Les points à vérifier**, datés, du plus marquant (« Grave » : ce qui fait ou ferait échouer
+  le rodage) au moins marquant (« À surveiller », « Pour information ») : sorties de la tolérance
+  en régime (durée, écart maximal), zone plus chaude sans chauffer, tapis à fond qui ne suffit
+  pas, alertes du socle, consigne atteinte trop tard (mise en température, ou après une rampe),
+  trous dans les mesures, redémarrages, plantages, coupures, absences, mises à jour, signal Wi-Fi
+  faible, mémoire libre basse ou en baisse (fuite ?), plaque pas apprise à la fin, et les écarts
+  au reste du lot. Filtrables par gravité ; **un clic amène la courbe à leur moment**.
+- **Les paliers, en régime** : chaque consigne tenue dix minutes au moins (jour, nuit, réglage),
+  avec la part du temps à ±0,5 °C, l'écart moyen, le biais (la zone tient-elle au-dessus ou en
+  dessous ?), l'écart-type (oscille-t-elle ?), les températures extrêmes et la part de chauffe
+  qu'il lui faut. Un clic sur la période l'amène sur la courbe.
+- **Les montées et descentes** : la mise en température, puis chaque changement de consigne
+  (rampe du matin ou du soir, réglage) : arrivée à la tolérance (et retard sur la fin de la
+  rampe), vitesse, écart pendant la rampe, dépassement à l'arrivée.
+- **La plaque apprise, comparée au lot** (firmware 3.6) : vitesse de chauffe à pleine puissance
+  et retard de la sonde que la régulation a appris, pente à l'essai de chauffe, chauffe en
+  régime et tenue, face à la médiane des autres socles du lot (rapports gardés au verdict, quatre
+  socles au moins) ; signalé hors de 60 à 160 % de la médiane, avec la piste (tapis faible ou mal
+  plaqué, sonde mal plaquée, pertes…).
+- **Rapport détaillé (JSON)** : tout le rapport, les essais, les incidents et la comparaison au
+  lot, pour le dossier qualité ; **Mesures du rodage (CSV, à la minute)** : le tableur du serveur
+  (point-virgule, virgule décimale, heure de Paris).
+
 Avec le broker de l'atelier, c'est la page qui surveille, tant qu'elle reste ouverte, et qui
 conclut à la fin de la même façon. Il en va de même si le serveur n'a pas pu recevoir la fiche
 du socle (écriture refusée, réseau) : la page le dit, et suit le rodage elle-même en attendant. Avec un redémarrage ou un défaut, le rodage échoue. On peut

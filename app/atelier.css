@@ -249,8 +249,82 @@ main.atelier > * + * { margin-top: 14px; }
 .table-rapport th, .table-rapport td { padding: 5px 8px; text-align: left; border-bottom: 1px solid var(--ligne); }
 .table-rapport thead th { font-weight: 600; color: var(--texte-2); }
 .table-rapport tbody th { font-weight: 500; }
+/* Rapport de rodage détaillé : courbe zoomable, états minute par minute,
+   points à vérifier, paliers, montées et descentes, plaque face au lot. */
+.rapport-rodage h5 { margin: 16px 0 6px; font-size: 13.5px; }
+.resume-rodage p { margin: 2px 0; font-size: 13.5px; }
+.courbe-bloc { margin-top: 8px; }
+.barre-courbe { margin: 0 0 4px; }
+.aide-courbe { margin: 2px 0 6px; font-size: 12.5px; }
+.rapport-rodage .zone-graphe { position: relative; overflow-x: auto; border-radius: var(--rayon-petit); cursor: grab; }
+.rapport-rodage .zone-graphe:active { cursor: grabbing; }
+.rapport-rodage .zone-graphe:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.courbe-rodage .bande { stroke: none; opacity: .13; }
+.courbe-rodage .b1, .courbe-rodage .h1, .courbe-rodage .p1 { fill: var(--zone-1); }
+.courbe-rodage .b2, .courbe-rodage .h2, .courbe-rodage .p2 { fill: var(--zone-2); }
+.courbe-rodage .etat-R { fill: var(--ok); }
+.courbe-rodage .etat-H { fill: var(--danger); }
+.courbe-rodage .etat-T { fill: var(--ligne-forte); }
+.courbe-rodage .etat-A { fill: var(--attention); }
+.courbe-rodage .etat-F { fill: #8b5cf6; }
+.courbe-rodage .repere line { stroke: var(--attention); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+.courbe-rodage .repere circle { fill: var(--attention); }
+.courbe-rodage .repere-redemarrage line, .courbe-rodage .repere-plantage line, .courbe-rodage .repere-coupure line { stroke: var(--danger); }
+.courbe-rodage .repere-redemarrage circle, .courbe-rodage .repere-plantage circle, .courbe-rodage .repere-coupure circle { fill: var(--danger); }
+.courbe-rodage .marque { cursor: pointer; stroke: var(--fond); stroke-width: 1; }
+.courbe-rodage .marque-grave { fill: var(--danger); }
+.courbe-rodage .marque-attention { fill: var(--attention); }
+.courbe-rodage .marque-info { fill: var(--texte-2); }
+.courbe-rodage .marque.choisie { stroke: var(--texte); stroke-width: 2; }
+.courbe-rodage .selection { fill: var(--focus); opacity: .13; }
+.courbe-rodage .selection-ligne { stroke: var(--focus); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.courbe-rodage .curseur { stroke: var(--texte); stroke-width: 1; stroke-dasharray: 2 2; vector-effect: non-scaling-stroke; }
+.courbe-rodage .point-curseur { stroke: var(--fond); stroke-width: 1.5; }
+.rapport-rodage .bulle-graphe { position: absolute; top: 8px; z-index: 2; min-width: 200px; max-width: 300px; padding: 8px 10px; border-radius: 10px;
+  background: var(--carte); border: 1px solid var(--ligne-forte); box-shadow: 0 6px 18px rgb(0 0 0 / .12); font-size: 12.5px; line-height: 1.45; pointer-events: none; }
+.bulle-graphe .quand { font-weight: 600; margin-bottom: 2px; font-variant-numeric: tabular-nums; }
+.bulle-graphe div { font-variant-numeric: tabular-nums; }
+.bulle-graphe .alerte-texte, .bulle-graphe .point-grave { color: var(--danger); font-weight: 600; }
+.bulle-graphe .evenement, .bulle-graphe .point-attention { color: var(--attention); font-weight: 500; }
+.legende-rodage .l-bande::before { height: 8px; border: 0; background: linear-gradient(90deg, rgb(224 102 28 / .3) 50%, rgb(47 111 219 / .3) 50%); }
+.legende-rodage [class^="l-etat-"]::before { height: 8px; border: 0; }
+.legende-rodage .l-etat-R::before { background: var(--ok); }
+.legende-rodage .l-etat-H::before { background: var(--danger); }
+.legende-rodage .l-etat-T::before { background: var(--ligne-forte); }
+.legende-rodage .l-etat-A::before { background: var(--attention); }
+.legende-rodage .l-etat-F::before { background: #8b5cf6; }
+.legende-rodage .l-h::before { height: 8px; border: 0; background: linear-gradient(90deg, var(--zone-1) 50%, var(--zone-2) 50%); }
+.legende-rodage .l-repere::before { width: 8px; height: 8px; border: 0; border-radius: 50%; background: var(--attention); }
+.legende-rodage .l-marque::before { width: 0; height: 0; border-top: 8px solid var(--danger); border-left: 5px solid transparent; border-right: 5px solid transparent; }
+.points-rodage { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; max-height: 360px; overflow: auto; }
+.point-rodage { width: 100%; display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 2px 10px; align-items: baseline; text-align: left;
+  border: 0; border-radius: var(--rayon-petit); padding: 6px 10px; background: var(--carte); color: var(--texte); font: inherit; font-size: 13px; cursor: pointer; }
+.point-rodage:hover { background: var(--creux); }
+.point-rodage[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--focus); }
+.point-rodage:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.point-rodage .quand { font-variant-numeric: tabular-nums; color: var(--texte-2); }
+.point-rodage .niveau { font-weight: 600; font-size: 12px; }
+.points-rodage [data-niveau="grave"] .niveau { color: var(--danger); }
+.points-rodage [data-niveau="attention"] .niveau { color: var(--attention); }
+.points-rodage [data-niveau="info"] .niveau { color: var(--texte-2); }
+.rapport-rodage .table-defile { overflow-x: auto; }
+.table-paliers, .table-montees { font-size: 12.5px; }
+.table-paliers th, .table-paliers td, .table-montees th, .table-montees td { padding: 4px 6px; }
+.table-paliers td, .table-montees td, .table-paliers tbody th, .table-montees tbody th { white-space: nowrap; }
+.table-paliers thead th, .table-montees thead th { vertical-align: bottom; }
+.rapport-rodage tr.groupe th { padding-top: 10px; font-weight: 600; color: var(--texte); }
+.rapport-rodage td .sous { display: block; font-size: 11.5px; color: var(--texte-2); }
+.rapport-rodage .lien { border: 0; background: none; padding: 0; color: var(--texte); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.rapport-rodage .pastille { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+.rapport-rodage .pastille.p1 { background: var(--zone-1); }
+.rapport-rodage .pastille.p2 { background: var(--zone-2); }
+.rapport-rodage .hors-lot { color: var(--attention); font-weight: 600; }
 @media (forced-colors: active) {
   .courbe-rodage .trou { fill: GrayText; }
+  .courbe-rodage .curseur { stroke: CanvasText; }
+  .courbe-rodage .repere line, .courbe-rodage .repere circle, .courbe-rodage .marque { stroke: Highlight; fill: Highlight; }
+  .courbe-rodage .etat, .courbe-rodage .bande { forced-color-adjust: none; }
+  .point-rodage[aria-pressed="true"] { outline: 2px solid Highlight; }
 }
 
 @media print {

@@ -14,7 +14,7 @@
      node construire-demo.js && node test-accessibilite.js
    ============================================================================= */
 
-/* global App, Atelier, axe, localStorage, document, Event */
+/* global App, Atelier, axe, localStorage, document, Event, PointerEvent */
 const path = require('path');
 const fs = require('fs');
 const { servirApp } = require('./servir-app');
@@ -102,6 +102,35 @@ const ECRANS_ATELIER = [
   ['accueil', () => {}],
   ['nouveau socle', () => document.querySelector('[data-action="nouveau"]').click()],
   ['rodage', () => Atelier.choisir('terraB2C3D4')],
+  // Le rapport de rodage détaillé, tel que le serveur le rend (courbe, points à
+  // vérifier, paliers, montées, plaque), puis sa bulle au survol et un point choisi.
+  ['rapport de rodage détaillé', () => {
+    const t0 = Math.floor(Date.now() / 60000) * 60 - 6 * 3600, ms = x => x * 1000;
+    const points = [];
+    for (let i = 0; i < 360; i++) points.push([t0 + i * 60, 3200 + Math.round(30 * Math.sin(i / 9)), 3200, 2800 + Math.round(20 * Math.cos(i / 7)), 2800, 35, 25, 35, 25, 0, 0, -61, 170000, i * 60]);
+    const zone = (n, c) => ({ zone: n, points: 360, miseEnTemperatureMin: 12, dansTolerance: 99.2, depassementMax: 0.3, sousConsigneMax: 0.3, ecartMoyen: 0.12, biais: 0.02, ecartType: 0.15,
+      regimeMin: 340, transitionMin: 20, horsTolerance: { episodes: 1, minutes: 3, plusLongueMin: 3 }, min: c - 0.4, max: c + 0.4, moyenne: c, chauffeMoyenne: 30, demandeMoyenne: 30,
+      chauffeRegime: 30, sansChauffeMin: 0, sansChauffeMax: null, aFondMin: 0, aFondManqueMax: null, alertesMin: { defaut: 0, tropChaud: 0, derive: 0 }, plaque: { appris: n === 1, gain: 15.2, retard: 41 },
+      etats: [[ms(t0), ms(t0 + 1200), 'T'], [ms(t0 + 1200), ms(t0 + 9000), 'R'], [ms(t0 + 9000), ms(t0 + 9180), 'H'], [ms(t0 + 9180), ms(t0 + 14000), 'R'], [ms(t0 + 14000), ms(t0 + 15000), 'A'], [ms(t0 + 15000), ms(t0 + 21600), 'R']],
+      paliers: [{ de: ms(t0), a: ms(t0 + 21600), consigne: c, nom: null, minutes: 360, points: 360, regimeMin: 340, transitionMin: 20, horsTenueMin: 0, dansTolerance: 99.2, ecartMoyen: 0.12,
+        biais: 0.02, ecartType: 0.15, min: c - 0.4, max: c + 0.4, depassementMax: 0.3, sousConsigneMax: 0.3, chauffe: 30, demande: 30 }],
+      transitions: [{ type: 'demarrage', de: ms(t0), depuis: 22, vers: c, sens: 'montee', rampeMin: 0, atteinte: true, arriveeMin: 12, retardMin: null, arrivee: ms(t0 + 720), vitesse: 0.8,
+        depassement: 0.2, suiviMoyen: null, suiviMax: null, nom: null }] });
+    const rapport = { t: ms(t0 + 21600), debut: ms(t0), fin: ms(t0 + 21600), minutes: 360, seuils: { tolerance: 0.5, dansTolerance: 95, depassement: 1, couverture: 95, miseEnTemperatureMin: 90 },
+      couverture: 100, sansDonneesMin: 0, trous: [], trousTotal: 0, zones: [zone(1, 32), zone(2, 28)], redemarrages: 0, horsLigne: 1, coupures: 0, rssi: { min: -64, moyenne: -61 },
+      memoireMin: 168000, pointsResume: { grave: 1, attention: 1, info: 1 }, pointsTotal: 3, problemes: [],
+      points: [{ t: ms(t0 + 9000), de: ms(t0 + 9000), a: ms(t0 + 9180), zone: 1, niveau: 'grave', genre: 'tolerance', texte: 'zone 1 : 3 min hors de ±0,5 °C, jusqu\'à +1,2 °C (consigne 32 °C)' },
+        { t: ms(t0 + 12000), zone: null, niveau: 'attention', genre: 'evenement', texte: 'hors ligne pendant 4 min' },
+        { t: ms(t0 + 15000), zone: null, niveau: 'info', genre: 'evenement', texte: 'mise à jour 3.6.1 : ok' }],
+      evenements: [{ t: ms(t0 + 12000), type: 'hors ligne', texte: 'hors ligne' }, { t: ms(t0 + 12240), type: 'en ligne', texte: 'de retour en ligne' }] };
+    Atelier._rodagesServeur().set('terraB2C3D4', { rapport, points, pas: 60, debut: t0, fin: t0 + 21600, charge: Date.now(), enCours: false });
+    Atelier.choisir('terraB2C3D4');
+  }],
+  ['rapport de rodage, survol et point choisi', () => {
+    const zone = document.querySelector('#fiche .rapport-rodage .zone-graphe'), r = zone.querySelector('svg').getBoundingClientRect();
+    document.querySelector('#fiche .points-rodage [data-niveau="grave"] button').click();
+    zone.dispatchEvent(new PointerEvent('pointermove', { clientX: r.left + r.width * 0.4, bubbles: true }));
+  }],
   ['sondes en échec', () => Atelier.choisir('terraC3D4E5')],
   ['étiquette', () => Atelier.choisir('terraA1B2C3')],
   ['réglages', () => document.querySelector('[data-action="reglages"]').click()],

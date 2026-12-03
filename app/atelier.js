@@ -1737,11 +1737,8 @@
   // Un socle qui chauffe nettement moins (ou plus) vite que le reste du lot :
   // tapis faible, sonde mal plaquée, plaque d'une autre série. Signalé, pas refusé.
   function ecartDuLot(rec, z, pente) {
-    const t = pentesDuLot(rec, z);
-    if (t.length < LOT_MIN || !(pente > 0)) return null;
-    const m = mediane(t);
-    if (pente >= m * LOT_BAS && pente <= m * LOT_HAUT) return null;
-    return { mediane: Math.round(m * 100) / 100, n: t.length, sens: pente < m ? 'lent' : 'rapide' };
+    const e = horsDuLot(pente, pentesDuLot(rec, z));
+    return e && { mediane: e.mediane, n: e.n, sens: e.sens === 'bas' ? 'lent' : 'rapide' };
   }
 
   async function essais(rec) {
@@ -2917,10 +2914,12 @@
     ];
   }
 
-  // Le rodage vu du serveur : son rapport chiffré (en cours, ou final dans la
-  // fiche) et la courbe des mesures qu'il a gardées. Relu chaque minute pour la
-  // fiche ouverte, tant que le rodage court.
-  const rodagesServeur = new Map();        // id -> { rapport, points, pas, charge, enCours }
+  // Le rodage vu du serveur : son rapport (en cours, ou final) et les mesures
+  // qu'il a gardées, minute par minute. Le rapport détaillé — paliers,
+  // montées et descentes, points à vérifier datés, plaque apprise — vient de
+  // la route du rodage ; la fiche n'en garde que la synthèse (verdict). Relu
+  // chaque minute pour la fiche ouverte, tant que le rodage court.
+  const rodagesServeur = new Map();        // id -> { rapport, points, pas, debut, fin, charge, enCours }
   function besoinRodageServeur(rec) {
     if (!partage.actif || !rec.rodage || (rec.rodage.verdict && rec.rodage.verdict.passe) || rec.liaison === 'aucune') return false;
     const c = rodagesServeur.get(rec.id);
@@ -2928,15 +2927,20 @@
     if (!c) return true;
     return !rec.rodage.verdict && Date.now() - c.charge > 60000;
   }
+  // Les bornes du rodage (secondes) : jusqu'au verdict, ou jusqu'à maintenant.
+  function bornesRodage(rec) {
+    return [Math.floor(rec.rodage.debut / 1000),
+      Math.floor((rec.rodage.verdict ? Math.min(rec.rodage.fin, rec.rodage.verdict.t || rec.rodage.fin) : Date.now()) / 1000)];
+  }
   async function chargerRodageServeur(rec) {
     const base = serveurRegistre(), jeton = authServeur();
     if (!base || !jeton) return;
     const avant = rodagesServeur.get(rec.id);
     rodagesServeur.set(rec.id, { ...(avant || { rapport: null, points: [], pas: 60 }), enCours: true, charge: Date.now() });
     try {
-      const debut = Math.floor(rec.rodage.debut / 1000);
-      const fin = Math.floor((rec.rodage.verdict ? Math.min(rec.rodage.fin, rec.rodage.verdict.t || rec.rodage.fin) : Date.now()) / 1000);
-      const pas = Math.max(60, Math.ceil((fin - debut) / 720 / 60) * 60);
+      const [debut, fin] = bornesRodage(rec);
+      // 4 800 points au plus : une mesure par minute jusqu'à trois jours de rodage.
+      const pas = Math.max(60, Math.ceil((fin - debut) / 4800 / 60) * 60);
       const [r, hist] = await Promise.all([appelServeur(base, `/api/atelier/socles/${rec.id}/rodage`, { jeton }),
         appelServeur(base, `/api/atelier/socles/${rec.id}/historique?depuis=${debut}&jusqua=${fin}&pas=${pas}`, { jeton })]);
       rodagesServeur.set(rec.id, { rapport: r.ok ? r.d.rapport || null : null, points: hist.ok && Array.isArray(hist.d.points) ? hist.d.points : [],
@@ -2947,42 +2951,588 @@
     invalider();
   }
   const virgule = (v, n = 1) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '—' : Number(v).toFixed(n).replace('.', ','));
-  // Températures et consignes des deux zones pendant le rodage.
-  function courbeRodage(c) {
-    const pts = c.points, L = 640, H = 190, mg = 34, md = 6, mh = 8, mb = 22;
-    const vals = pts.flatMap(p => [p[1], p[2], p[3], p[4]]).filter(v => v !== null && v !== undefined).map(v => v / 100);
-    if (pts.length < 2 || !vals.length) return null;
-    const de = c.debut, a = Math.max(c.fin, de + 60);         // la fenêtre demandée au serveur
-    const min = Math.floor(Math.min(...vals) - 0.5), max = Math.max(Math.ceil(Math.max(...vals) + 0.5), Math.floor(Math.min(...vals) - 0.5) + 2);
-    const x = t => mg + (L - mg - md) * (t - de) / (a - de), y = v => mh + (H - mh - mb) * (max - v) / (max - min);
-    const ecart = Math.max(300, 3 * c.pas);
-    const g = s('svg', { viewBox: `0 0 ${L} ${H}`, class: 'courbe-rodage', role: 'img',
-      'aria-label': `Rodage : températures de ${virgule(Math.min(...vals))} à ${virgule(Math.max(...vals))} °C, du ${dateCourte(de * 1000)} au ${dateCourte(a * 1000)}` });
-    const pasY = max - min <= 6 ? 1 : max - min <= 14 ? 2 : 5;
-    for (let v = Math.ceil(min / pasY) * pasY; v <= max; v += pasY) {
-      g.append(s('line', { class: 'grille', x1: mg, x2: L - md, y1: y(v).toFixed(1), y2: y(v).toFixed(1) }), s('text', { class: 'axe', x: mg - 4, y: (y(v) + 3).toFixed(1), 'text-anchor': 'end' }, `${v}°`));
-    }
-    for (let i = 0; i <= 4; i++) {
-      const t = de + (a - de) * i / 4;
-      g.append(s('text', { class: 'axe', x: x(t).toFixed(1), y: H - 6, 'text-anchor': i === 0 ? 'start' : i === 4 ? 'end' : 'middle' },
-        new Date(t * 1000).toLocaleString('fr-FR', a - de > 2 * 86400 ? { day: '2-digit', month: '2-digit' } : { hour: '2-digit', minute: '2-digit' })));
-    }
-    let prec = de;
-    for (const p of pts) { if (p[0] - prec > ecart) g.append(s('rect', { class: 'trou', x: x(prec).toFixed(1), y: mh, width: (x(p[0]) - x(prec)).toFixed(1), height: H - mh - mb })); prec = p[0]; }
-    for (const [col, cls] of [[2, 'c1'], [4, 'c2'], [1, 'z1'], [3, 'z2']]) {
-      let seg = [], t0 = null;
-      const finir = () => { if (seg.length > 1) g.append(s('polyline', { class: cls, points: seg.join(' ') })); seg = []; };
-      for (const p of pts) {
-        if (p[col] === null || p[col] === undefined) { finir(); t0 = null; continue; }
-        if (t0 !== null && p[0] - t0 > ecart) finir();
-        seg.push(`${x(p[0]).toFixed(1)},${y(p[col] / 100).toFixed(1)}`);
-        t0 = p[0];
-      }
-      finir();
-    }
-    return h('div', { class: 'cadre-rodage' }, g,
-      h('p', { class: 'legende-rodage' }, h('span', { class: 'l-z1' }, 'zone 1'), h('span', { class: 'l-z2' }, 'zone 2'), h('span', { class: 'l-c' }, 'consignes (pointillés)'), h('span', { class: 'l-trou' }, 'sans mesures')));
+  const signeDe = (v, n = 2) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '—' : `${v < 0 ? '−' : '+'}${virgule(Math.abs(v), n)}`);
+  const definie = v => v !== null && v !== undefined;
+  const heureDe = ms => { const d = new Date(ms); return `${deux(d.getHours())}:${deux(d.getMinutes())}`; };
+  // La fin d'une période : l'heure seule le même jour, la date sinon.
+  const finDe = (de, a) => (new Date(de).toDateString() === new Date(a).toDateString() ? heureDe(a) : dateCourte(a));
+  const mouvementReduit = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+  // ------------------------------------------------- rapport de rodage détaillé
+  // Comme le tableau de bord tiré du CSV d'un socle : la courbe des deux zones
+  // (températures, consignes, bande de tolérance, états minute par minute,
+  // part de chauffe, événements), qu'on zoome et qu'on lit au survol ou au
+  // clavier ; les points à vérifier, datés — un clic amène la courbe à leur
+  // moment ; les chiffres en régime de chaque palier ; les montées et les
+  // descentes ; la plaque apprise, comparée au reste du lot.
+  const ETATS_RODAGE = { R: 'en régime, dans la tolérance', H: 'en régime, hors de la tolérance', T: 'en route vers sa consigne', A: 'plus chaude sans chauffer', F: 'en dessous, tapis à fond' };
+  const nomEtat = code => ETATS_RODAGE[code] || code;
+  const NIVEAUX_RODAGE = { grave: 'Grave', attention: 'À surveiller', info: 'Pour information' };
+  const PERIODES_RODAGE = [['24h', '24 h', 86400], ['6h', '6 h', 21600], ['1h', '1 h', 3600]];
+  const ALERTES_RODAGE = ['', 'en défaut', 'trop chaud', 'dérive'];
+  const COURBE = { L: 960, H: 318, mg: 46, md: 10, mh: 16, yb: 252 };      // cadre de la courbe, en unités du viewBox
+  const ZOOM_MIN_S = 900;                                                   // un quart d'heure au plus serré
+  // La vue du rapport (fenêtre de la courbe, curseur, point choisi, filtre)
+  // survit aux redessins de la fiche, à chaque mesure : l'élément aussi, tant
+  // que les données ne changent pas.
+  const vuesRodage = new Map();
+  function vueRodage(id) {
+    let v = vuesRodage.get(id);
+    if (!v) { v = { el: null, cle: '', fenetre: null, curseur: null, clavier: false, epingle: false, choisi: -1, filtre: 'tout', liste: [], donnees: null }; vuesRodage.set(id, v); }
+    return v;
   }
+  function pointProche(pts, t) {
+    let a = 0, b = pts.length - 1;
+    while (b - a > 1) { const m = (a + b) >> 1; if (pts[m][0] < t) a = m; else b = m; }
+    return Math.abs(pts[a][0] - t) <= Math.abs(pts[b][0] - t) ? a : b;
+  }
+  // Les morceaux continus d'une colonne (sans trou ni valeur absente), deux points au moins.
+  function morceaux(pts, col, ecart) {
+    const r = [];
+    let m = [], t0 = null;
+    for (const p of pts) {
+      if (!definie(p[col]) || (t0 !== null && p[0] - t0 > ecart)) { if (m.length > 1) r.push(m); m = []; }
+      if (definie(p[col])) { m.push(p); t0 = p[0]; } else t0 = null;
+    }
+    if (m.length > 1) r.push(m);
+    return r;
+  }
+
+  // Ce que le reste du lot a mesuré pour une zone (rapports gardés au verdict).
+  function valeursDuLot(rec, z, f) {
+    return Object.values(reg.socles).filter(x => x.id !== rec.id && x.lot === rec.lot && x.rodage && x.rodage.rapport && Array.isArray(x.rodage.rapport.zones))
+      .map(x => f(x.rodage.rapport.zones[z - 1] || {})).filter(v => typeof v === 'number' && Number.isFinite(v)).sort((a, b) => a - b);
+  }
+  // Une valeur nettement hors du lot (LOT_MIN autres socles au moins) : signalée, pas refusée.
+  function horsDuLot(v, t) {
+    if (t.length < LOT_MIN || !(v > 0)) return null;
+    const m = mediane(t);
+    if (v >= m * LOT_BAS && v <= m * LOT_HAUT) return null;
+    return { mediane: Math.round(m * 100) / 100, n: t.length, sens: v < m ? 'bas' : 'haut' };
+  }
+  // La plaque apprise et le régime de ce socle, comparés au reste du lot.
+  function comparaisonLot(rec, r) {
+    const tol = virgule((r.seuils || {}).tolerance);
+    return [1, 2].map(z => {
+      const zr = (r.zones || [])[z - 1] || {}, pl = zr.plaque || null;
+      const apprise = x => !!x.plaque && x.plaque.appris !== false;
+      const essai = (rec.chauffe || []).find(c => c.zone === z && c.ok && c.pente > 0);
+      const nombre = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+      const lignes = [
+        { cle: 'gain', nom: 'Vitesse de chauffe de la plaque', unite: '°C/min', dec: 1, valeur: pl && apprise(zr) ? nombre(pl.gain) : null,
+          lot: valeursDuLot(rec, z, x => (apprise(x) ? x.plaque.gain : null)), conseil: { bas: 'tapis faible ou mal plaqué, plaque d\'une autre série ?', haut: 'plaque plus légère, ou sonde trop près du tapis ?' } },
+        { cle: 'retard', nom: 'Retard de la sonde', unite: 's', dec: 0, valeur: pl && apprise(zr) ? nombre(pl.retard) : null,
+          lot: valeursDuLot(rec, z, x => (apprise(x) ? x.plaque.retard : null)), conseil: { bas: 'sonde tout contre le tapis ?', haut: 'sonde mal plaquée, ou loin du tapis ?' } },
+        { cle: 'pente', nom: 'Pente à l\'essai de chauffe', unite: '°C/min', dec: 2, valeur: essai ? essai.pente : null, lot: pentesDuLot(rec, z),
+          conseil: { bas: 'tapis faible, sonde mal plaquée ?', haut: 'plaque d\'une autre série ?' } },
+        { cle: 'chauffe', nom: 'Chauffe en régime', unite: '% du temps', dec: 0, valeur: nombre(zr.chauffeRegime), lot: valeursDuLot(rec, z, x => x.chauffeRegime),
+          conseil: { bas: 'zone chauffée d\'ailleurs ?', haut: 'tapis faible, ou pertes (isolation, courant d\'air) ?' } },
+        { cle: 'tenue', nom: `Tenue à ±${tol} °C`, unite: '%', dec: 1, valeur: nombre(zr.dansTolerance), lot: valeursDuLot(rec, z, x => x.dansTolerance), conseil: null }
+      ];
+      for (const l of lignes) l.ecart = l.conseil ? horsDuLot(l.valeur, l.lot) : null;
+      return { zone: z, appris: pl ? pl.appris : null, lignes };
+    });
+  }
+  // Les écarts au lot, comme des points à vérifier (à la fin du rodage).
+  function pointsDuLot(rec, r) {
+    const fin = r.fin || Date.now();
+    return comparaisonLot(rec, r).flatMap(c => c.lignes.filter(l => l.ecart).map(l => ({ t: fin, zone: c.zone, niveau: 'attention', genre: 'lot',
+      texte: `zone ${c.zone} : ${l.nom.toLowerCase()} ${virgule(l.valeur, l.dec)} ${l.unite}, nettement ${l.ecart.sens === 'bas' ? 'sous' : 'au-dessus de'} la médiane du lot (${virgule(l.ecart.mediane, l.dec)}, ${l.ecart.n} socles) : ${l.conseil[l.ecart.sens]}` })));
+  }
+  // Les points du serveur et ceux du lot, dans l'ordre du temps.
+  function pointsRodage(rec, r) {
+    if (!r) return [];
+    return [...(Array.isArray(r.points) ? r.points : []), ...pointsDuLot(rec, r)].sort((a, b) => a.t - b.t);
+  }
+  // Ce qui, ailleurs que dans les données du rodage, change le rapport : le lot, les essais.
+  const signatureLot = rec => Object.values(reg.socles).filter(x => x.lot === rec.lot && x.id !== rec.id && x.rodage && x.rodage.rapport)
+    .map(x => `${x.id}:${x.rodage.rapport.t}`).join(',') + '|' + (rec.chauffe || []).map(c => c.pente).join(',');
+
+  function blocRodageServeur(rec) {
+    if (besoinRodageServeur(rec)) chargerRodageServeur(rec);
+    const c = rodagesServeur.get(rec.id);
+    // Le rapport détaillé du serveur, sinon la synthèse gardée dans la fiche.
+    const rapport = (c && c.rapport) || (rec.rodage && rec.rodage.rapport) || null;
+    // Une courbe s'il y a au moins deux minutes, et une température quelque part.
+    const courbe = !!(c && c.points && c.points.length > 1 && c.points.some(p => definie(p[1]) || definie(p[3])));
+    if (!rapport && !courbe) return null;
+    const v = vueRodage(rec.id);
+    const cle = [c ? c.charge : 0, rapport ? rapport.t : 0, rec.rodage.verdict ? 1 : 0, signatureLot(rec)].join('|');
+    if (v.el && v.cle === cle) return v.el;
+    // Une fiche à la fois : les rapports des autres socles ne gardent que leur vue (fenêtre, point, filtre).
+    for (const [id, x] of vuesRodage) if (id !== rec.id) Object.assign(x, { el: null, cle: '', zone: null, svg: null, bulle: null, barre: null, listeEl: null, filtresEl: null, donnees: null });
+    v.cle = cle;
+    return construireRapport(rec, courbe ? c : null, rapport, v);
+  }
+
+  function construireRapport(rec, c, rapport, v) {
+    v.liste = pointsRodage(rec, rapport);
+    if (v.choisi >= v.liste.length) v.choisi = -1;
+    v.donnees = c ? { rec, pts: c.points, pas: c.pas, de0: c.debut, a0: Math.max(c.fin, c.debut + 60), rapport: rapport || {}, liste: v.liste } : null;
+    if (v.donnees && v.fenetre && (v.fenetre.de < v.donnees.de0 || v.fenetre.a > v.donnees.a0)) v.fenetre = null;
+    v.listeEl = v.filtresEl = v.zone = v.svg = null;
+    const detaille = !!(rapport && Array.isArray(rapport.points));
+    v.el = h('div', { class: 'rapport-rodage' },
+      h('h4', {}, rec.rodage && rec.rodage.verdict ? 'Rapport de rodage' : 'Rodage en direct (mesures gardées par le serveur)'),
+      rapport ? resumeRodage(rapport, v.liste) : null,
+      c ? blocCourbe(rec, v) : null,
+      detaille || v.liste.length ? blocPoints(rec, v, rapport) : null,
+      rapport ? tablePaliers(rec, rapport) : null,
+      rapport ? tableMontees(rec, rapport) : null,
+      rapport ? tablePlaque(rec, rapport) : null,
+      rapport ? h('h5', {}, 'Synthèse') : null,
+      rapport ? tableRapport(rapport) : null,
+      h('div', { class: 'boutons' },
+        rapport ? bouton('Rapport détaillé (JSON)', 'rodage-json', { 'data-id': rec.id }, 'btn btn-fantome btn-petit') : null,
+        c ? bouton('Mesures du rodage (CSV, à la minute)', 'rodage-csv', { 'data-id': rec.id }, 'btn btn-fantome btn-petit') : null));
+    if (c) { dessinerCourbe(v); brancherCourbe(v); }
+    majListe(v);
+    return v.el;
+  }
+
+  // En tête : la tenue de chaque zone en régime et le compte des points à vérifier.
+  function resumeRodage(r, liste) {
+    const tol = virgule((r.seuils || {}).tolerance);
+    const zones = (r.zones || []).filter(z => z && z.points).map(z => `Zone ${z.zone} : à ±${tol} °C ${z.dansTolerance === null ? '—' : `${virgule(z.dansTolerance)} %`} du temps en régime`
+      + (definie(z.ecartType) ? ` (écart-type ${virgule(z.ecartType, 2)} °C, biais ${signeDe(z.biais)} °C)` : '')
+      + (z.depassementMax === null ? '' : `, ${signeDe(z.depassementMax)} °C au plus au-dessus`) + '.');
+    const n = { grave: 0, attention: 0, info: 0, ...(r.pointsResume || {}) };
+    if (Array.isArray(r.points)) for (const p of liste) if (p.genre === 'lot') n.attention++;
+    const compte = [n.grave ? `${n.grave} grave${n.grave > 1 ? 's' : ''}` : '', n.attention ? `${n.attention} à surveiller` : '', n.info ? `${n.info} pour information` : ''].filter(Boolean);
+    return h('div', { class: 'resume-rodage' }, zones.map(t => h('p', {}, t)),
+      r.pointsResume ? h('p', { class: compte.length && n.grave ? 'erreur-code' : 'discret' }, compte.length ? `Points à vérifier : ${compte.join(', ')}.` : 'Aucun point à vérifier.') : null);
+  }
+
+  function blocCourbe(rec, v) {
+    const d = v.donnees, total = d.a0 - d.de0;
+    v.barre = h('div', { class: 'filtres barre-courbe', role: 'group', 'aria-label': 'Période affichée' },
+      bouton('Tout le rodage', 'rodage-vue', { 'data-id': rec.id, 'data-vue': 'tout', id: `ro-${rec.id}-tout`, 'aria-pressed': 'true' }, ''),
+      PERIODES_RODAGE.filter(([, , duree]) => duree < total).map(([k, lib]) => bouton(lib, 'rodage-vue', { 'data-id': rec.id, 'data-vue': k, id: `ro-${rec.id}-${k}`, 'aria-pressed': 'false' }, '')));
+    v.zone = h('div', { class: 'zone-graphe', id: `ro-${rec.id}-courbe`, tabindex: '0', role: 'group',
+      'aria-label': 'Courbe du rodage. Flèches gauche et droite : minute par minute ; page précédente et suivante : heure par heure ; début et fin : bords de la vue ; plus et moins : zoomer ; zéro : tout le rodage ; Échap : sans curseur.' });
+    v.bulle = h('div', { class: 'bulle-graphe', 'aria-live': 'polite', hidden: true });
+    v.zone.append(v.bulle);
+    return h('div', { class: 'courbe-bloc' }, v.barre,
+      h('p', { class: 'discret aide-courbe' }, 'Molette : zoomer ; glisser : se déplacer ; double-clic : tout le rodage. Survol ou flèches du clavier : les valeurs exactes, minute par minute.'),
+      v.zone, h('p', { class: 'legende-rodage' },
+        h('span', { class: 'l-z1' }, 'zone 1'), h('span', { class: 'l-z2' }, 'zone 2'), h('span', { class: 'l-c' }, 'consignes (pointillés)'),
+        h('span', { class: 'l-bande' }, `tolérance (±${virgule((d.rapport.seuils || {}).tolerance || 0.5)} °C)`),
+        h('span', { class: 'l-etat-R' }, 'en régime'), h('span', { class: 'l-etat-H' }, 'hors tolérance'), h('span', { class: 'l-etat-T' }, 'en route'),
+        h('span', { class: 'l-etat-A' }, 'chaude sans chauffer'), h('span', { class: 'l-etat-F' }, 'tapis à fond'),
+        h('span', { class: 'l-h' }, 'tapis alimenté (part du temps)'), h('span', { class: 'l-repere' }, 'événement'), h('span', { class: 'l-marque' }, 'point à vérifier'),
+        h('span', { class: 'l-trou' }, 'sans mesures')));
+  }
+  const fenetreRodage = v => (v.fenetre ? [v.fenetre.de, v.fenetre.a] : [v.donnees.de0, v.donnees.a0]);
+
+  // La courbe de la fenêtre : redessinée à chaque zoom ou déplacement, sans toucher au reste de la fiche.
+  function dessinerCourbe(v) {
+    const d = v.donnees, { L, H, mg, md, mh, yb } = COURBE, id = d.rec.id;
+    const [de, a] = fenetreRodage(v);
+    const pts = d.pts;
+    let i0 = pointProche(pts, de), i1 = pointProche(pts, a);
+    if (pts[i0][0] > de && i0 > 0) i0--;
+    if (pts[i1][0] < a && i1 < pts.length - 1) i1++;
+    const vis = pts.slice(i0, i1 + 1);
+    const tol = Number((d.rapport.seuils || {}).tolerance) || 0.5;
+    const vals = [];
+    for (const p of vis) for (const k of [1, 2, 3, 4]) if (definie(p[k])) vals.push(p[k] / 100);
+    const min = Math.floor((vals.length ? Math.min(...vals) : 20) - tol - 0.2);
+    let max = Math.ceil((vals.length ? Math.max(...vals) : 30) + tol + 0.2);
+    if (max - min < 2) max = min + 2;
+    const x = t => mg + (L - mg - md) * (t - de) / (a - de);
+    const y = val => mh + (yb - mh) * (max - val) / (max - min);
+    const svg = s('svg', { viewBox: `0 0 ${L} ${H}`, class: 'courbe-rodage', role: 'img' });
+    const clip = `ro-clip-${id}`;
+    svg.append(s('defs', {}, s('clipPath', { id: clip }, s('rect', { x: mg, y: 0, width: L - mg - md, height: H }))));
+    // Grille, degrés et heures.
+    const pasY = max - min <= 3 ? 0.5 : max - min <= 6 ? 1 : max - min <= 14 ? 2 : 5;
+    for (let val = Math.ceil(min / pasY) * pasY; val <= max; val += pasY) {
+      svg.append(s('line', { class: 'grille', x1: mg, x2: L - md, y1: y(val).toFixed(1), y2: y(val).toFixed(1) }),
+        s('text', { class: 'axe', x: mg - 6, y: (y(val) + 3.5).toFixed(1), 'text-anchor': 'end' }, `${virgule(val, pasY < 1 ? 1 : 0)}°`));
+    }
+    const decal = -new Date(de * 1000).getTimezoneOffset() * 60;
+    const pasT = [300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200].find(p => (a - de) / p <= 8) || 86400 * Math.ceil((a - de) / 86400 / 8);
+    for (let t = Math.ceil((de + decal) / pasT) * pasT - decal; t <= a; t += pasT) {
+      const dt = new Date(t * 1000), minuit = (t + decal) % 86400 === 0;
+      svg.append(s('line', { class: 'grille', x1: x(t).toFixed(1), x2: x(t).toFixed(1), y1: mh, y2: yb }),
+        s('text', { class: 'axe', x: x(t).toFixed(1), y: yb + 13, 'text-anchor': 'middle' },
+          minuit || pasT >= 43200 ? `${deux(dt.getDate())}/${deux(dt.getMonth() + 1)}${minuit ? '' : ` ${heureDe(t * 1000)}`}` : heureDe(t * 1000)));
+    }
+    const plot = s('g', { 'clip-path': `url(#${clip})` });
+    svg.append(plot);
+    // Sans mesures : plus de trois pas (cinq minutes au moins) sans point.
+    const ecart = Math.max(300, 3 * d.pas);
+    const trou = (t0, t1) => plot.append(s('rect', { class: 'trou', x: x(t0).toFixed(1), y: mh, width: Math.max(1, x(t1) - x(t0)).toFixed(1), height: yb - mh },
+      s('title', {}, `Pas de mesures du ${dateCourte(t0 * 1000)} au ${dateCourte(t1 * 1000)} (${duree((t1 - t0) * 1000)})`)));
+    let prec = Math.max(de, d.de0);
+    for (const p of vis) { if (p[0] - prec > ecart) trou(prec, p[0]); prec = Math.max(prec, p[0]); }
+    if (Math.min(a, d.a0) - prec > ecart) trou(prec, Math.min(a, d.a0));
+    // Le point choisi dans la liste : sa période, ou son instant.
+    const choisi = v.choisi >= 0 ? v.liste[v.choisi] : null;
+    if (choisi) {
+      const t0 = (choisi.de || choisi.t) / 1000, t1 = (choisi.a || choisi.t) / 1000;
+      if (t1 > t0) plot.append(s('rect', { class: 'selection', x: x(Math.max(de, t0)).toFixed(1), y: mh, width: Math.max(1, x(Math.min(a, t1)) - x(Math.max(de, t0))).toFixed(1), height: yb - mh }));
+      else plot.append(s('line', { class: 'selection-ligne', x1: x(t0).toFixed(1), x2: x(t0).toFixed(1), y1: mh, y2: yb }));
+    }
+    // Bande de tolérance autour de chaque consigne, consignes, températures.
+    for (const [ci, cls] of [[2, 'b1'], [4, 'b2']]) {
+      for (const m of morceaux(vis, ci, ecart)) {
+        const haut = m.map(p => `${x(p[0]).toFixed(1)},${y(p[ci] / 100 + tol).toFixed(1)}`);
+        const bas = m.slice().reverse().map(p => `${x(p[0]).toFixed(1)},${y(p[ci] / 100 - tol).toFixed(1)}`);
+        plot.append(s('polygon', { class: `bande ${cls}`, points: haut.concat(bas).join(' ') }));
+      }
+    }
+    for (const [col, cls] of [[2, 'c1'], [4, 'c2'], [1, 'z1'], [3, 'z2']]) {
+      for (const m of morceaux(vis, col, ecart)) plot.append(s('polyline', { class: cls, points: m.map(p => `${x(p[0]).toFixed(1)},${y(p[col] / 100).toFixed(1)}`).join(' ') }));
+    }
+    // Événements notés par le serveur.
+    for (const e of d.rapport.evenements || []) {
+      const t = e.t / 1000;
+      if (t < de || t > a) continue;
+      const xe = x(t).toFixed(1);
+      plot.append(s('g', { class: `repere repere-${String(e.type).replace(/[^a-z]/g, '-')}` }, s('line', { x1: xe, x2: xe, y1: mh, y2: yb }),
+        s('circle', { cx: xe, cy: mh + 4, r: 3.5 }), s('title', {}, `${e.texte} — ${dateCourte(e.t)}`)));
+    }
+    // Sous la courbe, par zone : son état minute par minute, puis la part de chauffe.
+    const rangs = [[yb + 22, yb + 30], [yb + 44, yb + 52]];
+    const largeur = Math.max(2, (L - mg - md) * d.pas / (a - de));
+    const nb = Math.ceil((L - mg - md) / largeur);
+    [0, 1].forEach(z => {
+      svg.append(s('text', { class: 'axe', x: mg - 6, y: rangs[z][0] + 11, 'text-anchor': 'end' }, `z${z + 1}`));
+      const zr = (d.rapport.zones || [])[z];
+      for (const [e0, e1, code] of zr && Array.isArray(zr.etats) ? zr.etats : []) {
+        const t0 = Math.max(de, e0 / 1000), t1 = Math.min(a, e1 / 1000);
+        if (t1 <= t0) continue;
+        svg.append(s('rect', { class: `etat etat-${code}`, x: x(t0).toFixed(1), y: rangs[z][0], width: Math.max(0.6, x(t1) - x(t0)).toFixed(1), height: 6 },
+          s('title', {}, `Zone ${z + 1}, ${nomEtat(code)} : ${dateCourte(t0 * 1000)} → ${finDe(t0 * 1000, t1 * 1000)}`)));
+      }
+      const somme = new Array(nb).fill(0), compte = new Array(nb).fill(0);
+      for (const p of vis) {
+        if (!definie(p[7 + z]) || p[0] < de || p[0] >= a) continue;
+        const k = Math.min(nb - 1, Math.floor((x(p[0]) - mg) / largeur));
+        somme[k] += p[7 + z]; compte[k]++;
+      }
+      for (let k = 0; k < nb; k++) {
+        if (somme[k] > 0) svg.append(s('rect', { class: `h${z + 1}`, x: (mg + k * largeur).toFixed(1), y: rangs[z][1], width: largeur.toFixed(1), height: 6, opacity: (0.2 + 0.8 * somme[k] / compte[k] / 100).toFixed(2) }));
+      }
+    });
+    // Les points à vérifier, en repères au-dessus de la courbe (un clic : ce point).
+    v.liste.forEach((p, i) => {
+      const t = p.t / 1000;
+      if (t < de || t > a) return;
+      const xp = x(t);
+      svg.append(s('path', { class: `marque marque-${p.niveau}${i === v.choisi ? ' choisie' : ''}`, 'data-i': i, d: `M${(xp - 5).toFixed(1)},2 L${(xp + 5).toFixed(1)},2 L${xp.toFixed(1)},${mh - 3} Z` },
+        s('title', {}, `${NIVEAUX_RODAGE[p.niveau]} — ${dateCourte(p.t)} : ${p.texte}`)));
+    });
+    const dansVue = vis.filter(p => p[0] >= de && p[0] <= a);
+    const bornes = col => { const t = dansVue.map(p => p[col]).filter(definie); return t.length ? `de ${virgule(Math.min(...t) / 100)} à ${virgule(Math.max(...t) / 100)} °C` : 'sans mesure'; };
+    svg.setAttribute('aria-label', `Rodage, du ${dateCourte(de * 1000)} au ${dateCourte(a * 1000)} : zone 1 ${bornes(1)}, zone 2 ${bornes(3)} ;`
+      + ` ${v.liste.filter(p => p.t / 1000 >= de && p.t / 1000 <= a).length} point(s) à vérifier dans cette vue.`);
+    if (v.svg) v.svg.replaceWith(svg); else v.zone.insertBefore(svg, v.bulle);
+    v.svg = svg;
+    v.geo = { de, a, x, y };
+    majCurseur(v);
+    // La période choisie, pressée.
+    for (const b of v.barre.querySelectorAll('button')) {
+      const p = PERIODES_RODAGE.find(([k]) => k === b.dataset.vue);
+      b.setAttribute('aria-pressed', String(p ? !!v.fenetre && Math.abs(a - de - p[2]) < 60 : !v.fenetre));
+    }
+  }
+
+  // L'état d'une zone à un instant : celui que le serveur a classé.
+  function etatRodage(r, z, t) {
+    const e = (r.zones || [])[z] && r.zones[z].etats;
+    if (!Array.isArray(e)) return null;
+    const ms = t * 1000;
+    const x = e.find(([e0, e1]) => ms >= e0 && ms < e1);
+    return x ? x[2] : null;
+  }
+  // Le curseur et sa bulle : l'heure, les valeurs exactes des deux zones, leur état,
+  // la santé du socle, les événements et les points à vérifier de cet instant.
+  function majCurseur(v) {
+    const d = v.donnees, g = v.geo, svg = v.svg;
+    svg.querySelectorAll('.curseur, .point-curseur').forEach(x => x.remove());
+    if (v.curseur === null || v.curseur < g.de || v.curseur > g.a) { v.bulle.hidden = true; return; }
+    const p = d.pts[pointProche(d.pts, v.curseur)];
+    const xs = g.x(p[0]);
+    svg.append(s('line', { class: 'curseur', x1: xs.toFixed(1), x2: xs.toFixed(1), y1: COURBE.mh, y2: COURBE.yb + 58 }));
+    for (const z of [0, 1]) if (definie(p[1 + 2 * z])) svg.append(s('circle', { class: `point-curseur p${z + 1}`, cx: xs.toFixed(1), cy: g.y(p[1 + 2 * z] / 100).toFixed(1), r: 3.5 }));
+    const zoneTexte = z => {
+      const ti = 1 + 2 * z, ci = 2 + 2 * z;
+      if (!definie(p[ti])) return h('div', {}, h('b', {}, `Zone ${z + 1} `), 'pas de mesure');
+      const etat = etatRodage(d.rapport, z, p[0]);
+      return h('div', {}, h('b', {}, `Zone ${z + 1} `), `${virgule(p[ti] / 100, 2)} °C`,
+        definie(p[ci]) ? ` pour ${virgule(p[ci] / 100, 2)} (${signeDe((p[ti] - p[ci]) / 100)})` : '',
+        definie(p[5 + z]) ? ` · demande ${p[5 + z]} %` : '', definie(p[7 + z]) ? ` · tapis ${p[7 + z]} %` : '',
+        etat ? ` · ${nomEtat(etat)}` : '', p[9 + z] > 0 ? h('span', { class: 'alerte-texte' }, ` · ${ALERTES_RODAGE[p[9 + z]]}`) : null);
+    };
+    const sante = [definie(p[11]) ? `signal ${p[11]} dBm` : '', definie(p[12]) ? `mémoire ${Math.round(p[12] / 1024)} Ko` : '',
+      definie(p[13]) ? `en marche depuis ${duree(p[13] * 1000)}` : ''].filter(Boolean).join(' · ');
+    const pres = Math.max(90, d.pas);
+    const evts = (d.rapport.evenements || []).filter(e => Math.abs(e.t / 1000 - p[0]) <= pres);
+    const marques = v.liste.filter(q => (q.de && q.a ? q.de / 1000 - 30 <= p[0] && q.a / 1000 + 30 >= p[0] : Math.abs(q.t / 1000 - p[0]) <= pres));
+    v.bulle.replaceChildren(...[h('div', { class: 'quand' }, new Date(p[0] * 1000).toLocaleString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })),
+      zoneTexte(0), zoneTexte(1), sante ? h('div', { class: 'discret' }, sante) : null, d.pas > 60 ? h('div', { class: 'discret' }, `moyenne sur ${duree(d.pas * 1000)}`) : null,
+      ...evts.map(e => h('div', { class: 'evenement' }, `${e.texte}, à ${heureDe(e.t)}`)),
+      ...marques.slice(0, 4).map(q => h('div', { class: `point point-${q.niveau}` }, `${NIVEAUX_RODAGE[q.niveau]} : ${q.texte}`))].filter(Boolean));
+    v.bulle.hidden = false;
+    // La bulle reste dans le cadre : à droite du curseur, à sa gauche près du bord droit.
+    const rs = svg.getBoundingClientRect(), rz = v.zone.getBoundingClientRect();
+    if (!rs.width) return;
+    const px = rs.left - rz.left + v.zone.scrollLeft + xs / COURBE.L * rs.width;
+    v.bulle.style.left = `${Math.max(0, Math.round(xs > COURBE.L * 0.6 ? px - 12 - v.bulle.offsetWidth : px + 12))}px`;
+  }
+
+  // Zoom et déplacement : la fenêtre reste dans le rodage, un quart d'heure au plus serré.
+  function appliquerFenetre(v, de, a) {
+    const d = v.donnees, total = d.a0 - d.de0;
+    if (de === null) v.fenetre = null;
+    else {
+      const min = Math.min(ZOOM_MIN_S, total);
+      if (a - de < min) { const m = (de + a) / 2; de = m - min / 2; a = m + min / 2; }
+      if (a - de >= total) v.fenetre = null;
+      else {
+        if (de < d.de0) { a += d.de0 - de; de = d.de0; }
+        if (a > d.a0) { de -= a - d.a0; a = d.a0; }
+        v.fenetre = { de: Math.round(de), a: Math.round(a) };
+      }
+    }
+    dessinerCourbe(v);
+  }
+  function zoomerRodage(v, facteur, pivot) {
+    const [de, a] = fenetreRodage(v);
+    appliquerFenetre(v, pivot - (pivot - de) * facteur, pivot + (a - pivot) * facteur);
+  }
+  // Une période (24 h, 6 h, 1 h) autour du curseur, sinon du milieu de la vue.
+  function periodeRodage(v, k) {
+    const p = PERIODES_RODAGE.find(([x]) => x === k);
+    if (!p) { appliquerFenetre(v, null); return; }
+    const [de, a] = fenetreRodage(v), c = v.curseur === null ? (de + a) / 2 : v.curseur;
+    appliquerFenetre(v, c - p[2] / 2, c + p[2] / 2);
+  }
+  // Un point de la liste : la courbe à son moment (sa période, et un peu autour), le curseur dessus.
+  function choisirPoint(v, i) {
+    const p = v.liste[i];
+    if (!p) return;
+    v.choisi = i;
+    majListe(v);
+    if (!v.donnees) return;
+    const de = (p.de || p.t) / 1000, a = (p.a || p.t) / 1000;
+    const marge = Math.max(1800, (a - de) * 0.4);
+    v.curseur = p.t / 1000;
+    v.epingle = true;
+    appliquerFenetre(v, de - marge, a + marge);
+    amenerCourbe(v);
+  }
+  // La courbe amenée sous les yeux (sans glisser si le poste préfère moins de mouvement).
+  function amenerCourbe(v) {
+    if (v.zone.scrollIntoView) v.zone.scrollIntoView({ block: 'nearest', behavior: mouvementReduit() ? 'auto' : 'smooth' });
+  }
+  // Un palier ou une montée des tableaux : sa période sur la courbe.
+  function voirPeriode(v, de, a) {
+    const marge = Math.max(600, (a - de) * 0.05);
+    appliquerFenetre(v, de - marge, a + marge);
+    amenerCourbe(v);
+  }
+  // La ligne d'un tableau (palier, ou montée jusqu'à son arrivée — trois heures sans arrivée).
+  function voirLigneRodage(v, palier, zone, i) {
+    const z = v.donnees && (v.donnees.rapport.zones || [])[zone - 1];
+    const x = z && (palier ? z.paliers : z.transitions)[i];
+    if (x) voirPeriode(v, x.de / 1000, (palier ? x.a : x.arrivee || x.de + 3 * 3600000) / 1000);
+  }
+  function majListe(v) {
+    if (!v.listeEl) return;
+    v.filtresEl.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.niveau === v.filtre)));
+    [...v.listeEl.children].forEach((li, i) => {
+      li.hidden = v.filtre !== 'tout' && li.dataset.niveau !== v.filtre;
+      li.firstElementChild.setAttribute('aria-pressed', String(i === v.choisi));
+    });
+  }
+
+  // Souris (survol, molette, glisser, double-clic) et clavier sur la courbe.
+  let glisseRodage = null;                  // { v, x, f, largeur, bouge, cible } pendant un glisser
+  function brancherCourbe(v) {
+    const z = v.zone;
+    const tempsDe = clientX => {
+      const r = v.svg.getBoundingClientRect();
+      if (!r.width) return null;
+      const g = v.geo;
+      return g.de + ((clientX - r.left) * COURBE.L / r.width - COURBE.mg) * (g.a - g.de) / (COURBE.L - COURBE.mg - COURBE.md);
+    };
+    z.addEventListener('pointermove', ev => {
+      if (glisseRodage) return;
+      const t = tempsDe(ev.clientX);
+      if (t === null) return;
+      v.clavier = false; v.epingle = false; v.curseur = t;
+      majCurseur(v);
+    });
+    z.addEventListener('pointerleave', () => { if (!v.clavier && !v.epingle && !glisseRodage) { v.curseur = null; majCurseur(v); } });
+    z.addEventListener('wheel', ev => {
+      const t = tempsDe(ev.clientX);
+      if (t === null) return;
+      ev.preventDefault();
+      zoomerRodage(v, ev.deltaY > 0 ? 1.25 : 0.8, t);
+    }, { passive: false });
+    z.addEventListener('dblclick', () => appliquerFenetre(v, null));
+    z.addEventListener('pointerdown', ev => {
+      if (ev.button) return;
+      const r = v.svg.getBoundingClientRect();
+      if (!r.width) return;
+      glisseRodage = { v, x: ev.clientX, f: fenetreRodage(v), largeur: r.width, bouge: false, cible: ev.target };
+    });
+    z.addEventListener('keydown', ev => clavierCourbe(v, ev));
+    // Le focus perdu pour de bon (pas un simple redessin de la fiche) : plus de curseur au clavier.
+    z.addEventListener('focusout', () => setTimeout(() => {
+      if (v.clavier && document.activeElement !== v.zone) { v.clavier = false; v.curseur = null; majCurseur(v); }
+    }, 0));
+  }
+  window.addEventListener('pointermove', ev => {
+    const g = glisseRodage;
+    if (!g) return;
+    const dx = ev.clientX - g.x;
+    if (!g.bouge && Math.abs(dx) < 4) return;
+    g.bouge = true;
+    const [de, a] = g.f;
+    const decalage = -dx * COURBE.L / g.largeur / (COURBE.L - COURBE.mg - COURBE.md) * (a - de);
+    appliquerFenetre(g.v, de + decalage, a + decalage);
+  });
+  const finGlisse = ev => {
+    const g = glisseRodage;
+    glisseRodage = null;
+    if (!g || g.bouge || ev.type === 'pointercancel') return;
+    // Un clic sans glisser, sur le repère d'un point à vérifier : ce point.
+    const m = g.cible.closest('[data-i]');
+    if (m) choisirPoint(g.v, Number(m.getAttribute('data-i')));
+  };
+  window.addEventListener('pointerup', finGlisse);
+  window.addEventListener('pointercancel', finGlisse);
+  function clavierCourbe(v, ev) {
+    const d = v.donnees, k = ev.key;
+    const [de, a] = fenetreRodage(v);
+    if (k === '+' || k === '=' || k === '-') { ev.preventDefault(); zoomerRodage(v, k === '-' ? 2 : 0.5, v.curseur === null ? (de + a) / 2 : v.curseur); return; }
+    if (k === '0') { ev.preventDefault(); appliquerFenetre(v, null); return; }
+    if (k === 'Escape') { ev.preventDefault(); v.clavier = false; v.epingle = false; v.curseur = null; majCurseur(v); return; }
+    const pas = { ArrowLeft: -1, ArrowRight: 1, PageUp: -60, PageDown: 60 }[k];
+    if (pas === undefined && k !== 'Home' && k !== 'End') return;
+    ev.preventDefault();
+    const n = d.pts.length;
+    const i = k === 'Home' ? pointProche(d.pts, de) : k === 'End' ? pointProche(d.pts, a)
+      : v.curseur === null ? pointProche(d.pts, pas > 0 ? de : a) : Math.max(0, Math.min(n - 1, pointProche(d.pts, v.curseur) + pas));
+    v.clavier = true;
+    v.curseur = d.pts[i][0];
+    // Le curseur sort de la vue : elle le suit.
+    if (v.curseur < de || v.curseur > a) appliquerFenetre(v, v.curseur - (a - de) / 2, v.curseur + (a - de) / 2);
+    else majCurseur(v);
+  }
+
+  // La liste des points à vérifier, filtrable par gravité.
+  function blocPoints(rec, v, r) {
+    const liste = v.liste;
+    const nb = n => liste.filter(p => p.niveau === n).length;
+    v.filtresEl = h('div', { class: 'filtres', role: 'group', 'aria-label': 'Points à vérifier, par gravité' },
+      [['tout', `Tous (${liste.length})`], ['grave', `Graves (${nb('grave')})`], ['attention', `À surveiller (${nb('attention')})`], ['info', `Pour information (${nb('info')})`]]
+        .map(([k, lib]) => bouton(lib, 'rodage-filtre', { 'data-id': rec.id, 'data-niveau': k, id: `ro-${rec.id}-f-${k}`, 'aria-pressed': 'false' }, '')));
+    v.listeEl = h('ol', { class: 'points-rodage' }, liste.map((p, i) => h('li', { 'data-niveau': p.niveau },
+      bouton([h('span', { class: 'quand' }, dateCourte(p.t)), h('span', { class: 'niveau' }, NIVEAUX_RODAGE[p.niveau]), h('span', { class: 'texte' }, p.texte)],
+        'rodage-point', { 'data-id': rec.id, 'data-i': i, id: `ro-${rec.id}-p${i}`, 'aria-pressed': 'false' }, 'point-rodage'))));
+    const autres = Array.isArray(r.points) && r.pointsTotal > r.points.length ? r.pointsTotal - r.points.length : 0;
+    return h('div', { class: 'bloc-points' }, h('h5', {}, 'Points à vérifier'),
+      liste.length ? [v.filtresEl, v.donnees ? h('p', { class: 'discret' }, 'Chaque point amène la courbe à son moment.') : null, v.listeEl]
+        : h('p', { class: 'aide' }, 'Aucun point à vérifier : rien d\'anormal dans les mesures du rodage.'),
+      autres > 0 ? h('p', { class: 'discret' }, `Et ${autres} autre(s), moins marquant(s) : la bande d'état sous la courbe les montre.`) : null);
+  }
+
+  // Les paliers : une consigne tenue dix minutes au moins, et ses chiffres en régime.
+  // Une ligne de titre par zone ; les nombres ne se coupent pas.
+  const ampleur = (v, signe) => (v > 0 ? `${signe}${virgule(v, 2)}` : virgule(v, 2));
+  const titreZone = (z, n) => h('tr', { class: 'groupe' }, h('th', { scope: 'colgroup', colspan: String(n) }, h('span', { class: `pastille p${z}`, 'aria-hidden': 'true' }), `Zone ${z}`));
+  function tablePaliers(rec, r) {
+    const corps = [];
+    for (const z of r.zones || []) {
+      const liste = z && Array.isArray(z.paliers) ? z.paliers : [];
+      if (liste.length) corps.push(titreZone(z.zone, 7));
+      liste.forEach((p, i) => corps.push(h('tr', {},
+        h('th', { scope: 'row' }, `${p.nom ? `${p.nom}, ` : ''}${virgule(p.consigne)} °C`),
+        h('td', {}, bouton(`${dateCourte(p.de)} → ${finDe(p.de, p.a)}`, 'rodage-palier',
+          { 'data-id': rec.id, 'data-zone': z.zone, 'data-i': i, id: `ro-${rec.id}-z${z.zone}-pa${i}`, title: 'Voir ce palier sur la courbe' }, 'lien'),
+        h('span', { class: 'sous' }, duree(p.a - p.de))),
+        h('td', {}, p.dansTolerance === null ? '—' : `${virgule(p.dansTolerance)} %`, h('span', { class: 'sous' }, `${p.regimeMin} min en régime`)),
+        h('td', {}, p.ecartMoyen === null ? '—' : `${virgule(p.ecartMoyen, 2)} · ${signeDe(p.biais)} · ${virgule(p.ecartType, 2)}`),
+        h('td', {}, p.min === null ? '—' : `${virgule(p.min)} – ${virgule(p.max)}`),
+        h('td', {}, p.min === null ? '—' : `${ampleur(p.depassementMax, '+')} / ${ampleur(p.sousConsigneMax, '−')}`),
+        h('td', {}, p.chauffe === null ? '—' : `${virgule(p.chauffe, 0)} %`))));
+    }
+    if (!corps.length) return null;
+    return h('div', { class: 'bloc-paliers' }, h('h5', {}, 'Paliers, en régime'),
+      h('p', { class: 'discret' }, 'Une consigne tenue dix minutes au moins (jour, nuit, réglage). Chiffres du régime : sans la mise en température ni la consigne en mouvement, sans les minutes chaudes sans chauffer ni tapis à fond.'),
+      h('div', { class: 'table-defile' }, h('table', { class: 'table-rapport table-paliers' },
+        h('thead', {}, h('tr', {}, ['Palier', 'Période', `À ±${virgule((r.seuils || {}).tolerance)} °C`, 'Écart moyen · biais · écart-type (°C)', 'Températures (°C)', 'Au-dessus / en dessous (°C)', 'Tapis']
+          .map(t => h('th', { scope: 'col' }, t)))),
+        h('tbody', {}, corps))));
+  }
+  // Montées et descentes : la mise en température, puis chaque changement de consigne.
+  function tableMontees(rec, r) {
+    const corps = [];
+    for (const z of r.zones || []) {
+      const liste = z && Array.isArray(z.transitions) ? z.transitions : [];
+      if (liste.length) corps.push(titreZone(z.zone, 7));
+      liste.forEach((tr, i) => corps.push(h('tr', {},
+        h('th', { scope: 'row' }, tr.type === 'demarrage' ? 'Mise en température' : tr.sens === 'montee' ? 'Montée' : 'Descente'),
+        h('td', {}, bouton(dateCourte(tr.de), 'rodage-montee', { 'data-id': rec.id, 'data-zone': z.zone, 'data-i': i, id: `ro-${rec.id}-z${z.zone}-mo${i}`, title: 'Voir sur la courbe' }, 'lien')),
+        h('td', {}, `${virgule(tr.depuis)} → ${virgule(tr.vers)} °C`,
+          tr.type === 'demarrage' ? null : h('span', { class: 'sous' }, tr.type === 'rampe' ? `rampe de ${tr.rampeMin} min` : 'd\'un coup')),
+        h('td', {}, tr.atteinte ? `${duree(tr.arriveeMin * 60000)}${tr.retardMin ? ` (+${duree(tr.retardMin * 60000)})` : ''}` : 'jamais'),
+        h('td', {}, tr.vitesse === null ? '—' : `${signeDe(tr.vitesse)} °C/min`),
+        h('td', {}, tr.suiviMoyen === null ? '—' : virgule(tr.suiviMoyen, 2), tr.suiviMoyen === null ? null : h('span', { class: 'sous' }, `${virgule(tr.suiviMax, 2)} au plus`)),
+        h('td', {}, tr.depassement === null ? '—' : `${virgule(tr.depassement, 2)} °C`))));
+    }
+    if (!corps.length) return null;
+    return h('div', { class: 'bloc-montees' }, h('h5', {}, 'Montées et descentes'),
+      h('p', { class: 'discret' }, `Arrivée : à ±${virgule((r.seuils || {}).tolerance)} °C de la nouvelle consigne, ou passée de l'autre côté (entre parenthèses : après la fin de la rampe). Dépassement : au-delà de la consigne, dans le sens du mouvement, dans l'heure qui suit l'arrivée.`),
+      h('div', { class: 'table-defile' }, h('table', { class: 'table-rapport table-montees' },
+        h('thead', {}, h('tr', {}, ['Mouvement', 'Début', 'De → à', 'Arrivée', 'Vitesse', 'Écart pendant la rampe (°C)', 'Dépassement'].map(t => h('th', { scope: 'col' }, t)))),
+        h('tbody', {}, corps))));
+  }
+  // La plaque apprise et le régime, zone par zone, face à la médiane du lot.
+  function tablePlaque(rec, r) {
+    const comp = comparaisonLot(rec, r);
+    const garde = comp[0].lignes.map((l, k) => k).filter(k => comp.some(c => c.lignes[k].valeur !== null));
+    if (!garde.length && comp.every(c => c.appris === null)) return null;
+    const cellule = l => (l.valeur === null ? '—' : [`${virgule(l.valeur, l.dec)} ${l.unite}`,
+      l.lot.length ? h('span', { class: 'discret' }, ` · lot ${virgule(mediane(l.lot), l.dec)} (${l.lot.length})`) : null,
+      l.ecart ? h('strong', { class: 'hors-lot' }, ` · nettement ${l.ecart.sens === 'bas' ? 'plus bas' : 'plus haut'} que le lot : ${l.conseil[l.ecart.sens]}`) : null]);
+    return h('div', { class: 'bloc-plaque' }, h('h5', {}, 'Plaque apprise, comparée au lot'),
+      h('p', { class: 'discret' }, `Lot : médiane des autres socles du lot (combien entre parenthèses) ; signalé hors de ${Math.round(LOT_BAS * 100)} à ${Math.round(LOT_HAUT * 100)} % de la médiane, ${LOT_MIN} socles au moins.`),
+      h('table', { class: 'table-rapport' },
+        h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, h('span', { class: 'sr-only' }, 'Mesure')), h('th', { scope: 'col' }, 'Zone 1'), h('th', { scope: 'col' }, 'Zone 2'))),
+        h('tbody', {},
+          h('tr', {}, h('th', { scope: 'row' }, 'Plaque'), ...comp.map(c => h('td', {}, c.appris === true ? 'apprise' : c.appris === false ? 'pas encore apprise (valeurs du prototype)' : '—'))),
+          garde.map(k => h('tr', {}, h('th', { scope: 'row' }, comp[0].lignes[k].nom), ...comp.map(c => h('td', {}, cellule(c.lignes[k]))))))));
+  }
+  // Le rapport complet, pour le dossier qualité : rapport du serveur, essais, incidents, comparaison au lot.
+  function telechargerRapportRodage(rec) {
+    const c = rodagesServeur.get(rec.id);
+    const rapport = (c && c.rapport) || (rec.rodage && rec.rodage.rapport) || null;
+    if (!rapport) return;
+    const ro = rec.rodage;
+    const d = { format: 'rapport-de-rodage', version: 1, genere: new Date().toISOString(), socle: rec.id, lot: (reg.lots.find(l => l.id === rec.lot) || { nom: null }).nom,
+      firmware: rec.firmware || null, rodage: { debut: ro.debut, fin: ro.fin, seuils: ro.seuils || null, verdict: ro.verdict || null, incidents: ro.incidents },
+      essais: rec.chauffe || [], rapport, pointsAVerifier: pointsRodage(rec, rapport), comparaisonLot: comparaisonLot(rec, rapport) };
+    telecharger(`rodage-${rec.id}.json`, 'application/json', JSON.stringify(d, null, 1) + '\n');
+  }
+  // Les mesures du rodage, minute par minute, au format CSV du serveur (tableur français).
+  async function telechargerMesuresRodage(rec) {
+    const base = serveurRegistre(), jeton = authServeur();
+    if (!base || !jeton) throw new Error('Connecte ce poste au serveur (réglages) : les mesures du rodage y sont gardées.');
+    const [debut, fin] = bornesRodage(rec);
+    let rep;
+    try {
+      rep = await fetch(`${base.replace(/\/+$/, '')}/api/atelier/socles/${rec.id}/historique?depuis=${debut}&jusqua=${fin}&pas=60&format=csv`, { headers: { Authorization: `Bearer ${jeton}` } });
+    } catch (e) { throw new Error(`Serveur injoignable (${base}).`, { cause: e }); }
+    if (!rep.ok) throw new Error(`Mesures du rodage non reçues (erreur ${rep.status}).`);
+    telecharger(`rodage-${rec.id}.csv`, 'text/csv;charset=utf-8', await rep.text());
+  }
+
   // Le rapport chiffré : par zone, montée, tenue de la consigne, dépassements,
   // températures, chauffe ; et ce qui a manqué (mesures, redémarrages, coupures).
   function tableRapport(r) {
@@ -2993,7 +3543,7 @@
       h('p', { class: 'discret' }, `Mesures sur ${virgule(r.couverture)} % du rodage${r.sansDonneesMin ? ` (${r.sansDonneesMin} min sans données)` : ''} · ${r.redemarrages} redémarrage(s) · ${r.horsLigne} absence(s) du réseau · ${r.coupures} coupure(s) de courant`
         + `${r.rssi ? ` · signal ${r.rssi.min} dBm au pire (${r.rssi.moyenne} en moyenne)` : ''}${r.memoireMin ? ` · mémoire libre ${Math.round(r.memoireMin / 1024)} Ko au plus bas` : ''}.`),
       h('table', { class: 'table-rapport' },
-        h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, ''), h('th', { scope: 'col' }, 'Zone 1'), h('th', { scope: 'col' }, 'Zone 2'))),
+        h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, h('span', { class: 'sr-only' }, 'Mesure')), h('th', { scope: 'col' }, 'Zone 1'), h('th', { scope: 'col' }, 'Zone 2'))),
         h('tbody', {},
           ligne('Consigne atteinte en', x => (x.miseEnTemperatureMin === null ? 'jamais' : `${x.miseEnTemperatureMin} min`)),
           ligne(`À ±${virgule(se.tolerance)} °C de la consigne`, x => (x.dansTolerance === null ? '—' : `${virgule(x.dansTolerance)} % du temps`)),
@@ -3010,17 +3560,6 @@
       h('p', { class: 'discret' }, `Seuils : consigne tenue à ±${virgule(se.tolerance)} °C au moins ${se.dansTolerance} % du temps, dépassement ${virgule(se.depassement)} °C au plus, consigne atteinte en ${se.miseEnTemperatureMin} min, mesures sur ${se.couverture} % du rodage (réglages de l'atelier).`),
       r.problemes && r.problemes.length ? h('ul', { class: 'incidents' }, r.problemes.map(p => h('li', { 'data-grave': 'true' }, p))) : null);
   }
-  function blocRodageServeur(rec) {
-    if (besoinRodageServeur(rec)) chargerRodageServeur(rec);
-    const c = rodagesServeur.get(rec.id);
-    const rapport = (rec.rodage && rec.rodage.rapport) || (c && c.rapport);
-    const courbe = c && c.points && c.points.length > 1 ? courbeRodage(c) : null;
-    if (!rapport && !courbe) return null;
-    return h('div', { class: 'rapport-rodage' },
-      h('h4', {}, rec.rodage && rec.rodage.verdict ? 'Rapport de rodage' : 'Rodage en direct (mesures gardées par le serveur)'),
-      courbe, rapport ? tableRapport(rapport) : null);
-  }
-
   function corpsRodage(rec) {
     const ro = rec.rodage;
     if (!ro) return null;
@@ -3233,7 +3772,7 @@
     if (ouverts.size) f.querySelectorAll('details > summary').forEach(x => { if (ouverts.has(x.textContent)) /** @type {HTMLDetailsElement} */ (x.parentElement).open = true; });
     if (saisies.size) f.querySelectorAll('input[id]').forEach(x => { const g = saisies.get(x.id); if (g && g.valeur) /** @type {HTMLInputElement} */ (x).value = g.valeur; });
     if (cleFocus) {
-      const cible = /** @type {HTMLElement|undefined} */ ([...f.querySelectorAll('button, input, a, summary')].find(el => cleElement(/** @type {HTMLElement} */ (el)) === cleFocus));
+      const cible = /** @type {HTMLElement|undefined} */ ([...f.querySelectorAll('button, input, a, summary, [tabindex="0"]')].find(el => cleElement(/** @type {HTMLElement} */ (el)) === cleFocus));
       if (cible) {
         cible.focus({ preventScroll: true });
         const g = saisies.get(cible.id);
@@ -3623,6 +4162,13 @@
       case 'coffre-reprendre': if (rec) reprendreCodeDuCoffre(rec).catch(direErreur); break;
       case 'coffre-garder': if (rec) garderAuCoffre(rec, b.dataset.garder === '1').catch(direErreur); break;
       case 'dossier': if (rec) exporterDossier(rec).catch(direErreur); break;
+      // Le rapport de rodage détaillé : période de la courbe, point, filtre, palier, montée, exports.
+      case 'rodage-vue': if (rec && vueRodage(rec.id).donnees) periodeRodage(vueRodage(rec.id), b.dataset.vue); break;
+      case 'rodage-point': if (rec) choisirPoint(vueRodage(rec.id), Number(b.dataset.i)); break;
+      case 'rodage-filtre': if (rec) { const v = vueRodage(rec.id); v.filtre = b.dataset.niveau; majListe(v); } break;
+      case 'rodage-palier': case 'rodage-montee': if (rec) voirLigneRodage(vueRodage(rec.id), b.dataset.action === 'rodage-palier', Number(b.dataset.zone), Number(b.dataset.i)); break;
+      case 'rodage-json': if (rec) telechargerRapportRodage(rec); break;
+      case 'rodage-csv': if (rec) telechargerMesuresRodage(rec).catch(direErreur); break;
       case 'exporter-json': exporterJson(); break;
       case 'suivi-couper': if (rec) reglerSuivi(rec, false); break;
       case 'reprendre-ici': if (rec) reprendreIci(rec); break;

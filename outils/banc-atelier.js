@@ -458,6 +458,12 @@ function fauxServeurAtelier(SERVEUR) {
       const s = d.socles[m[1]];
       if (!s) return rep(404, { erreur: 'socle absent du registre de l\'atelier' });
       if (m[2] === 'rodage') return rep(200, { id: m[1], rapport: options.rapport || null });
+      if (m[2] === 'historique' && u.searchParams.get('format') === 'csv') {
+        // Les mesures en CSV (tableur français), comme le serveur : texte, pas JSON.
+        if (options.csv instanceof Error) throw options.csv;
+        const n = options.csv === 'refus' ? 500 : 200;
+        return { ok: n < 300, status: n, text: async () => `\ufeffepoch;date (heure de Paris)\r\n${(options.points || []).map(p => `${p[0]};${new Date(p[0] * 1000).toISOString()}`).join('\r\n')}\r\n` };
+      }
       if (m[2] === 'historique') return rep(200, { format: ['epoch', 't1', 'consigne1', 't2', 'consigne2'], points: options.points || [] });
       return rep(200, { id: m[1], fiche: s, dossier: options.dossier || [] });
     }

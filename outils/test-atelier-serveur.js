@@ -154,6 +154,12 @@ const ID = 'terraATE001', CODE = 'SIMULATIONTESTJETON00001';
       && fiche().chauffe.every(c => c.ok && c.verdict === 'ok' && c.pente > 0 && c.hausse > 0 && /°C\/min/.test(c.texte)), fiche() && JSON.stringify(fiche().chauffe));
     v('le serveur a la fiche : c\'est lui qui surveille le rodage, la page le dit', s.atelier.surveille(fiche()) && await attendreTexte('#fiche', /Le serveur surveille ce rodage/));
     await graves('rodage');
+    // Le rapport détaillé du rodage en cours : la plaque apprise que publie le
+    // socle (firmware 3.6), relayée par le serveur jusqu'à la fiche.
+    await page.evaluate(() => { Atelier._rodagesServeur().clear(); Atelier._synchro(); });
+    v('rapport détaillé en direct : la plaque apprise du socle, vue par le serveur', await attendreTexte('#fiche', /Plaque apprise, comparée au lot/, 8000)
+      && /Vitesse de chauffe de la plaque\s*15,6 °C\/min\s*14,9 °C\/min/.test(await texteDe('#fiche .bloc-plaque')) && /Retard de la sonde\s*40 s\s*46 s/.test(await texteDe('#fiche .bloc-plaque')),
+      (await texteDe('#fiche .bloc-plaque')).slice(0, 200));
     // Fin du rodage : le serveur conclut (le socle simulé tourne depuis le début).
     const f = fiche();
     s.atelier.d.socles[ID] = { ...f, rodage: { ...f.rodage, debut: Date.now() - 4000, fin: Date.now() - 1000 } };

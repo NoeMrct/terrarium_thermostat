@@ -36,6 +36,20 @@ serveur d'avant ignorent ce qu'il ajoute.
   montées, descentes, pièce plus chaude et tapis à fond, et échoue sur une zone chauffée sans
   chauffer (tapis alimenté à tort, zone voisine) ou un tapis à fond qui ne tient pas. Seuils du
   rodage par défaut : ±0,5 °C, 95 %, 1 °C (un poste resté sur les anciens défauts y passe).
+- **Atelier, rapport de rodage détaillé** (comme le tableau de bord tiré du CSV d'un socle) :
+  courbe minute par minute qu'on zoome (molette, glisser, double-clic, 24 h / 6 h / 1 h) et qu'on
+  lit au survol ou au clavier (valeurs exactes, état de la minute, événements), bande de
+  tolérance, état de chaque minute de chaque zone et part de chauffe ; **points à vérifier
+  datés** (grave, à surveiller, pour information), filtrables, qui amènent la courbe à leur
+  moment ; **paliers en régime** (tenue, écart moyen, biais, écart-type, extrêmes, chauffe) ;
+  **montées et descentes** (arrivée, retard sur la rampe, vitesse, dépassement) ; **plaque
+  apprise comparée au lot** (vitesse de chauffe, retard de la sonde, pente à l'essai, chauffe en
+  régime) ; exports JSON et CSV. Le serveur refait l'analyse à la demande
+  (`GET /api/atelier/socles/<id>/rodage`, `lib/rodage.js`) ; la fiche n'en garde que la synthèse,
+  la plaque et le compte des points.
+- **Firmware, plaque publiée** (3.6.0) : `plaque_gain` (°C/min à pleine puissance) et
+  `plaque_retard` (s) dans l'état MQTT de chaque zone, republiés dès qu'un apprentissage les
+  change.
 - **Serveur, plusieurs noms** : `installer.sh` accepte `--alias` (autres noms servis comme le
   domaine, en HTTPS et en MQTT 8883, sous un seul certificat), `--origines` (origines autorisées en
   plus de l'application), `--rp-id` (domaine des clés d'accès) et `--expediteur` (adresse
