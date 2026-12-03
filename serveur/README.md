@@ -493,6 +493,22 @@ l'atelier sur le socle). L'expédition d'un socle et le Wi-Fi du banc entrent au
 journal d'audit (`atelier.expedier`, `atelier.reprendre` quand un socle expédié
 revient en montage, `atelier.wifi`).
 
+**Rapport de rodage** (`lib/rodage.js`, fonctions pures) : chaque minute de
+chaque zone est classée avec les règles du banc de précision (en route vers sa
+consigne, plus chaude sans chauffer, tapis à fond, ou en régime, où la tenue se
+juge). Au verdict, la fiche garde la **synthèse** (tenue, dépassement, biais,
+écart-type, chauffe en régime, minutes à part, alertes, plaque apprise publiée
+par le socle — `plaque_gain`, `plaque_retard` —, compte des points à vérifier).
+`GET /api/atelier/socles/:id/rodage` rend en plus, refait à la demande sur
+l'historique : les **paliers** (consigne tenue dix minutes au moins, chiffres en
+régime, jour et nuit nommés), les **montées et descentes** (mise en température,
+rampes et sauts : arrivée, retard, vitesse, écart pendant la rampe,
+dépassement), les **états minute par minute** de chaque zone, les **points à
+vérifier datés** (`grave`, `attention`, `info` ; 150 au plus, les plus graves
+d'abord) et les **événements** du rodage (redémarrage, plantage, coupure,
+absence, mise à jour, alertes). `GET /api/atelier/socles/:id/historique` (et
+`format=csv`) donne les mesures de la courbe.
+
 ## Journal d'audit
 
 Chaque geste de l'administration, et ce que font les titulaires eux-mêmes

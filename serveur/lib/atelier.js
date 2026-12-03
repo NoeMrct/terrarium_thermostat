@@ -36,6 +36,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { Coffre } = require('./coffre');
+const { analyserZone, evenementsDuRodage, pointsAVerifier } = require('./rodage');
 
 const ID = /^terra[0-9A-Za-z]{6}$/;
 const LOT = /^lot-[0-9a-z]{1,24}$/;
@@ -365,7 +366,10 @@ class Atelier {
     return { tolerance: n(x.tolerance, 0.5, 0.2, 5), dansTolerance: n(x.dansTolerance, 95, 0, 100), depassement: n(x.depassement, 1, 0.2, 10),
       couverture: n(x.couverture, 95, 0, 100), miseEnTemperatureMin: n(x.miseEnTemperatureMin, 90, 5, 600) };
   }
-  rapportRodage(s, finMs = null) {
+  // `detail` : en plus de la synthèse (gardée dans la fiche au verdict), les
+  // paliers, montées et descentes, états minute par minute, points à vérifier
+  // datés et événements — la page les demande à la route du rodage.
+  rapportRodage(s, finMs = null, { detail = false } = {}) {
     if (!this.historique || !s || !s.rodage || !Number.isFinite(s.rodage.debut)) return null;
     const debutS = Math.floor(s.rodage.debut / 1000);
     const finS = Math.floor(Math.min(finMs || s.rodage.fin, this.maintenant()) / 1000);
@@ -378,47 +382,34 @@ class Atelier {
     // Appelées sur des listes non vides seulement (chaque usage le vérifie).
     const arrondi = (v, n = 2) => Math.round(v * 10 ** n) / 10 ** n;
     const moyenne = t => t.reduce((a, b) => a + b, 0) / t.length;
-    const zones = [0, 1].map(z => {
-      const ti = 1 + 2 * z, ci = 2 + 2 * z;
-      const mesures = pts.filter(p => p[ti] !== null && p[ti] !== undefined && p[ci] !== null && p[ci] !== undefined);
-      if (!mesures.length) return { zone: z + 1, points: 0 };
-      // Mise en température : la première minute à la tolérance près.
-      const atteinte = mesures.findIndex(p => Math.abs(p[ti] - p[ci]) / 100 <= seuils.tolerance);
-      const { tenue, ambiante, aFond } = tenueConsigne(mesures, z, seuils.tolerance);
-      const ecarts = tenue.map(p => (p[ti] - p[ci]) / 100);
-      const temps = mesures.map(p => p[ti] / 100);
-      const alertes = { defaut: 0, tropChaud: 0, derive: 0 };
-      for (const p of pts) { const a = p[9 + z]; if (a === 1) alertes.defaut++; else if (a === 2) alertes.tropChaud++; else if (a === 3) alertes.derive++; }
-      const chauffe = pts.map(p => p[7 + z]).filter(v => v !== null && v !== undefined);
-      const demande = pts.map(p => p[5 + z]).filter(v => v !== null && v !== undefined);
-      return {
-        zone: z + 1, points: mesures.length,
-        miseEnTemperatureMin: atteinte >= 0 ? Math.round((mesures[atteinte][0] - debutS) / 60) : null,
-        dansTolerance: tenue.length ? arrondi(100 * ecarts.filter(e => Math.abs(e) <= seuils.tolerance).length / tenue.length, 1) : null,
-        depassementMax: ecarts.length ? arrondi(Math.max(0, ...ecarts)) : null,
-        sousConsigneMax: ecarts.length ? arrondi(Math.max(0, ...ecarts.map(e => -e))) : null,
-        ecartMoyen: ecarts.length ? arrondi(moyenne(ecarts.map(Math.abs))) : null,
-        min: arrondi(Math.min(...temps)), max: arrondi(Math.max(...temps)), moyenne: arrondi(moyenne(temps)),
-        chauffeMoyenne: chauffe.length ? arrondi(moyenne(chauffe), 1) : null, demandeMoyenne: demande.length ? arrondi(moyenne(demande), 1) : null,
-        // Hors tenue : plus chaude que sa consigne sans avoir chauffé depuis un
-        // quart d'heure, ou en dessous tapis à fond depuis cinq minutes.
-        sansChauffeMin: ambiante.length, sansChauffeMax: ambiante.length ? arrondi(Math.max(...ambiante.map(p => (p[ti] - p[ci]) / 100))) : null,
-        aFondMin: aFond.length, aFondManqueMax: aFond.length ? arrondi(Math.max(...aFond.map(p => (p[ci] - p[ti]) / 100))) : null,
-        alertesMin: alertes
-      };
+    const analyses = [0, 1].map(z => analyserZone(pts, z, seuils, debutS));
+    const zones = analyses.map(a => a.zone);
+    // La plaque apprise : celle gardée au verdict (l'instant du rodage), sinon
+    // celle que le socle publie (firmware 3.6) — comparée au lot par la page.
+    const garde = s.rodage.verdict && s.rodage.rapport && Array.isArray(s.rodage.rapport.zones) ? s.rodage.rapport.zones : [];
+    const publiees = (this.broker && this.broker.flotte[s.id] && this.broker.flotte[s.id].zones) || {};
+    zones.forEach((z, i) => {
+      const p = (garde[i] && garde[i].plaque) || plaqueDe(publiees[i]);
+      if (p) z.plaque = p;
     });
     const rssi = pts.map(p => p[11]).filter(v => v !== null && v !== undefined);
     const memoire = pts.map(p => p[12]).filter(v => v !== null && v !== undefined);
     const evts = this.evenements ? this.evenements.lire(s.id, { depuis: new Date(s.rodage.debut).toISOString(), limite: 1000 })
       .filter(e => Date.parse(e.t) <= finS * 1000) : [];
     const compte = type => evts.filter(e => e.type === type).length;
+    const evenements = evenementsDuRodage(evts, debutS * 1000, finS * 1000);
+    const pav = pointsAVerifier({ zones, episodes: analyses.map(a => a.episodes), seuils, pts, trous, evenements, debutMs: debutS * 1000, finMs: finS * 1000, minutes });
+    if (!detail) for (const z of zones) { delete z.paliers; delete z.transitions; delete z.etats; }
     const r = {
       t: this.maintenant(), debut: s.rodage.debut, fin: finS * 1000, minutes, seuils,
       couverture: arrondi(100 * Math.min(minutes, pts.length) / minutes, 1), sansDonneesMin: Math.round(sansDonneesS / 60),
       trous: trous.slice(0, 50).map(([a, b]) => ({ de: a * 1000, a: b * 1000 })), trousTotal: trous.length,   // les 50 premiers, et combien
       zones, redemarrages: compte('redemarrage'), horsLigne: compte('hors ligne'), coupures: compte('coupure'),
       rssi: rssi.length ? { min: Math.min(...rssi), moyenne: arrondi(moyenne(rssi), 0) } : null,
-      memoireMin: memoire.length ? Math.min(...memoire) : null
+      memoireMin: memoire.length ? Math.min(...memoire) : null,
+      // Combien de points à vérifier, par gravité ; le détail, daté, à la demande.
+      pointsResume: pav.resume,
+      ...(detail ? { points: pav.points, pointsTotal: pav.total, evenements } : {})
     };
     // Ce qui ne passe pas, en mots (virgule décimale) : le verdict s'appuie dessus.
     const fr = x => String(x).replace('.', ',');
@@ -569,7 +560,7 @@ class Atelier {
       if (mD[2] === 'dossier') return api.json(res, 200, { id: s.id, fiche: s, dossier: this.dossierDe(s.id) });
       if (mD[2] === 'rodage') {
         const fin = s.rodage && s.rodage.verdict ? s.rodage.fin : this.maintenant();
-        return api.json(res, 200, { id: s.id, rapport: this.rapportRodage(s, fin) });
+        return api.json(res, 200, { id: s.id, rapport: this.rapportRodage(s, fin, { detail: true }) });
       }
       // L'historique du serveur pour un socle du registre (courbe du rodage dans la fiche).
       return api.repondreHistorique(res, s.id, url);
@@ -618,43 +609,12 @@ class Atelier {
   }
 }
 
-// Tenue de la consigne d'une zone, minute par minute, avec les règles du banc
-// de précision (sim/precision.cpp) et du Suivi : la mise en température et
-// chaque déplacement de la consigne (réglage, rampe du matin ou du soir) ne
-// comptent pas tant que la zone n'y est pas arrivée — à la tolérance près, ou
-// passée de l'autre côté ; une montée qui n'aboutit pas en 90 minutes finit
-// par compter, une descente attend (un tapis ne refroidit pas). Mis à part :
-// plus chaude que sa consigne sans avoir chauffé depuis un quart d'heure, et
-// en dessous tapis à fond depuis cinq minutes. Le reste, c'est la tenue.
-const MONTEE_MAX_S = 90 * 60, CONSIGNE_POSEE_S = 300, CHAUFFE_RECENTE_S = 900, A_FOND_S = 300;
-function tenueConsigne(mesures, z, tolerance) {
-  const ti = 1 + 2 * z, ci = 2 + 2 * z, di = 5 + z, hi = 7 + z;
-  const tenue = [], ambiante = [], aFond = [];
-  let ref = null, precC = null, bougeA = null, transition = false, sens = 0, depuis = 0, chauffeA = null, aFondDepuis = null;
-  for (const p of mesures) {
-    const t = p[0], c = p[ci] / 100, e = (p[ti] - p[ci]) / 100;
-    if (ref === null) {
-      ref = c;
-      if (Math.abs(e) > tolerance) { transition = true; sens = e < 0 ? 1 : -1; depuis = t; }
-    } else {
-      if (Math.abs(c - precC) >= 0.01) bougeA = t;
-      if (Math.abs(c - ref) >= 0.5) {
-        const s = c > ref ? 1 : -1;
-        if (!transition || s !== sens) { transition = true; sens = s; depuis = t; }
-        ref = c;
-      } else if (!transition && t - bougeA >= CONSIGNE_POSEE_S) ref = c;   // une dérive lente (saison) n'est pas un déplacement
-    }
-    precC = c;
-    if (transition && (bougeA === null || t - bougeA >= CONSIGNE_POSEE_S)
-      && (Math.abs(e) <= tolerance || (sens > 0 ? e > 0 : e < 0) || (sens > 0 && t - depuis > MONTEE_MAX_S))) transition = false;
-    if (p[hi] > 0) chauffeA = t;
-    if (p[di] >= 99.5) aFondDepuis = aFondDepuis === null ? t : aFondDepuis; else aFondDepuis = null;
-    if (transition) continue;
-    if (e > tolerance && (chauffeA === null || t - chauffeA > CHAUFFE_RECENTE_S)) ambiante.push(p);
-    else if (e < -tolerance && aFondDepuis !== null && t - aFondDepuis >= A_FOND_S) aFond.push(p);
-    else tenue.push(p);
-  }
-  return { tenue, ambiante, aFond };
+// La plaque que publie le socle (firmware 3.6) : apprise ou non, °C par
+// minute gagnés à pleine puissance, secondes de retard de la sonde.
+function plaqueDe(etat) {
+  if (!etat || typeof etat !== 'object' || (etat.plaque === undefined && etat.plaque_gain === undefined)) return null;
+  const n = v => (v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
+  return { appris: etat.plaque === undefined ? null : etat.plaque === true || etat.plaque === 1 || etat.plaque === '1', gain: n(etat.plaque_gain), retard: n(etat.plaque_retard) };
 }
 
 // Le verdict en une ligne : ce que disent les mesures.
