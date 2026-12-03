@@ -3509,6 +3509,10 @@ void publierMqtt(bool forcer) {
     melanger((uint32_t)(chauffe ? 1 : 0) | ((uint32_t)s.defaut << 1) | ((uint32_t)s.autotune << 5) |
              ((uint32_t)(s.deriveActive ? 1 : 0) << 8) | ((uint32_t)(s.tropChaudActif ? 1 : 0) << 9) |
              ((uint32_t)s.regul.modele().appris << 10));
+    // La plaque apprise (vitesse de chauffe, retard de la sonde) : republiée
+    // dès qu'un apprentissage la change, pour le rapport de rodage de l'atelier.
+    const ModelePlaque &plaque = s.regul.modele();
+    melanger((uint32_t)lroundf(plaque.gain * 6000.0f) ^ ((uint32_t)lroundf(plaque.retard) << 20));
     melanger((uint32_t)lroundf(ctrl.cfg[z].consigneJour * 10) ^
              ((uint32_t)lroundf(ctrl.cfg[z].consigneNuit * 10) << 16));
     const String moment = champsMoment(z);  // consigne suivante et son heure, plage, vacances
@@ -3531,7 +3535,11 @@ void publierMqtt(bool forcer) {
     // réponse « etat » et les perdait à la publication suivante.
     j += ",\"autotune\":\"" + String((s.autotune == AT_ATTENTE || s.autotune == AT_OSCILLE) ? "1" : "0") +
          "\"";
-    j += ",\"plaque\":\"" + String(s.regul.modele().appris ? "1" : "0") + "\"";  // 3.6 : plaque apprise
+    j += ",\"plaque\":\"" + String(plaque.appris ? "1" : "0") + "\"";  // 3.6 : plaque apprise
+    // 3.6 : le modèle de la plaque, appris ou du prototype : °C/min gagnés à
+    // pleine puissance, et secondes de retard entre la chauffe et la sonde.
+    j += ",\"plaque_gain\":" + String(plaque.gain * 60.0f, 2);
+    j += ",\"plaque_retard\":" + String((int)lroundf(plaque.retard));
     j += ",\"derive\":\"" + String(s.deriveActive ? "1" : "0") + "\"";
     j += ",\"trop_chaud\":\"" + String(s.tropChaudActif ? "1" : "0") + "\"";
     j += ",\"jour\":" + String(ctrl.cfg[z].consigneJour, 1);

@@ -72,6 +72,16 @@
           "$ref": "#/$defs/drapeau",
           "description": "Plaque apprise par la régulation (firmware 3.6, facultatif) ; « 0 » : elle s'apprendra à la prochaine montée en température."
         },
+        "plaque_gain": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Modèle de la plaque, appris ou du prototype : °C par minute gagnés à pleine puissance (firmware 3.6, facultatif)."
+        },
+        "plaque_retard": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Modèle de la plaque : secondes de retard entre la chauffe et la sonde (firmware 3.6, facultatif)."
+        },
         "derive": {
           "$ref": "#/$defs/drapeau",
           "description": "Dérive signalée (firmware 3.5, facultatif)."

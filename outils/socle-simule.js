@@ -69,12 +69,12 @@ const socle = {
       offset: 0, debutJour: 480, debutNuit: 1200, rampe: 45,
       ki: 0.0006, deriveSeuil: 3, deriveMinutes: 15,
       inefficaceMinutes: 20, inefficaceDelta: 0.3, chuteSeuil: 2, chuteSecondes: 300,
-      temp: 24, defaut: null, demande: 0, chauffe: false, autotune: false, plaque: true },
+      temp: 24, defaut: null, demande: 0, chauffe: false, autotune: false, plaque: true, plaqueGain: 15.6, plaqueRetard: 40 },
     { nom: 'Zone 2', consigneJour: 28, consigneNuit: 24, bande: 2, tempMax: 40,
       offset: 0, debutJour: 480, debutNuit: 1200, rampe: 45,
       ki: 0.0006, deriveSeuil: 3, deriveMinutes: 15,
       inefficaceMinutes: 20, inefficaceDelta: 0.3, chuteSeuil: 2, chuteSecondes: 300,
-      temp: 22, defaut: null, demande: 0, chauffe: false, autotune: false, plaque: true }
+      temp: 22, defaut: null, demande: 0, chauffe: false, autotune: false, plaque: true, plaqueGain: 14.9, plaqueRetard: 46 }
   ]
 };
 
@@ -326,6 +326,7 @@ function publier() {
       defaut: z.defaut ? '1' : '0',
       defaut_libelle: z.defaut || 'OK',
       autotune: z.autotune ? '1' : '0', plaque: z.plaque ? '1' : '0',
+      plaque_gain: z.plaqueGain, plaque_retard: z.plaqueRetard,     // 3.6 : le modèle de la plaque
       derive: '0',
       trop_chaud: '0',
       jour: z.consigneJour,
