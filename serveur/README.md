@@ -112,6 +112,9 @@ Publique : `GET /api/infos`, `POST /api/session {login, motDePasse}` → `{jeton
 problèmes du serveur lui-même — `disque`, `sauvegarde` — sans leur détail,
 qui reste dans la console ; 503 si l'un est urgent : la surveillance
 extérieure s'en sert).
+Lecture seule pour un tableau de bord ou une domotique : un jeton d'API (`trl_…`, créé
+par un administrateur dans la console) lit la flotte, ses mesures et ce que chaque
+socle a vécu, sans donnée personnelle ni secret — voir `docs/api.md`.
 Comptes en libre-service : `POST /api/compte/code {email}` (un code à six
 chiffres par e-mail, valable 10 minutes ; même réponse que l'adresse ait un
 compte ou non ; trois demandes par adresse et dix par adresse IP et par quart
@@ -566,6 +569,7 @@ donnees/
   flotte.json                       dernière santé, statut et zones de chaque socle (relu au démarrage)
   flotte-historique.ndjson          une photo de la flotte par heure (tableau de bord)
   coffre.json                       secrets des socles versés par l'atelier, chiffrés (0600)
+  jetons-api.json                   jetons d'API en lecture seule : nom, échéance, dernier usage, empreinte (jamais le jeton) (0600)
   atelier/dossiers/<id>.ndjson      dossier de fabrication de chaque socle, sans plafond
   atelier.json                      registre de l'atelier (fiches de montage, lots, Wi-Fi du banc chiffré) ; aucun secret de socle
   suivi/config.json                 socles en suivi complet (prototype, bêta-test)

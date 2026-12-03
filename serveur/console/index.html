@@ -277,6 +277,28 @@
       </table>
     </div>
     <p id="appareils-vide" class="aide vide" hidden>Aucun compte d'appareil.</p>
+
+    <div class="barre mt">
+      <h2 id="t-jetons">Jetons d'API, en lecture seule</h2>
+      <button type="button" class="btn btn-petit" data-action="nouveau-jeton" aria-controls="form-nouveau-jeton" aria-expanded="false">Créer un jeton</button>
+    </div>
+    <p class="aide">Pour un tableau de bord, une domotique ou un script : l'état de la flotte, les mesures et ce que chaque socle a vécu, sans donnée personnelle ni secret, et sans rien pouvoir changer (<code>docs/api.md</code>).</p>
+    <form id="form-nouveau-jeton" class="carte formulaire-ligne" novalidate hidden>
+      <h3>Nouveau jeton</h3>
+      <label for="n-jeton">À quoi il sert</label>
+      <input id="n-jeton" placeholder="Grafana du bureau" maxlength="60" autocomplete="off" required>
+      <label for="n-jeton-jours">Valable combien de jours (vide : sans fin)</label>
+      <input id="n-jeton-jours" type="number" min="1" max="3650" inputmode="numeric" autocomplete="off">
+      <div class="boutons"><button type="submit" class="btn">Créer</button><button type="button" class="btn btn-fantome" data-action="nouveau-jeton">Annuler</button></div>
+    </form>
+    <div class="table-defile">
+      <table class="table-console">
+        <caption class="sr-only">Jetons d'API</caption>
+        <thead><tr><th scope="col">À quoi il sert</th><th scope="col">Créé</th><th scope="col">Expire</th><th scope="col">Dernier usage</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+        <tbody id="corps-jetons"></tbody>
+      </table>
+    </div>
+    <p id="jetons-vide" class="aide vide" hidden>Aucun jeton d'API.</p>
   </section>
 
   <section id="v-rapports" class="vue-console" aria-labelledby="t-rapports" hidden>

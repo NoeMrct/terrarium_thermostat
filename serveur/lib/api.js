@@ -14,6 +14,7 @@ const crypto = require('crypto');
 const { Comptes } = require('./comptes');
 const webauthn = require('./webauthn');
 const { Admin } = require('./admin');
+const { JetonsApi } = require('./jetons-api');
 const { refCompte } = require('./audit');
 const { RoutesSupport } = require('./support');
 const { moisCouvert, prochainEnvoi } = require('./carnets');
@@ -74,6 +75,7 @@ class Api {
     this.tendances = null;                   // ce qui glisse avant la panne (lib/tendances.js), branché par le serveur
     this.flotteHistorique = null;            // une photo de la flotte par heure (lib/flotte-historique.js), branché par le serveur
     this.o = options;
+    this.jetonsApi = new JetonsApi(options.donnees);   // jetons d'API en lecture seule (lib/jetons-api.js)
     this.demarre = Date.now();
     this.admin = new Admin(this);
     this.routesSupport = new RoutesSupport(this);
@@ -188,6 +190,10 @@ class Api {
     const jeton = Api.jetonDe(req);
     if (!jeton) return null;
     if (this.o.adminJeton && memeSecret(jeton, this.o.adminJeton)) return { qui: 'jeton d\'administration', login: null, role: 'admin', support: true, atelier: true };
+    if (JetonsApi.estJetonApi(jeton)) {
+      const j = this.jetonsApi.authentifier(jeton);
+      return j ? { qui: `jeton d'API « ${j.nom} »`, login: null, role: 'lecture', support: false, atelier: false, jeton: j.id } : null;
+    }
     const u = this.comptes.utilisateurDeSession(jeton);
     if (!u || !(u.admin || u.support || u.atelier)) return null;
     return { qui: u.login, login: u.login, role: u.admin ? 'admin' : u.support ? 'support' : 'atelier',

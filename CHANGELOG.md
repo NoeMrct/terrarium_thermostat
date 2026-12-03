@@ -248,6 +248,13 @@ serveur d'avant ignorent ce qu'il ajoute.
   (`restaurer.sh`, le même script qu'une vraie restauration). Le bilan est au tableau de la
   console ; « À regarder » dit une nuit manquée, une copie dans le bucket ratée ou un essai en
   échec. Dans le bucket, deux règles de cycle de vie (`etat-` 30 jours, `jours-` 400 jours).
+- **Jetons d'API en lecture seule** (console, onglet « Comptes d'appareil ») : pour un tableau de
+  bord, une domotique ou un script, l'état de la flotte, les mesures à la minute et ce que chaque
+  socle a vécu, sans donnée personnelle (propriétaires comptés, chronologie du socle et du serveur
+  seulement) ni secret, sans rien pouvoir changer. Montrés une fois, gardés en empreinte, avec une
+  échéance si l'on veut ; dernier usage et nombre d'appels dans la console ; création et retrait au
+  journal d'audit. L'API qu'ils lisent est décrite dans `docs/api.md`, avec un exemple pour Home
+  Assistant.
 - **Serveur surveillé lui-même** : `GET /api/sante` donne le nom des problèmes du serveur (disque,
   sauvegarde), 503 si l'un est urgent ; le workflow « Surveillance du serveur » le vérifie toutes
   les 30 minutes et prévient par e-mail.

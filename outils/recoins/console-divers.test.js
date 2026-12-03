@@ -402,3 +402,51 @@ test('tableau : la sauvegarde de la nuit (aucune, illisible, complète, copie ra
   await voir({ ...base, essai: { t: quand, ok: false, raison: 'disque arraché' } }, [/: échec \(disque arraché\)/]);
   await voir({ ...base, essai: { t: quand, ok: null, raison: null } }, [/: sautée \(raison inconnue\)/]);
 });
+
+test('jetons d\'API : aucun, nom manquant, créé sans fin ou pour 30 jours (montré une fois), usages comptés, durée refusée, retrait annulé puis fait', async () => {
+  const srv = await serveur();
+  const c = await connectee(srv);
+  await c.cliquer('[data-onglet="appareils"]', 200);
+  assert.ok(await jusqua(() => !c.$('#jetons-vide').hidden, 2000));
+  await c.bouton('nouveau-jeton');
+  assert.ok(!c.$('#form-nouveau-jeton').hidden);
+  await c.soumettre('#form-nouveau-jeton');
+  assert.match(c.texte('#message'), /À quoi sert ce jeton/);
+  c.$('#n-jeton').value = 'Grafana';
+  await c.soumettre('#form-nouveau-jeton', 200);
+  assert.ok(await jusqua(() => c.$('#secret').open, 2000));
+  const jeton = c.texte('#secret-valeur');
+  assert.match(jeton, /^trl_[0-9a-f]{48}$/);
+  assert.match(c.texte('#secret-titre'), /Jeton d'API « Grafana »/);
+  await c.bouton('fermer-secret', {}, 200);
+  assert.ok(await jusqua(() => /Grafana.*sans fin.*jamais/.test(c.texte('#corps-jetons')), 2000));
+  assert.ok(c.$('#form-nouveau-jeton').hidden && c.$('#n-jeton').value === '');
+  await c.bouton('nouveau-jeton');
+  c.$('#n-jeton').value = 'Domotique';
+  c.$('#n-jeton-jours').value = '30';
+  await c.soumettre('#form-nouveau-jeton', 200);
+  assert.ok(await jusqua(() => c.$('#secret').open, 2000));
+  const jeton2 = c.texte('#secret-valeur');
+  await c.bouton('fermer-secret', {}, 200);
+  // Deux lectures avec le premier, une avec le second : le dernier usage et le nombre d'appels.
+  const lire = j => fetch(`${srv.base}/api/admin/tableau`, { headers: { Authorization: `Bearer ${j}` } });
+  await lire(jeton); await lire(jeton); await lire(jeton2);
+  await c.cliquer('[data-onglet="tableau"]', 100);
+  await c.cliquer('[data-onglet="appareils"]', 200);
+  assert.ok(await jusqua(() => /\(2 appels\)/.test(c.texte('#corps-jetons')) && /\(1 appel\)/.test(c.texte('#corps-jetons')), 2000), c.texte('#corps-jetons'));
+  assert.ok(c.$('#jetons-vide').hidden);
+  // Une durée que le serveur refuse : l'erreur se dit.
+  await c.bouton('nouveau-jeton');
+  c.$('#n-jeton').value = 'Trop long';
+  c.$('#n-jeton-jours').value = '5000';
+  await c.soumettre('#form-nouveau-jeton', 200);
+  assert.ok(await jusqua(() => /jours : de 1 à 3650/.test(c.texte('#message')), 2000));
+  // Retirer : annulé, puis fait.
+  await c.cliquer('#corps-jetons [data-action="retirer-jeton"][data-nom="Grafana"]', 60);
+  await c.confirmer(false);
+  assert.match(c.texte('#corps-jetons'), /Grafana/);
+  await c.cliquer('#corps-jetons [data-action="retirer-jeton"][data-nom="Grafana"]', 60);
+  await c.confirmer(true);
+  assert.ok(await jusqua(() => /Jeton « Grafana » retiré/.test(c.texte('#message')) && !/Grafana/.test(c.texte('#corps-jetons')), 2000));
+  assert.equal((await lire(jeton)).status, 403);
+});

@@ -36,7 +36,7 @@
     onglet: 'tableau',
     donneesVisibles: false,
     filtres: { socles: 'tous', comptes: 'tous', demandes: 'ouvertes', texteSocles: '', recherche: { q: '', source: '' }, chrono: 'tout' },
-    tableau: null, socles: [], comptes: [], appareils: [], rapports: [], journal: null,
+    tableau: null, socles: [], comptes: [], appareils: [], jetons: [], rapports: [], journal: null,
     demandes: [], accesOuverts: [], equipe: null, sortie: {},
     reponses: [], variables: {}, // réponses types, et ce que la demande ouverte permet d'y remplir
     // Suivi complet : la liste, puis pour le socle ouvert le direct, la série, le bilan, le fil.
@@ -302,12 +302,12 @@
     if (s_ && s_.type === 'compte' && !raison) requete('DELETE', '/api/session', undefined, { jeton: s_.jeton }).catch(() => {});
     clearTimeout(etat.minuteur);
     for (const d of $$('dialog[open]')) d.close();
-    for (const id of ['#corps-socles', '#corps-comptes', '#corps-appareils', '#corps-rapports', '#liste-journal', '#tuiles', '#a-regarder', '#infos-serveur', '#versions', '#fiche-corps', '#lecture-texte',
+    for (const id of ['#corps-socles', '#corps-comptes', '#corps-appareils', '#corps-jetons', '#corps-rapports', '#liste-journal', '#tuiles', '#a-regarder', '#infos-serveur', '#versions', '#fiche-corps', '#lecture-texte',
       '#flotte-courbes', '#mises-a-jour', '#resultats-recherche', '#resume-recherche']) vider($(id));
     /** @type {HTMLInputElement} */ ($('#r-q')).value = '';
     etat.extras = { charge: 0, flotte: [], majs: [] };
     etat.filtres.recherche = { q: '', source: '' };
-    etat.tableau = null; etat.socles = []; etat.comptes = []; etat.appareils = []; etat.rapports = []; etat.journal = null;
+    etat.tableau = null; etat.socles = []; etat.comptes = []; etat.appareils = []; etat.jetons = []; etat.rapports = []; etat.journal = null;
     etat.demandes = []; etat.accesOuverts = []; etat.equipe = null; etat.sortie = {};
     fermerSuivi(); etat.suivi.liste = []; vider($('#corps-suivi'));
     vider($('#corps-demandes')); vider($('#acces-ouverts'));
@@ -349,7 +349,11 @@
     } else if (nom === 'socles') { etat.socles = (await admin('GET', '/api/admin/socles')).socles; vueSocles(); }
     else if (nom === 'support') { await chargerSupport(); }
     else if (nom === 'comptes') { etat.comptes = (await admin('GET', '/api/admin/utilisateurs')).utilisateurs; vueComptes(); }
-    else if (nom === 'appareils') { etat.appareils = (await admin('GET', '/api/admin/appareils')).appareils; vueAppareils(); }
+    else if (nom === 'appareils') {
+      const [ap, je] = await Promise.all([admin('GET', '/api/admin/appareils'), admin('GET', '/api/admin/jetons')]);
+      etat.appareils = ap.appareils; etat.jetons = je.jetons;
+      vueAppareils();
+    }
     else if (nom === 'rapports') { etat.rapports = (await admin('GET', '/api/admin/rapports')).rapports; vueRapports(); }
     else if (nom === 'journal') { await chargerJournal(); }
     else if (nom === 'suivi') { await chargerSuivi(); }
@@ -565,6 +569,14 @@
         h('button', { type: 'button', class: 'btn btn-secondaire btn-petit', 'data-action': 'renouveler-appareil', 'data-id': x.id, texte: 'Changer le mot de passe' }),
         h('button', { type: 'button', class: 'btn btn-danger btn-petit', 'data-action': 'retirer-appareil', 'data-id': x.id, texte: 'Retirer' }))))));
     $('#appareils-vide').hidden = etat.appareils.length > 0;
+    // Les jetons d'API : à quoi ils servent, leur échéance, leur dernier usage.
+    remplir($('#corps-jetons'), etat.jetons.map(x => h('tr', {},
+      h('th', { scope: 'row', texte: x.nom }),
+      h('td', { class: 'num' }, date(x.cree)),
+      h('td', { class: 'num' }, x.expire ? date(x.expire) : 'sans fin'),
+      h('td', { class: 'num' }, x.vu ? `${depuis(x.vu)} (${nombre(x.appels)} appel${x.appels > 1 ? 's' : ''})` : h('span', { class: 'discret', texte: 'jamais' })),
+      h('td', {}, h('button', { type: 'button', class: 'btn btn-danger btn-petit', 'data-action': 'retirer-jeton', 'data-id': x.id, 'data-nom': x.nom, texte: 'Retirer' })))));
+    $('#jetons-vide').hidden = etat.jetons.length > 0;
   }
 
   function vueRapports() {
@@ -2184,6 +2196,13 @@
       await actualiser();
     },
     async 'creer-appareil'(el) { await creerAppareil(el.dataset.id); },
+    async 'nouveau-jeton'() { basculerFormulaire('#form-nouveau-jeton', '[data-action="nouveau-jeton"]', '#n-jeton'); },
+    async 'retirer-jeton'(el) {
+      if (!await confirmer({ titre: `Retirer le jeton « ${el.dataset.nom} » ?`, texte: 'L\'outil qui s\'en sert ne pourra plus rien lire.', bouton: 'Retirer' })) return;
+      await admin('DELETE', `/api/admin/jetons/${el.dataset.id}`);
+      message(`Jeton « ${el.dataset.nom} » retiré.`);
+      await actualiser();
+    },
     async 'detacher'(el) {
       const id = el.dataset.socle, login = el.dataset.login;
       if (!await confirmer({ titre: `Détacher ${id} ?`, texte: `Le compte ${pii(login)} ne verra plus ce socle.`, bouton: 'Détacher' })) return;
@@ -2569,6 +2588,12 @@
     if (!f.hidden) $(champ).focus();
   }
 
+  async function creerJeton(nom, jours) {
+    const r = await admin('POST', '/api/admin/jetons', { nom, jours });
+    await montrerSecret({ titre: `Jeton d'API « ${r.nom} »`, aide: 'À donner à l\'outil qui lira le serveur (en-tête « Authorization: Bearer … »). Il ne sera plus affiché : le serveur n\'en garde que l\'empreinte.', valeur: r.jeton });
+    await actualiser();
+  }
+
   async function creerAppareil(id) {
     const r = await admin('POST', '/api/admin/appareils', { id });
     await montrerSecret({ titre: `Compte d'appareil ${r.id}`, aide: 'Le mot de passe MQTT du socle, à lui donner par sa console série (USB). Il ne sera plus affiché.', valeur: `${r.motDePasse}\n\nSur la console du socle :\n${commandeAppareil(r)}` });
@@ -2653,6 +2678,13 @@
         if (r.motDePasse) await montrerSecret({ titre: `Compte ${pii(r.login)} créé`, aide: 'Mot de passe tiré au hasard, à transmettre par un canal sûr. Il ne sera plus affiché.', valeur: r.motDePasse });
         else message(`Compte ${pii(r.login)} créé.`);
         await charger('comptes');
+      }).catch(echec);
+    } else if (f.id === 'form-nouveau-jeton') {
+      const nom = /** @type {HTMLInputElement} */ ($('#n-jeton')).value.trim(), jours = /** @type {HTMLInputElement} */ ($('#n-jeton-jours')).value;
+      if (!nom) { message('À quoi sert ce jeton ?', true); return; }
+      creerJeton(nom, jours ? Number(jours) : null).then(() => {
+        /** @type {HTMLInputElement} */ ($('#n-jeton')).value = ''; /** @type {HTMLInputElement} */ ($('#n-jeton-jours')).value = '';
+        basculerFormulaire('#form-nouveau-jeton', '[data-action="nouveau-jeton"]', '#n-jeton');
       }).catch(echec);
     } else if (f.id === 'form-nouvel-appareil') {
       const id = $('#n-appareil').value.trim();

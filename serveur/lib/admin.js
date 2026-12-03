@@ -42,6 +42,14 @@ const PERMIS_SUPPORT = [
 // Ce qu'un compte « atelier » peut faire : le compte d'appareil d'un socle
 // qu'il monte (vérifié plus bas : sans propriétaire).
 const PERMIS_ATELIER = [['POST', /^\/api\/admin\/appareils$/]];
+// Jeton d'API en lecture seule (lib/jetons-api.js) : la flotte, ses mesures et ce que chaque
+// socle a vécu, sans donnée personnelle ni secret (docs/api.md). Rien d'autre.
+const PERMIS_LECTURE = [
+  ['GET', /^\/api\/admin\/(moi|tableau|socles|mises-a-jour|flotte\/historique)$/],
+  ['GET', /^\/api\/admin\/socles\/terra[0-9A-Za-z]{6}\/(historique|chronologie)$/],
+  ['GET', /^\/api\/admin\/suivi\/terra[0-9A-Za-z]{6}\/(serie|jours|bilan)$/]
+];
+const R_JETON = /^\/api\/admin\/jetons\/([0-9a-f]{16})$/;
 const permis = (liste, methode, chemin) => liste.some(([m, r]) => (m === '*' || m === methode) && r.test(chemin));
 const R_APPAREIL = /^\/api\/admin\/appareils\/(terra[0-9A-Za-z]{6})(\/renouveler)?$/;
 const R_UTILISATEUR = /^\/api\/admin\/utilisateurs\/([^/]+)(\/admin|\/support|\/atelier|\/sessions\/fermer|\/mot-de-passe|\/export|\/socles(?:\/(terra[0-9A-Za-z]{6}))?|\/cles\/([A-Za-z0-9_-]{16,1400}))?$/;
@@ -50,6 +58,8 @@ const R_RAPPORT = /^\/api\/admin\/rapports\/([^/]+)$/;
 // La chronologie d'un socle : d'où vient chaque ligne. L'ordre départage deux
 // lignes du même instant (une page suivante reprend exactement où l'autre s'arrête).
 const SOURCES = ['socle', 'commande', 'serveur', 'client', 'support', 'atelier'];
+// Ce qu'un jeton d'API lit de la chronologie : ce que le socle a vécu et ce qu'en a vu le serveur, rien des personnes.
+const SOURCES_LECTURE = ['socle', 'serveur'];
 const SOURCE_EVENEMENT = { commande: 'commande', notification: 'serveur', rapatriement: 'serveur' };
 // Ce que la console affiche pour un type : une recherche « mise à jour » trouve « maj ».
 const LIBELLES_CHRONO = { maj: 'mise à jour', 'maj disponible': 'mise à jour disponible', retabli: 'retour à la normale', trop_chaud: 'trop chaud',
@@ -462,7 +472,9 @@ class Admin {
   // --- aiguillage -----------------------------------------------------------------------
   async traiter(req, res, methode, chemin, url, qui) {
     const a = this.api, c = a.comptes, b = a.broker;
-    const autorise = qui.role === 'admin' || (qui.support && permis(PERMIS_SUPPORT, methode, chemin)) || (qui.atelier && permis(PERMIS_ATELIER, methode, chemin));
+    const lecture = qui.role === 'lecture';
+    if (lecture && !permis(PERMIS_LECTURE, methode, chemin)) return a.json(res, 403, { erreur: 'jeton en lecture seule : cette adresse ne lui est pas ouverte', droits: 'lecture' });
+    const autorise = lecture || qui.role === 'admin' || (qui.support && permis(PERMIS_SUPPORT, methode, chemin)) || (qui.atelier && permis(PERMIS_ATELIER, methode, chemin));
     if (!autorise) return a.json(res, 403, { erreur: 'réservé aux administrateurs', droits: 'admin' });
     if (chemin.startsWith('/api/admin/support/')) return a.routesSupport.equipe(req, res, methode, chemin, url, qui);
     if (chemin === '/api/admin/suivi' || chemin.startsWith('/api/admin/suivi/')) {
@@ -474,8 +486,29 @@ class Admin {
     if (methode === 'GET' && chemin === '/api/admin/moi') return a.json(res, 200, { qui: qui.qui, compte: qui.login, role: qui.role, version: a.o.version, email: !!a.courriel });
     if (methode === 'GET' && chemin === '/api/admin/tableau') return a.json(res, 200, this.tableau());
 
+    // --- jetons d'API en lecture seule (administrateurs) ---
+    if (chemin === '/api/admin/jetons') {
+      if (methode === 'GET') return a.json(res, 200, { jetons: a.jetonsApi.lister() });
+      if (methode === 'POST') {
+        const d = await a.lireJson(req);
+        const j = a.jetonsApi.creer({ nom: d.nom, jours: d.jours === undefined || d.jours === null || d.jours === '' ? null : Number(d.jours), par: qui.qui });
+        this.noter(qui, 'jeton.cree', j.id, { nom: j.nom, expire: j.expire });
+        return a.json(res, 201, j);
+      }
+    }
+    const mJ = R_JETON.exec(chemin);
+    if (mJ && methode === 'DELETE') {
+      const j = a.jetonsApi.revoquer(mJ[1]);
+      if (!j) return a.erreur(res, 404, 'jeton inconnu');
+      this.noter(qui, 'jeton.revoque', j.id, { nom: j.nom });
+      return a.json(res, 200, { ok: true });
+    }
+
     // --- socles ---
-    if (methode === 'GET' && chemin === '/api/admin/socles') return a.json(res, 200, { socles: this.socles() });
+    // Pour un jeton d'API : le nombre de propriétaires, pas leur adresse.
+    if (methode === 'GET' && chemin === '/api/admin/socles') {
+      return a.json(res, 200, { socles: lecture ? this.socles().map(s => ({ ...s, proprietaires: s.proprietaires.length })) : this.socles() });
+    }
     if (methode === 'GET' && chemin === '/api/admin/recherche') {
       const o = this.optionsChrono(url);
       if (!o.q.trim() && !o.sources) return a.erreur(res, 400, 'q : les mots à chercher');
@@ -527,6 +560,7 @@ class Admin {
       if (mS[2] === '/frise' && methode === 'GET') { const f = this.frise(id); return a.json(res, 200, { id, frise: f.elements, suite: f.suite, acces: a.support ? a.support.vueAcces(id) : null }); }
       if (mS[2] === '/chronologie' && methode === 'GET') {
         const o = this.optionsChrono(url);
+        if (lecture) o.sources = new Set([...(o.sources || SOURCES_LECTURE)].filter(s => SOURCES_LECTURE.includes(s)));
         if (o.curseur && !CURSEUR.test(o.curseur)) return a.erreur(res, 400, 'avant : « <instant ISO>~<n> », tel que rendu dans « suite »');
         if (url.searchParams.get('format') === 'ndjson') {
           // Toute la chronologie (filtres compris), du plus ancien au plus récent.
