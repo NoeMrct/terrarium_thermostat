@@ -465,7 +465,7 @@ void traiter(String cmd) {
     // Verrouillage volontaire : on reutilise le mecanisme de defaut (c'est lui
     // qui survit a un redemarrage), mais sans compter une panne qui n'a pas eu
     // lieu dans les statistiques.
-    for (uint8_t z = 0; z < NB_ZONES; z++) ctrl.declencherDefaut(z, DEF_SURCHAUFFE, millis(), false);
+    for (uint8_t z = 0; z < NB_ZONES; z++) ctrl.declencherDefaut(z, DEF_SURCHAUFFE, false);
     Serial.println(F("Tout coupe et verrouille. `reset` pour repartir."));
     return;
   }

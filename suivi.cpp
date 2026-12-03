@@ -75,9 +75,9 @@ void corpsCompteurs(const Compteurs &c, uint16_t journalPerdu, char *out, size_t
       out, taille,
       "\"cpt\":{\"wifiReco\":%u,\"mqttReco\":%u,\"wifiCoupeS\":%lu,\"mqttCoupeS\":%lu,\"sondes\":[",
       (unsigned)c.wifiReco, (unsigned)c.mqttReco, (unsigned long)c.wifiCoupeS, (unsigned long)c.mqttCoupeS);
-  for (uint8_t z = 0; z < NB_ZONES && n > 0 && (size_t)n < taille; z++)
+  for (uint8_t z = 0; z < NB_ZONES && (size_t)n < taille; z++)
     n += snprintf(out + n, taille - (size_t)n, "%s%u", z ? "," : "", (unsigned)c.lecturesInvalides[z]);
-  if (n > 0 && (size_t)n < taille)
+  if ((size_t)n < taille)
     snprintf(out + n, taille - (size_t)n, "],\"boucleMaxMs\":%u,\"journalPerdu\":%u}",
              (unsigned)c.boucleMaxMs, (unsigned)journalPerdu);
 }

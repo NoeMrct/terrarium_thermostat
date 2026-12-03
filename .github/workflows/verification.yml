@@ -4,8 +4,9 @@
 #
 # Jobs indépendants :
 #   banc-dessai  bancs C++ (régulation, anneau, formatage, QR, canal de commande,
-#                migration, liaisons des sondes, soleil, mises à jour), sanitizers, fuzzing court, cppcheck + clang-tidy,
-#                couverture gcov, clang-format sur tout le C++
+#                migration, liaisons des sondes, soleil, mises à jour, recoins), sanitizers, fuzzing court,
+#                cppcheck + clang-tidy, couverture llvm-cov à 100 % (régions, fonctions, lignes,
+#                branches) de chaque module compilable sur PC, clang-format sur tout le C++
 #   reseau       lint et types de l'application, protocole (schéma compris),
 #                client MQTT, application dans jsdom puis dans un vrai Chromium,
 #                couverture c8, démonstration, page embarquée, en-têtes Netlify,
@@ -65,9 +66,11 @@ jobs:
                    --quiet controle.cpp anneau.cpp format.cpp qr.cpp protocole.cpp reglages.cpp liaisons.cpp soleil.cpp signature.cpp majauto.cpp suivi.cpp traces.cpp
           make -C sim tidy
 
-      - name: Couverture des bancs C++ (gcov), seuil dans sim/Makefile
+      - name: Couverture des modules C++ (llvm-cov), 100 % exigés de chacun (régions, fonctions, lignes, branches)
         working-directory: sim
-        run: make couverture
+        run: |
+          sudo apt-get install -y -qq clang llvm
+          make couverture
 
       - name: Test de migration des réglages (structure 3.2 relue par le firmware courant)
         working-directory: sim

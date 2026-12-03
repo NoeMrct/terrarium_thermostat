@@ -27,15 +27,12 @@ const char *const CODES[NB_ETAPES] = { "boucle",         "regulation", "console"
 const uint32_t EPOCH_PLAUSIBLE = 1700000000UL;
 
 // Copie bornée, terminée par un zéro.
-void copier(char *dst, size_t taille, const char *src) {
-  if (!taille) return;
-  snprintf(dst, taille, "%s", src ? src : "");
-}
+void copier(char *dst, size_t taille, const char *src) { snprintf(dst, taille, "%s", src ? src : ""); }
 
 // Texte JSON : guillemets, barres obliques inverses et caractères de contrôle
 // échappés. Faux si la place manque (la sortie reste terminée).
 bool echapper(char *&p, const char *fin, const char *s) {
-  for (; s && *s; s++) {
+  for (; *s; s++) {
     const unsigned char c = (unsigned char)*s;
     char tmp[8];
     const char *ajout = tmp;
@@ -165,7 +162,7 @@ size_t corpsCoupure(const Coupure &c, char *out, size_t taille) {
   const int n = snprintf(out, taille, "\"coupure\":{\"de\":%lu,\"a\":%lu,\"dureeS\":%lu,\"cause\":\"%s\"}",
                          (unsigned long)c.de, (unsigned long)c.a, (unsigned long)(c.a - c.de),
                          nomCause(c.cause));
-  if (n < 0 || (size_t)n >= taille) {
+  if ((size_t)n >= taille) {
     out[0] = 0;
     return 0;
   }

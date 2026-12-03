@@ -51,8 +51,9 @@ uint8_t lierAutomatiquement(uint8_t liees[NB_ZONES][8], const uint8_t presentes[
     return nouvelles;
   }
 
-  // Une seule zone libre et une seule sonde orpheline : aucune ambiguïté...
-  if (libres != 1) return 0;
+  // Une seule zone libre (deux zones : ni zéro, ni toutes) et une seule sonde
+  // orpheline : aucune ambiguïté...
+  static_assert(NB_ZONES == 2, "plus de deux zones : refuser ici le cas de plusieurs zones libres");
   // ...à condition que les sondes déjà liées soient toutes là. Sinon la
   // nouvelle venue remplace peut-être une sonde morte : la lier à la zone libre
   // ferait mesurer à celle-ci la plaque d'une autre.

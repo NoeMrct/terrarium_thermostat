@@ -770,6 +770,276 @@ int main() {
             "suivi : activé sans heure, fin non datée");
   }
 
+  // --- Recoins : chaque refus, chaque borne, chaque repli ----------------------
+  {
+    printf("\n== Recoins du canal de commande\n");
+    SocleFactice s;
+    Protocole::oublierReponses();
+    int num = 0;
+    // Commande au code en clair, avec un req neuf à chaque fois.
+    auto c = [&](const std::string &corps) {
+      const std::string j = "{\"req\":\"r" + std::to_string(++num) + "\"," + corps +
+                            ",\"jeton\":\"SIMULATIONTESTJETON00001\"}";
+      cmd(s, j.c_str());
+      return s.derniere();
+    };
+    cmd(s, "{\"req\":\"r0\",\"action\":\"reset\",\"jeton\":\"SIMULATIONTESTJETON00001X\"}");
+    VERIFIE(contient(s.derniere(), "jeton invalide"), "jeton plus long que le bon : refuse");
+
+    // Enveloppes signées : commande trop longue, illisible, ou qui n'est pas un objet.
+    const std::string longue = "{\"req\":\"rl\",\"action\":\"reset\",\"ts\":1760000000,\"x\":\"" +
+                               std::string(4100, 'a') + "\"}";
+    cmd(s, signe(longue).c_str());
+    VERIFIE(contient(s.derniere(), "signature invalide") && contient(s.derniere(), "\"req\":\"\""),
+            "commande signee de plus de 4 Ko : refusee sans etre relue");
+    cmd(s, signe("pas du json").c_str());
+    const bool illisible = contient(s.derniere(), "JSON invalide");
+    cmd(s, signe("[1,2]").c_str());
+    VERIFIE(illisible && contient(s.derniere(), "JSON invalide"),
+            "commande signee illisible, ou qui n'est pas un objet : JSON invalide");
+
+    // Accès support : une troisième clé, prolonger, fermer, l'état, les clés abîmées.
+    const char *CLE = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    cmd(s, signe(std::string("{\"req\":\"rs1\",\"action\":\"service\",\"op\":\"ouvrir\",\"cle\":\"") + CLE +
+                 "\",\"heures\":48,\"ts\":1760000000}")
+               .c_str());
+    cmd(s, signe("{\"req\":\"rs2\",\"action\":\"reset\",\"ts\":1760000000}", "UNEAUTRECLEQUEPERSONNE00")
+               .c_str());
+    VERIFIE(Protocole::serviceActif(s) && contient(s.derniere(), "signature invalide"),
+            "acces support ouvert : une troisieme cle reste refusee");
+    const uint32_t jusqua = s.session.jusqua;
+    cmd(s,
+        signe("{\"req\":\"rs3\",\"action\":\"service\",\"op\":\"prolonger\",\"heures\":1,\"ts\":1760000000}")
+            .c_str());
+    VERIFIE(s.session.jusqua == jusqua &&
+                s.actions.back() == "journal Acces support prolonge par le proprietaire",
+            "prolonger d'une heure quand il en reste 48 : rien ne raccourcit");
+    cmd(s,
+        signe("{\"req\":\"rs4\",\"action\":\"service\",\"op\":\"prolonger\",\"heures\":0,\"ts\":1760000000}")
+            .c_str());
+    const bool zeroHeure = contient(s.derniere(), "1 a 168 h");
+    cmd(s,
+        signe(
+            "{\"req\":\"rs5\",\"action\":\"service\",\"op\":\"prolonger\",\"heures\":169,\"ts\":1760000000}")
+            .c_str());
+    VERIFIE(zeroHeure && contient(s.derniere(), "1 a 168 h"), "prolonger de 0 ou de 169 h : refuse");
+    cmd(s, signe("{\"req\":\"rs6\",\"action\":\"service\",\"ts\":1760000000}").c_str());
+    VERIFIE(contient(s.derniere(), "\"actif\":true"), "service sans op : l'etat");
+    cmd(s, signe("{\"req\":\"rs7\",\"action\":\"service\",\"op\":\"fermer\",\"ts\":1760000000}").c_str());
+    s.vider();
+    cmd(s, signe("{\"req\":\"rs8\",\"action\":\"service\",\"op\":\"fermer\",\"ts\":1760000000}").c_str());
+    bool rienAuJournal = true;
+    for (const std::string &a : s.actions)
+      if (contient(a, "journal")) rienAuJournal = false;
+    VERIFIE(rienAuJournal && contient(s.derniere(), "\"actif\":false"),
+            "fermer un acces deja ferme : rien au journal");
+    cmd(s,
+        signe("{\"req\":\"rs9\",\"action\":\"service\",\"op\":\"prolonger\",\"heures\":24,\"ts\":1760000000}")
+            .c_str());
+    VERIFIE(contient(s.derniere(), "aucun acces support ouvert"), "prolonger sans acces ouvert : refuse");
+    cmd(s, signe(std::string("{\"req\":\"rs10\",\"action\":\"service\",\"op\":\"ouvrir\",\"cle\":\"") + CLE +
+                 "\",\"heures\":0,\"ts\":1760000000}")
+               .c_str());
+    VERIFIE(contient(s.derniere(), "1 a 168 h"), "ouvrir pour 0 h : refuse");
+    const char remplacants[] = { ' ', 'A', 'g' };  // avant '0', entre '9' et 'a', après 'f'
+    int clesRefusees = 0;
+    for (size_t i = 0; i < sizeof remplacants; i++) {
+      std::string cle(CLE);
+      cle[10] = remplacants[i];
+      cmd(s, signe("{\"req\":\"rsk" + std::to_string(i) +
+                   "\",\"action\":\"service\",\"op\":\"ouvrir\",\"cle\":\"" + cle +
+                   "\",\"heures\":24,\"ts\":1760000000}")
+                 .c_str());
+      if (contient(s.derniere(), "64 caracteres hexadecimaux")) clesRefusees++;
+    }
+    VERIFIE(clesRefusees == 3, "cle avec une espace, une majuscule ou un g : refusee");
+
+    // Réseau : chaque identifiant Wi-Fi refusé, chaque valeur hors bornes refusée, l'hôte seul relu.
+    const char *wifi[] = { "\"ssid\":\"Box\"", "\"wifiPass\":\"secret\"", "\"wifiPass2\":\"secret\"" };
+    int wifiRefuses = 0;
+    for (const char *w : wifi)
+      if (contient(c(std::string("\"action\":\"reseau\",") + w), "page locale")) wifiRefuses++;
+    VERIFIE(wifiRefuses == 3, "reseau : ssid, mot de passe, mot de passe de secours refuses a distance");
+    const std::string tropLongue = "https://exemple.fr/" + std::string(150, 'x');
+    const std::string horsBornes[] = {
+      "\"urlAlertes\":\"" + tropLongue + "\"",
+      "\"urlHeartbeat\":\"ftp://x\"",
+      "\"urlHeartbeat\":\"" + tropLongue + "\"",
+      "\"heartbeatMinutes\":0",
+      "\"heartbeatMinutes\":1441",
+      "\"formatAlertes\":2",
+    };
+    int reseauRefuse = 0;
+    for (const std::string &r : horsBornes)
+      if (contient(c("\"action\":\"reseau\"," + r), "valeur invalide")) reseauRefuse++;
+    VERIFIE(reseauRefuse == 6 && !s.res.urlAlertes[0] && !s.res.urlHeartbeat[0],
+            "reseau : URL trop longue ou pas http(s), minutes 0 ou 1441, format 2 : refuses");
+    c("\"action\":\"reseau\",\"urlAlertes\":\"http://:8080/secret\",\"formatAlertes\":0,\"essai\":false");
+    VERIFIE(contient(s.derniere(), "\"alertes\":\"definie\"") && s.res.formatAlertes == 0 &&
+                s.actions.back() != "alerteEssai",
+            "reseau : http accepte, hote vide dit « definie », format 0, essai a faux : rien d'envoye");
+    c("\"action\":\"reseau\",\"urlAlertes\":\"https://[fe80::1/chemin\"");
+    VERIFIE(contient(s.derniere(), "\"alertes\":\"[fe80::1\""),
+            "reseau : IPv6 sans crochet fermant, l'hote s'arrete au chemin");
+    c("\"action\":\"reseau\",\"urlAlertes\":\"https://" + std::string(80, 'a') + ".fr/x\"");
+    VERIFIE(contient(s.derniere(), ("\"alertes\":\"" + std::string(69, 'a') + "\"").c_str()),
+            "reseau : hote tres long, coupe a ce que la reponse tient");
+    snprintf(s.res.urlAlertes, sizeof s.res.urlAlertes, "%s",
+             "ntfy.sh/sujet-secret");  // page locale, sans schéma
+    c("\"action\":\"reseau\"");
+    VERIFIE(contient(s.derniere(), "\"alertes\":\"ntfy.sh\""),
+            "reseau : URL enregistree sans schema, son hote seul");
+    c("\"action\":\"reseau\",\"urlAlertes\":\"\"");
+    VERIFIE(contient(s.derniere(), "\"alertes\":\"\"") && !s.res.urlAlertes[0],
+            "reseau : URL vide acceptee, l'adresse est effacee");
+
+    // Groupe distant : bornes des résumés, essai, restauration trop grande, expédition qui garde le broker.
+    c("\"action\":\"jours\",\"n\":0,\"depuis\":-1");
+    const bool joursBas = contient(s.derniere(), "\"n\":1,\"depuis\":0");
+    c("\"action\":\"jours\",\"depuis\":500");
+    VERIFIE(joursBas && contient(s.derniere(), "\"n\":7,\"depuis\":0"),
+            "jours : 0 ramene a 1, depuis negatif ou au-dela de 400 ramene a 0");
+    c("\"action\":\"essai\",\"z\":1,\"banc\":false");
+    VERIFIE(s.actions.back() == "essai 1", "essai : banc a faux, l'essai regarde la consigne");
+    c("\"action\":\"restaurer\",\"sauvegarde\":{\"x\":\"" + std::string(5000, 'a') + "\"}");
+    VERIFIE(contient(s.derniere(), "sauvegarde trop grande"),
+            "restaurer : sauvegarde de plus de 4 Ko refusee");
+    c("\"action\":\"expedier\",\"id\":\"terraA1B2C3\",\"broker\":true");
+    VERIFIE(contient(s.derniere(), "\"brokerOublie\":false"), "expedier : broker a vrai, il est garde");
+
+    // Globaux : dates négatives, décalage du soleil, cycle saisonnier daté une seule fois.
+    s.glob.vacancesDebut = 1760000000u;
+    s.glob.vacancesFin = 1760086400u;
+    c("\"action\":\"globaux\",\"vacancesDebut\":-5,\"vacancesFin\":-5");
+    VERIFIE(contient(s.derniere(), "\"ok\":true") && s.glob.vacancesDebut == 0 && s.glob.vacancesFin == 0,
+            "globaux : dates negatives ramenees a 0 (aucunes vacances)");
+    // Borné avant la validation (+/-180 min) : 65596 ne se replie pas en 60 accepté.
+    const bool soleilBas = contient(c("\"action\":\"globaux\",\"soleilDecalageMin\":-800"), "-180..180");
+    VERIFIE(soleilBas && contient(c("\"action\":\"globaux\",\"soleilDecalageMin\":65596"), "-180..180") &&
+                s.glob.soleilDecalageMin == 0,
+            "globaux : decalage du soleil absurde refuse, jamais replie dans les bornes");
+    c("\"action\":\"globaux\",\"saisonActive\":true");
+    const uint32_t debutSaison = s.glob.saisonDebutEpoch;
+    s.maintenant += 86400;
+    c("\"action\":\"globaux\",\"saisonActive\":true");
+    const bool saisonGardee = s.glob.saisonActive && debutSaison == 1760000000u &&
+                              s.glob.saisonDebutEpoch == debutSaison;
+    c("\"action\":\"globaux\",\"saisonActive\":false");
+    VERIFIE(saisonGardee && !s.glob.saisonActive,
+            "globaux : cycle saisonnier date a l'activation, garde s'il l'etait deja, puis coupe");
+    s.maintenant -= 86400;
+    c("\"action\":\"globaux\",\"watts\":25,\"volts\":12,\"saisonDelta\":4,\"latitude\":45.5,\"longitude\":5."
+      "5,"
+      "\"rapportActif\":true,\"soleilActif\":true,\"ecranVeilleMin\":10,\"saisonDescenteJ\":14,"
+      "\"saisonPlateauJ\":30,\"saisonRemonteeJ\":14,\"rapportMinutes\":1200");
+    const ReglagesGlobaux &g = s.glob;
+    VERIFIE(contient(s.derniere(), "\"ok\":true") && g.puissanceTapisW == 25.0f && g.tensionV == 12.0f &&
+                g.saisonDelta == 4.0f && g.latitude == 45.5f && g.longitude == 5.5f && g.rapportActif &&
+                g.soleilActif && g.ecranVeilleMin == 10 && g.saisonDescenteJ == 14 &&
+                g.saisonPlateauJ == 30 && g.saisonRemonteeJ == 14 && g.rapportMinutes == 1200,
+            "globaux : chaque reglage ecrit de loin");
+    const bool octetNegatif = contient(c("\"action\":\"globaux\",\"ecranNuit\":-1"), "inconnu");
+    VERIFIE(octetNegatif && contient(c("\"action\":\"globaux\",\"ecranNuit\":256"), "inconnu") &&
+                s.glob.ecranNuit != 255,
+            "globaux : octet negatif ou au-dela de 255 refuse, jamais replie dans les bornes");
+
+    // Zone : chaque réglage écrit de loin, entiers bornés sans repli, plages actives compatibles.
+    c("\"action\":\"zone\",\"z\":1,\"bande\":3,\"ki\":0.001,\"offset\":-0.5,\"debutJour\":420,\"debutNuit\":"
+      "1260,"
+      "\"deriveSeuil\":4,\"deriveMin\":20,\"inefficaceMin\":30,\"inefficaceDelta\":0.5,\"chuteSeuil\":3,"
+      "\"chuteSecondes\":600,\"rampe\":30");
+    const ReglagesZone &z1 = s.zones[1];
+    VERIFIE(contient(s.derniere(), "\"ok\":true") && z1.bande == 3.0f && fabsf(z1.ki - 0.001f) < 1e-7f &&
+                z1.offset == -0.5f && z1.debutJour == 420 && z1.debutNuit == 1260 && z1.deriveSeuil == 4.0f &&
+                z1.deriveMinutes == 20 && z1.inefficaceMinutes == 30 && z1.inefficaceDelta == 0.5f &&
+                z1.chuteSeuil == 3.0f && z1.chuteSecondes == 600 && z1.rampeMinutes == 30,
+            "zone : chaque reglage, diagnostics compris, ecrit de loin");
+    c("\"action\":\"zone\",\"z\":1,\"debutJour\":-5");
+    VERIFIE(contient(s.derniere(), "\"ok\":true") && s.zones[1].debutJour == 0,
+            "zone : heure negative ramenee a minuit");
+    c("\"action\":\"zone\",\"z\":1,\"debutJour\":66016");
+    VERIFIE(contient(s.derniere(), "Heure invalide") && s.zones[1].debutJour == 0,
+            "zone : 66016 n'est pas 08:00 (pas de repli modulo 65536)");
+    const char *delais[] = { "deriveMin", "inefficaceMin", "chuteSecondes" };
+    int delaisRefuses = 0;
+    for (const char *k : delais)
+      if (contient(c(std::string("\"action\":\"zone\",\"z\":1,\"") + k + "\":-5"), "\"ok\":false"))
+        delaisRefuses++;
+    VERIFIE(delaisRefuses == 3, "zone : delais negatifs ramenes a 0, donc refuses");
+    s.prog.actif = true;
+    c("\"action\":\"zone\",\"z\":0,\"nom\":\"Grand terrarium\"");
+    VERIFIE(contient(s.derniere(), "\"ok\":true") && strcmp(s.zones[0].nom, "Grand terrarium") == 0,
+            "zone : plages actives, un reglage compatible passe");
+    s.prog.actif = false;
+
+    // Autres actions : bornes de l'historique, zones invalides, entretien, alimentation.
+    c("\"action\":\"historique\",\"heures\":500,\"max\":0,\"decalage\":-1");
+    VERIFIE(contient(s.derniere(), "\"heures\":24,\"n\":120,\"decalage\":0"),
+            "historique : 500 h, 0 point, decalage negatif : valeurs par defaut");
+    VERIFIE(contient(c("\"action\":\"stop-autotune\",\"z\":9"), "zone invalide"),
+            "stop-autotune : zone invalide");
+    VERIFIE(contient(c("\"action\":\"autotune\",\"z\":9"), "zone invalide"), "autotune : zone invalide");
+    VERIFIE(contient(c("\"action\":\"entretien\",\"minutes\":-1"), "0-240"),
+            "entretien : duree negative refusee");
+    VERIFIE(contient(c("\"action\":\"alim\",\"amperes\":41"), "0.5-40 A"), "alim : plus de 40 A refuse");
+    VERIFIE(contient(c("\"action\":\"alim\",\"amperes\":5"), "\"zonesSimultanees\":") &&
+                s.glob.courantAlimA == 5.0f,
+            "alim : sans puissance de tapis, l'amperage seul");
+    VERIFIE(contient(c("\"action\":\"alim\",\"amperes\":5,\"watts\":500"), "1-200 W"),
+            "alim : puissance absurde refusee par la validation commune");
+
+    // Plages : liste absente ou vide, plage sans début, début hors du jour, consigne qui n'est pas un nombre.
+    struct {
+      const char *corps, *attendu;
+    } plages[] = {
+      { "\"semaine\":\"tous les jours\"", "de 1 a 4" },
+      { "\"semaine\":[]", "de 1 a 4" },
+      { "\"semaine\":[{\"consignes\":[30,26]}]", "debut attendu" },
+      { "\"semaine\":[5]", "debut attendu" },
+      { "\"semaine\":[{\"debut\":-1,\"consignes\":[30,26]}]", "heure invalide" },
+      { "\"semaine\":[{\"debut\":2000,\"consignes\":[30,26]}]", "heure invalide" },
+      { "\"semaine\":[{\"debut\":480,\"consignes\":[\"chaud\",26]}]", "\"ok\":false" },
+    };
+    int plagesRefusees = 0;
+    for (const auto &p : plages)
+      if (contient(c(std::string("\"action\":\"programme\",") + p.corps), p.attendu)) plagesRefusees++;
+    VERIFIE(plagesRefusees == 7 && s.programmesSauves == 0,
+            "programme : chaque plage abimee refusee, rien d'ecrit");
+
+    // corpsProgramme et lireProgramme, appelés aussi par la page locale et la mémoire.
+    char tampon[8] = "intact";
+    Protocole::corpsProgramme(s.prog, nullptr, 0);
+    Protocole::corpsProgramme(s.prog, tampon, 0);
+    VERIFIE(strcmp(tampon, "intact") == 0, "corpsProgramme : sans tampon ou de taille 0, rien n'est ecrit");
+    Programme abime = s.prog;
+    abime.nb[0] = 9;  // mémoire abîmée
+    static char corps[2048];
+    Protocole::corpsProgramme(abime, corps, sizeof corps);
+    const std::string sc(corps);
+    const size_t debutJeu = sc.find("\"semaine\":["), finJeu = sc.find("\"weekEnd\":[");
+    unsigned nbPlages = 0;
+    for (size_t p = sc.find("{\"debut\"", debutJeu); p < finJeu; p = sc.find("{\"debut\"", p + 1)) nbPlages++;
+    VERIFIE(nbPlages == NB_PLAGES, "corpsProgramme : un nombre de plages abime est borne");
+    abime.plages[0][0].consigne[1] = NAN;
+    Protocole::corpsProgramme(abime, corps, sizeof corps);
+    VERIFIE(contient(corps, ",0.0]"), "corpsProgramme : consigne abimee (pas un nombre) relue 0.0");
+    char petit[12];
+    Protocole::corpsProgramme(s.prog, petit, sizeof petit);
+    VERIFIE(strlen(petit) == sizeof petit - 1 && strncmp(petit, "\"actif\":", 8) == 0,
+            "corpsProgramme : tampon trop petit, sortie coupee et terminee");
+    Programme lu = s.prog;
+    char err[100] = "";
+    const bool rien = Protocole::lireProgramme(nullptr, 0, lu, err, sizeof err);
+    const bool tableau = Protocole::lireProgramme("[1]", 3, lu, err, sizeof err);
+    VERIFIE(!rien && !tableau && contient(err, "JSON illisible"),
+            "lireProgramme : rien, ou un tableau : illisible");
+    const std::string nomAbime = "{\"semaine\":[{\"debut\":480,\"consignes\":[30,26],\"nom\":\"" +
+                                 std::string(40, '\x80') + "\"}]}";
+    VERIFIE(Protocole::lireProgramme(nomAbime.c_str(), nomAbime.size(), lu, err, sizeof err) &&
+                lu.plages[0][0].nom[0] == '\0',
+            "plage au nom fait d'octets de continuation : nom vide, jamais un caractere coupe");
+  }
+
   printf("\n=== %s : %d/%d ===\n", g_echecs ? "ECHEC" : "CANAL DE COMMANDE OK", g_total - g_echecs, g_total);
   return g_echecs ? 1 : 0;
 }

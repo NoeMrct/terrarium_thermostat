@@ -142,11 +142,7 @@ bool remplirProgramme(JsonObjectConst o, Programme &p, bool &ecriture, char *err
       uint8_t z = 0;
       for (JsonVariantConst x : c) d.consigne[z++] = x.is<float>() ? x.as<float>() : NAN;
       copierUtf8(d.nom, sizeof d.nom, q["nom"] | "");
-      k++;
-    }
-    if (k != l.size()) {  // un élément qui n'était pas un objet
-      snprintf(erreur, taille, "Plages : liste illisible");
-      return false;
+      k++;  // un élément qui n'est pas un objet n'a pas de « debut » : refusé plus haut
     }
     for (uint8_t r = k; r < NB_PLAGES; r++) memset(&p.plages[j][r], 0, sizeof p.plages[j][r]);
     p.nb[j] = k;
@@ -157,9 +153,9 @@ bool remplirProgramme(JsonObjectConst o, Programme &p, bool &ecriture, char *err
 
 // Hôte d'une URL d'alerte, seul relu à distance : le chemin d'une URL ntfy ou
 // healthchecks est le secret, et des identifiants peuvent précéder « @ ».
-void hoteUrl(const char *url, char *out, size_t taille) {
+void hoteUrl(const char *url, char *out, size_t taille) {  // taille >= 2
   out[0] = '\0';
-  if (!url[0] || taille < 2) return;
+  if (!url[0]) return;
   const char *d = strstr(url, "://");
   d = d ? d + 3 : url;
   const char *const f = d + strcspn(d, "/?#");  // fin de l'autorité
@@ -187,6 +183,15 @@ void erreur(Socle &socle, const char *req, const char *texte) {
 }
 
 bool zoneValide(int z) { return z >= 0 && z < (int)NB_ZONES; }
+
+// Entier de la requête ramené dans 0..65535 : un négatif vaut 0, un trop grand
+// 65535 (que la validation refuse ensuite) — jamais un repli modulo 65536 qui
+// ferait d'un 66016 un 08:00 accepté.
+uint16_t borne16(long v) { return (uint16_t)(v < 0 ? 0 : (v > 65535 ? 65535 : v)); }
+
+// Octet de la requête : hors de 0..255, la valeur 255, qu'aucun de ces réglages
+// n'accepte — refusée par la validation au lieu d'être repliée dans les bornes.
+uint8_t borne8(long v) { return (uint8_t)(v < 0 || v > 255 ? 255 : v); }
 
 // Réglages globaux, lus et écrits. Sans champ, c'est une simple lecture ;
 // l'action reste protégée par le jeton, puisqu'elle peut décider de la
@@ -229,11 +234,10 @@ void traiterGlobaux(Socle &socle, JsonDocument &doc, const char *req) {
     n.vacancesFin = (uint32_t)(v < 0 ? 0 : v);
     ecriture = true;
   }
-#define CHAMP16(cle, membre)                                    \
-  if (doc[cle].is<int>()) {                                     \
-    const long v = doc[cle].as<long>();                         \
-    n.membre = (uint16_t)(v < 0 ? 0 : (v > 65535 ? 65535 : v)); \
-    ecriture = true;                                            \
+#define CHAMP16(cle, membre)                 \
+  if (doc[cle].is<int>()) {                  \
+    n.membre = borne16(doc[cle].as<long>()); \
+    ecriture = true;                         \
   }
   CHAMP16("entretienMin", maintenanceMin)
   CHAMP16("ecranVeilleMin", ecranVeilleMin)
@@ -247,11 +251,10 @@ void traiterGlobaux(Socle &socle, JsonDocument &doc, const char *req) {
   CHAMP16("hiverFin", hiverFin)
   CHAMP16("hiverRaccourciMin", hiverRaccourciMin)
 #undef CHAMP16
-#define CHAMP8(cle, membre)                                  \
-  if (doc[cle].is<int>()) {                                  \
-    const long v = doc[cle].as<long>();                      \
-    n.membre = (uint8_t)(v < 0 ? 255 : (v > 255 ? 255 : v)); \
-    ecriture = true;                                         \
+#define CHAMP8(cle, membre)                 \
+  if (doc[cle].is<int>()) {                 \
+    n.membre = borne8(doc[cle].as<long>()); \
+    ecriture = true;                        \
   }
   CHAMP8("ecranNuit", ecranNuit)
   CHAMP8("zonePrioritaire", zonePrioritaire)
@@ -496,7 +499,7 @@ bool traiterDistant(Socle &socle, JsonDocument &doc, const char *req, const char
       return true;
     }
     const size_t n = serializeJson(doc["sauvegarde"], g_tampon, sizeof g_tampon);
-    if (n == 0 || n >= sizeof g_tampon - 1) {
+    if (n >= sizeof g_tampon - 1) {  // tronquée
       erreur(socle, req, "sauvegarde trop grande");
       return true;
     }
@@ -637,9 +640,10 @@ bool actionLectureSeule(const char *action) {
 
 namespace {
 // Avance l de ce que vient d'écrire snprintf, sans jamais dépasser la taille
-// (sortie tronquée : la suite n'écrit plus rien).
+// (sortie tronquée : la suite n'écrit plus rien). Les formats de corpsProgramme
+// n'écrivent que du texte échappé et des nombres : snprintf n'y échoue jamais.
 void avancer(size_t &l, size_t taille, int ecrit) {
-  if (ecrit > 0) l = (l + (size_t)ecrit < taille) ? l + (size_t)ecrit : taille;
+  l = (l + (size_t)ecrit < taille) ? l + (size_t)ecrit : taille;
 }
 }  // namespace
 
@@ -650,7 +654,10 @@ void corpsProgramme(const Programme &p, char *out, size_t taille) {
   do {                                                                              \
     if (l < taille) avancer(l, taille, snprintf(out + l, taille - l, __VA_ARGS__)); \
   } while (0)
-  ajouter("\"actif\":%s,\"weekend\":%s", p.actif ? "true" : "false", p.weekend ? "true" : "false");
+  // Le premier morceau s'écrit toujours (taille > 0) ; les suivants seulement s'il reste de la place.
+  avancer(l, taille,
+          snprintf(out, taille, "\"actif\":%s,\"weekend\":%s", p.actif ? "true" : "false",
+                   p.weekend ? "true" : "false"));
   for (uint8_t j = 0; j < NB_JEUX; j++) {
     ajouter(",\"%s\":[", JEUX[j]);
     const uint8_t n = p.nb[j] > NB_PLAGES ? NB_PLAGES : p.nb[j];
@@ -790,24 +797,20 @@ void traiterCommande(Socle &socle, const char *charge, size_t taille) {
     if (doc["ki"].is<float>()) n.ki = doc["ki"];
     if (doc["max"].is<float>()) n.tempMax = doc["max"];
     if (doc["offset"].is<float>()) n.offset = doc["offset"];
-    if (doc["rampe"].is<int>())
-      n.rampeMinutes = (uint16_t)(doc["rampe"].as<int>() < 0 ? 0 : doc["rampe"].as<int>());
-    if (doc["debutJour"].is<int>())
-      n.debutJour = (uint16_t)(doc["debutJour"].as<int>() < 0 ? 0 : doc["debutJour"].as<int>());
-    if (doc["debutNuit"].is<int>())
-      n.debutNuit = (uint16_t)(doc["debutNuit"].as<int>() < 0 ? 0 : doc["debutNuit"].as<int>());
+#define ENTIER(cle, membre) \
+  if (doc[cle].is<int>()) n.membre = borne16(doc[cle].as<long>());
+    ENTIER("rampe", rampeMinutes)
+    ENTIER("debutJour", debutJour)
+    ENTIER("debutNuit", debutNuit)
     // Les diagnostics se règlent aussi de loin : ce sont eux qui décident
     // quand une alerte part, et leur bon réglage dépend du terrarium.
     if (doc["deriveSeuil"].is<float>()) n.deriveSeuil = doc["deriveSeuil"];
-    if (doc["deriveMin"].is<int>())
-      n.deriveMinutes = (uint16_t)(doc["deriveMin"].as<int>() < 0 ? 0 : doc["deriveMin"].as<int>());
-    if (doc["inefficaceMin"].is<int>())
-      n.inefficaceMinutes = (uint16_t)(doc["inefficaceMin"].as<int>() < 0 ? 0
-                                                                          : doc["inefficaceMin"].as<int>());
+    ENTIER("deriveMin", deriveMinutes)
+    ENTIER("inefficaceMin", inefficaceMinutes)
     if (doc["inefficaceDelta"].is<float>()) n.inefficaceDelta = doc["inefficaceDelta"];
     if (doc["chuteSeuil"].is<float>()) n.chuteSeuil = doc["chuteSeuil"];
-    if (doc["chuteSecondes"].is<int>())
-      n.chuteSecondes = (uint16_t)(doc["chuteSecondes"].as<int>() < 0 ? 0 : doc["chuteSecondes"].as<int>());
+    ENTIER("chuteSecondes", chuteSecondes)
+#undef ENTIER
     char err[100];
     // Mêmes règles que partout ailleurs : la validation vit dans le cœur de
     // régulation, elle n'est pas réécrite pour chaque interface.

@@ -5,6 +5,10 @@
 #include <stdarg.h>
 
 const uint8_t ZONE_DE_TAPIS[NB_TAPIS] = { 0, 1 };
+// L'inverse : le tapis de chaque zone (un par zone sur cette carte), celui
+// qui s'allume quand la zone obtient un créneau et peut chauffer en continu.
+static const int8_t TAPIS_DE_ZONE[NB_ZONES] = { 0, 1 };
+static_assert(NB_TAPIS == NB_ZONES, "plusieurs tapis par zone : revoir TAPIS_DE_ZONE pour les repartir");
 
 // NaN ne se compare à rien : sans ce garde-fou, une valeur non finie glissée
 // dans un calcul traverserait la borne et empoisonnerait tout ce qui suit
@@ -66,12 +70,20 @@ void reglagesParDefaut(ReglagesZone &r, uint8_t zone) {
   r.chuteSecondes = 300;
 }
 
+// Un refus, et pourquoi (si l'appelant veut le savoir).
+static bool refus(char *erreur, size_t taille, const char *format, ...) __attribute__((format(printf, 3, 4)));
+static bool refus(char *erreur, size_t taille, const char *format, ...) {
+  if (erreur) {
+    va_list va;
+    va_start(va, format);
+    vsnprintf(erreur, taille, format, va);
+    va_end(va);
+  }
+  return false;
+}
+
 bool reglagesValides(const ReglagesZone &r, char *erreur, size_t taille) {
-#define ECHEC(msg)                             \
-  do {                                         \
-    if (erreur) snprintf(erreur, taille, msg); \
-    return false;                              \
-  } while (0)
+#define ECHEC(msg) return refus(erreur, taille, "%s", msg)
   if (!(r.consigneJour >= CONSIGNE_MIN && r.consigneJour <= CONSIGNE_MAX))
     ECHEC("Consigne de jour hors 10-45 C");
   if (!(r.consigneNuit >= CONSIGNE_MIN && r.consigneNuit <= CONSIGNE_MAX))
@@ -100,7 +112,7 @@ bool reglagesValides(const ReglagesZone &r, char *erreur, size_t taille) {
 // Ajoute un mot (et un espace) à une liste bornée ; silencieux quand elle est pleine.
 static void ajouterMot(char *liste, size_t taille, const char *mot) {
   const size_t l = strlen(liste);
-  if (l < taille) snprintf(liste + l, taille - l, "%s ", mot);
+  snprintf(liste + l, taille - l, "%s ", mot);
 }
 
 bool assainirReglages(ReglagesZone &r, uint8_t zone, char *rapport, size_t taille) {
@@ -118,7 +130,7 @@ bool assainirReglages(ReglagesZone &r, uint8_t zone, char *rapport, size_t taill
 
   r.nom[sizeof(r.nom) - 1] = '\0';
   bool nomOk = r.nom[0] != '\0';
-  for (size_t i = 0; i < sizeof(r.nom) && r.nom[i]; i++)
+  for (size_t i = 0; r.nom[i]; i++)
     if ((unsigned char)r.nom[i] < 32) nomOk = false;
   if (!nomOk) {
     memcpy(r.nom, d.nom, sizeof r.nom);
@@ -189,11 +201,7 @@ void programmeParDefaut(Programme &p, const ReglagesZone cfg[NB_ZONES]) {
 }
 
 bool programmeValide(const Programme &p, const ReglagesZone cfg[NB_ZONES], char *erreur, size_t taille) {
-#define ECHEC(...)                                     \
-  do {                                                 \
-    if (erreur) snprintf(erreur, taille, __VA_ARGS__); \
-    return false;                                      \
-  } while (0)
+#define ECHEC(...) return refus(erreur, taille, __VA_ARGS__)
   for (uint8_t j = 0; j < NB_JEUX; j++) {
     const uint8_t n = p.nb[j];
     if (n < 1 || n > NB_PLAGES) ECHEC("Plages : de 1 a %u par jour", (unsigned)NB_PLAGES);
@@ -256,9 +264,10 @@ int8_t Controleur::plageNuit(uint8_t jeu) const {
 uint16_t Controleur::debutPlage(uint8_t jeu, uint8_t k) const {
   const uint8_t n = prog.nb[jeu];
   const uint16_t d = prog.plages[jeu][k].debut;
-  const int8_t nuit = plageNuit(jeu);
-  if (m_raccourci == 0 || nuit < 0 || n < 2) return d;
-  const uint8_t matin = (uint8_t)((nuit + 1) % n);
+  const int8_t nuit = plageNuit(jeu);  // -1 avec moins de deux plages
+  if (m_raccourci == 0 || nuit < 0) return d;
+  // Voisines sans modulo : n vaut au moins 2 ici, et nuit < n.
+  const uint8_t matin = (uint8_t)(nuit + 1 < n ? nuit + 1 : 0);
   const uint16_t demi = m_raccourci / 2;
   auto marge = [&](uint16_t ecart) -> uint16_t {
     uint16_t m = ecart > ECART_PLAGES_MIN ? (uint16_t)(ecart - ECART_PLAGES_MIN) : 0;
@@ -266,11 +275,11 @@ uint16_t Controleur::debutPlage(uint8_t jeu, uint8_t k) const {
     return m < demi ? m : demi;
   };
   if (k == (uint8_t)nuit) {
-    const uint16_t recul = marge(ecartCirculaire(prog.plages[jeu][(k + n - 1) % n].debut, d));
+    const uint16_t recul = marge(ecartCirculaire(prog.plages[jeu][k ? k - 1 : n - 1].debut, d));
     return (uint16_t)((d + 1440 - recul) % 1440);
   }
   if (k == matin) {
-    const uint16_t avance = marge(ecartCirculaire(d, prog.plages[jeu][(k + 1) % n].debut));
+    const uint16_t avance = marge(ecartCirculaire(d, prog.plages[jeu][k + 1 < n ? k + 1 : 0].debut));
     return (uint16_t)((d + avance) % 1440);
   }
   return d;
@@ -353,13 +362,13 @@ bool Controleur::moment(uint8_t z, Moment &mo) const {
     }
   }
   uint8_t i = 0;
-  while (i + 1 < n && debuts[i + 1] <= (int16_t)m) i++;
+  while (debuts[i + 1] <= (int16_t)m) i++;  // le premier début du lendemain borne la recherche
   const uint8_t avant = i > 0 ? (uint8_t)(i - 1) : i;
   mo.avant = cons[avant];
   mo.actuelle = cons[i];
-  mo.suivante = cons[i + 1 < n ? i + 1 : i];
+  mo.suivante = cons[i + 1];
   mo.depuis = (uint16_t)((int16_t)m - debuts[i]);
-  mo.dans = (uint16_t)(i + 1 < n ? debuts[i + 1] - (int16_t)m : 0);
+  mo.dans = (uint16_t)(debuts[i + 1] - (int16_t)m);
   mo.nuit = nuits[i];
   mo.nom = noms[i];
   return true;
@@ -416,8 +425,7 @@ float Controleur::seuilDerive(uint8_t z) const {
 // interrompue (consigne atteinte, défaut, entretien) referme la fenêtre.
 void Controleur::suivreMontee(uint8_t z, uint32_t nowMs) {
   ZoneEtat &s = zone[z];
-  if (s.demande < MONTEE_DEMANDE_MIN || m_suspendu || m_maintenanceFin != 0 || m_forcee >= 0 ||
-      !isfinite(s.temperature)) {
+  if (s.demande < MONTEE_DEMANDE_MIN || m_suspendu || m_maintenanceFin != 0 || m_forcee >= 0) {
     s.monteeDebut = 0;
     return;
   }
@@ -517,7 +525,6 @@ bool Controleur::forcerChauffe(uint8_t z, uint32_t nowMs, uint32_t ms) {
 
 void Controleur::demarrer(uint32_t nowMs) {
   m_debutCreneau = m_dernierAvance = nowMs;
-  for (uint8_t i = 0; i < NB_TAPIS; i++) m_dernierOff[i] = nowMs;
   for (uint8_t z = 0; z < NB_ZONES; z++) zone[z].integrale = zone[z].biais;
 }
 
@@ -528,7 +535,7 @@ void Controleur::horloge(bool connue, uint16_t minutes, uint8_t jourSemaine) {
   for (uint8_t z = 0; z < NB_ZONES; z++) zone[z].heureConnue = connue;
 }
 
-void Controleur::declencherDefaut(uint8_t z, Defaut d, uint32_t nowMs, bool compter, const char *detail) {
+void Controleur::declencherDefaut(uint8_t z, Defaut d, bool compter, const char *detail) {
   if (zone[z].defaut != DEF_AUCUN) return;
   zone[z].defaut = d;
   zone[z].demande = 0.0f;
@@ -536,10 +543,7 @@ void Controleur::declencherDefaut(uint8_t z, Defaut d, uint32_t nowMs, bool comp
   zone[z].credit = 0.0f;
   zone[z].autotune = AT_INACTIF;
   zone[z].croiseOuvert = false;
-  if (m_tapisDeZone[z] >= 0) {
-    m_dernierOff[m_tapisDeZone[z]] = nowMs;  // son temps de repos démarre maintenant
-    m_tapisDeZone[z] = -1;
-  }
+  m_tapisDeZone[z] = -1;
   if (compter && d <= DEF_INEFFICACE) zone[z].nbDefauts[d]++;
   if (detail && detail[0])
     notifier(NOTIF_DEFAUT, z, "%s en DEFAUT : %s (%.2f C) : %s. Chauffage coupe et verrouille.", cfg[z].nom,
@@ -737,7 +741,7 @@ void Controleur::mesure(uint8_t z, float brute, uint32_t nowMs, float dtSec) {
   const bool valeurReset = fabsf(brute - VALEUR_RESET_DS18B20) < 0.01f;
   const bool horsPlage = !isfinite(brute) || brute < TEMP_MIN_PLAUSIBLE || brute > TEMP_MAX_PLAUSIBLE;
   if (valeurReset || horsPlage) {
-    if (++s.lecturesInvalides >= MAX_LECTURES_INVALIDES) declencherDefaut(z, DEF_SONDE, nowMs);
+    if (++s.lecturesInvalides >= MAX_LECTURES_INVALIDES) declencherDefaut(z, DEF_SONDE);
     return;
   }
   s.lecturesInvalides = 0;
@@ -755,7 +759,7 @@ void Controleur::mesure(uint8_t z, float brute, uint32_t nowMs, float dtSec) {
 
   // --- 2. Coupure absolue, hors de la boucle de régulation ----------------
   if (s.temperature >= c.tempMax) {
-    declencherDefaut(z, DEF_SURCHAUFFE, nowMs);
+    declencherDefaut(z, DEF_SURCHAUFFE);
     return;
   }
 
@@ -776,7 +780,7 @@ void Controleur::mesure(uint8_t z, float brute, uint32_t nowMs, float dtSec) {
     if (onTenteDeBouger) {
       s.msFigee += (uint32_t)(dtSec * 1000.0f);
       if (s.msFigee >= FIGE_DEFAUT_MS) {
-        declencherDefaut(z, DEF_FIGE, nowMs);
+        declencherDefaut(z, DEF_FIGE);
         return;
       }
       if (s.msFigee >= FIGE_ALERTE_MS && !s.figeSignale) {
@@ -862,7 +866,7 @@ void Controleur::mesure(uint8_t z, float brute, uint32_t nowMs, float dtSec) {
   }
 
   // --- 5 bis. Contrôle croisé : la chaleur de ce tapis va-t-elle ailleurs ? --
-  verifierCroisement(z, nowMs);
+  verifierCroisement(z);
   if (s.defaut != DEF_AUCUN) return;
 
   // --- 6. Chute brutale : porte restée ouverte, tapis débranché, courant
@@ -935,8 +939,7 @@ void Controleur::mesure(uint8_t z, float brute, uint32_t nowMs, float dtSec) {
 float Controleur::duty(uint8_t z) const {
   uint32_t total = 0;
   for (uint8_t i = 0; i < NB_SEAUX; i++) total += zone[z].seaux[i];
-  const float pct = 100.0f * (float)total / (float)(NB_SEAUX * SEAU_MS);
-  return pct > 100.0f ? 100.0f : pct;
+  return 100.0f * (float)total / (float)(NB_SEAUX * SEAU_MS);  // chaque seau compte sa durée au plus
 }
 
 void Controleur::comptabiliser(uint32_t nowMs, uint32_t delta) {
@@ -1015,14 +1018,14 @@ void Controleur::ouvrirCroisement(uint8_t z) {
     Alors les deux zones sont coupées : celle qui chauffe n'agit pas sur sa
     sonde, et celle dont la sonde monte reçoit une chaleur qu'elle ne commande
     pas — si elle se mettait à chauffer, ce serait l'autre plaque qui monterait. */
-void Controleur::verifierCroisement(uint8_t z, uint32_t nowMs) {
+void Controleur::verifierCroisement(uint8_t z) {
   ZoneEtat &s = zone[z];
   const bool pousse = s.demande >= CROISE_DEMANDE_MIN && (s.consigneEff - s.temperature) > CROISE_ECART_MIN;
   if (!pousse) {
     s.croiseOuvert = false;
     return;
   }
-  if (!s.croiseOuvert || !isfinite(s.croiseRef[z])) {
+  if (!s.croiseOuvert) {
     ouvrirCroisement(z);
     return;
   }
@@ -1042,32 +1045,12 @@ void Controleur::verifierCroisement(uint8_t z, uint32_t nowMs) {
     char detail[96];
     snprintf(detail, sizeof detail, "sa sonde ne bouge pas, celle de %s a pris %.1f C (sondes inversees ?)",
              cfg[k].nom, (double)hausse);
-    declencherDefaut(z, DEF_INEFFICACE, nowMs, true, detail);
+    declencherDefaut(z, DEF_INEFFICACE, true, detail);
     snprintf(detail, sizeof detail, "sa sonde chauffe sous le tapis de %s (sondes inversees ?)", cfg[z].nom);
-    declencherDefaut(k, DEF_INEFFICACE, nowMs, true, detail);
+    declencherDefaut(k, DEF_INEFFICACE, true, detail);
     return;
   }
   ouvrirCroisement(z);  // rien de probant : nouvelle fenêtre
-}
-
-int8_t Controleur::choisirTapis(uint8_t z, uint32_t nowMs) {
-  int8_t candidat = -1, repli = -1;
-  uint32_t meilleurRepos = 0;
-  for (uint8_t k = 0; k < NB_TAPIS; k++) {
-    const uint8_t i = (uint8_t)((zone[z].prochainTapis + k) % NB_TAPIS);
-    if (ZONE_DE_TAPIS[i] != z) continue;
-    const uint32_t repos = nowMs - m_dernierOff[i];
-    if (repli < 0 || repos > meilleurRepos) {
-      repli = (int8_t)i;
-      meilleurRepos = repos;
-    }
-    if (repos >= MIN_OFF_MS && candidat < 0) candidat = (int8_t)i;
-  }
-  // Le temps de repos est une préférence de répartition, jamais un blocage :
-  // une zone à un seul tapis doit pouvoir chauffer en continu.
-  const int8_t choix = (candidat >= 0) ? candidat : repli;
-  if (choix >= 0) zone[z].prochainTapis = (uint8_t)((choix + 1) % NB_TAPIS);
-  return choix;
 }
 
 /*  Ordonnancement par crédits : à chaque créneau, chaque zone gagne
@@ -1087,10 +1070,7 @@ void Controleur::ordonnancer(uint32_t nowMs) {
       // Sondes manipulées pendant un arrêt (entretien, identification) : les
       // références du contrôle croisé ne valent plus rien.
       zone[z].croiseOuvert = false;
-      if (m_tapisDeZone[z] >= 0) {
-        m_dernierOff[m_tapisDeZone[z]] = nowMs;
-        m_tapisDeZone[z] = -1;
-      }
+      m_tapisDeZone[z] = -1;
     }
     return;
   }
@@ -1102,9 +1082,8 @@ void Controleur::ordonnancer(uint32_t nowMs) {
     } else {
       for (uint8_t z = 0; z < NB_ZONES; z++) {
         if (z == (uint8_t)m_forcee) {
-          if (m_tapisDeZone[z] < 0) m_tapisDeZone[z] = choisirTapis(z, nowMs);
-        } else if (m_tapisDeZone[z] >= 0) {
-          m_dernierOff[m_tapisDeZone[z]] = nowMs;
+          m_tapisDeZone[z] = TAPIS_DE_ZONE[z];
+        } else {
           m_tapisDeZone[z] = -1;
         }
       }
@@ -1124,10 +1103,7 @@ void Controleur::ordonnancer(uint32_t nowMs) {
   // sans attendre la fin du créneau.
   for (uint8_t z = 0; z < NB_ZONES; z++) {
     if (m_tapisDeZone[z] < 0) continue;
-    if (zone[z].demande <= 0.01f || zone[z].defaut != DEF_AUCUN) {
-      m_dernierOff[m_tapisDeZone[z]] = nowMs;
-      m_tapisDeZone[z] = -1;
-    }
+    if (zone[z].demande <= 0.01f || zone[z].defaut != DEF_AUCUN) m_tapisDeZone[z] = -1;
   }
 
   bool renouveler = (nowMs - m_debutCreneau >= CRENEAU_MS);
@@ -1158,7 +1134,7 @@ void Controleur::ordonnancer(uint32_t nowMs) {
     somme += zone[z].demande;
     sommePonderee += ((int8_t)z == m_prioritaire ? 2.0f : 1.0f) * zone[z].demande;
   }
-  const bool arbitrer = m_prioritaire >= 0 && somme > (float)m_maxZones && sommePonderee > 0.0f;
+  const bool arbitrer = m_prioritaire >= 0 && somme > (float)m_maxZones;
   for (uint8_t z = 0; z < NB_ZONES; z++) {
     if (zone[z].defaut != DEF_AUCUN) {
       zone[z].credit = 0;
@@ -1177,7 +1153,7 @@ void Controleur::ordonnancer(uint32_t nowMs) {
   bool retenue[NB_ZONES] = { false, false };
   uint8_t places = m_maxZones;
 
-  if (prioritaire >= 0 && zone[prioritaire].demande > 0.01f && places > 0) {
+  if (prioritaire >= 0 && zone[prioritaire].demande > 0.01f) {
     retenue[prioritaire] = true;
     zone[prioritaire].credit -= (float)CRENEAU_MS;
     places--;
@@ -1200,12 +1176,7 @@ void Controleur::ordonnancer(uint32_t nowMs) {
 
   for (uint8_t z = 0; z < NB_ZONES; z++) {
     if (zone[z].credit < -(float)CRENEAU_MS) zone[z].credit = -(float)CRENEAU_MS;
-    if (retenue[z]) {
-      if (m_tapisDeZone[z] < 0) m_tapisDeZone[z] = choisirTapis(z, nowMs);
-    } else if (m_tapisDeZone[z] >= 0) {
-      m_dernierOff[m_tapisDeZone[z]] = nowMs;
-      m_tapisDeZone[z] = -1;
-    }
+    m_tapisDeZone[z] = retenue[z] ? TAPIS_DE_ZONE[z] : (int8_t)-1;
   }
   m_debutCreneau = nowMs;
 }

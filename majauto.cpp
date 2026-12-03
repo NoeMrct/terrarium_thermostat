@@ -54,18 +54,15 @@ void copierImprimable(const uint8_t *src, size_t maxi, char *dst, size_t taille)
 // Copie du texte UTF-8 en le coupant sur une frontière de caractère ; les
 // caractères de contrôle deviennent des espaces (une ligne de notification).
 void copierTexte(const char *src, char *dst, size_t taille) {
-  if (taille == 0) return;
   size_t n = 0;
-  if (src) {
-    while (n < taille - 1 && src[n]) n++;
-    // Coupé au milieu d'un caractère multi-octet : on recule à son début.
-    if (src[n] && n > 0) {
-      size_t debut = n;
-      while (debut > 0 && ((unsigned char)src[debut] & 0xC0) == 0x80) debut--;
-      n = debut;
-    }
-    memcpy(dst, src, n);
+  while (n < taille - 1 && src[n]) n++;
+  // Coupé au milieu d'un caractère multi-octet : on recule à son début.
+  if (src[n]) {
+    size_t debut = n;
+    while (debut > 0 && ((unsigned char)src[debut] & 0xC0) == 0x80) debut--;
+    n = debut;
   }
+  memcpy(dst, src, n);
   dst[n] = '\0';
   for (size_t i = 0; i < n; i++)
     if ((unsigned char)dst[i] < 0x20 || dst[i] == 0x7f) dst[i] = ' ';

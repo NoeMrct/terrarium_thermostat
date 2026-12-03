@@ -77,12 +77,14 @@ float facteurHiver(const ReglagesGlobaux &g, uint8_t mois, uint8_t jour) {
   return f;
 }
 
+// Un refus, et pourquoi (si l'appelant veut le savoir).
+static bool refus(char *erreur, size_t taille, const char *pourquoi) {
+  if (erreur) snprintf(erreur, taille, "%s", pourquoi);
+  return false;
+}
+
 bool globauxValides(const ReglagesGlobaux &g, char *erreur, size_t taille) {
-#define ECHEC(msg)                             \
-  do {                                         \
-    if (erreur) snprintf(erreur, taille, msg); \
-    return false;                              \
-  } while (0)
+#define ECHEC(msg) return refus(erreur, taille, msg)
   if (!(isfinite(g.courantAlimA) && g.courantAlimA >= 0.5f && g.courantAlimA <= 40.0f))
     ECHEC("Amperage de l'alimentation hors 0.5-40 A");
   if (!(isfinite(g.puissanceTapisW) && g.puissanceTapisW >= 1.0f && g.puissanceTapisW <= 200.0f))

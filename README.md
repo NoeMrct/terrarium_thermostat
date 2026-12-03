@@ -861,16 +861,18 @@ les exerce :
 
 ```
 cd sim
-make test              les six bancs d'essai
+make test              tous les bancs d'essai
 make regulation        scénarios de régulation sur un modèle thermique
 make anneau            l'anneau d'historique, toutes combinaisons capacité × remplissage
 make format            échappement JSON et horaires, cas piégeux compris
 make qr                l'encodeur QR, relu par un décodeur indépendant
 make protocole         chaque action du canal de commandes, ses refus, le rejeu
 make migration         relecture des réglages d'une version à l'autre
+make recoins           chaque refus, borne et garde-fou des modules, régulation comprise
 make sanitize          rejoue tout sous AddressSanitizer et UndefinedBehaviorSanitizer
 make fuzz              libFuzzer sur le JSON, le protocole, les réglages
-make couverture        couverture gcov par module (80 % exigés)
+make couverture        couverture llvm-cov de chaque module : 100 % exigés des régions,
+                       fonctions, lignes et branches (clang et llvm)
 make tidy              clang-tidy (bugprone, clang-analyzer, performance)
 make csv N=2           trace détaillée d'un scénario dans run.csv
 ```

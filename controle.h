@@ -28,7 +28,6 @@ extern const uint8_t ZONE_DE_TAPIS[NB_TAPIS];
 static const uint8_t NB_SEAUX = 20;
 static const uint32_t SEAU_MS = 30000;
 static const uint32_t CRENEAU_MS = 30000;  // durée d'un créneau d'ordonnancement
-static const uint32_t MIN_OFF_MS = 30000;  // repos souhaité entre 2 allumages d'un tapis
 
 // Bornes de sécurité, appliquées d'où que viennent les réglages
 static const float CONSIGNE_MIN = 10.0f, CONSIGNE_MAX = 45.0f;
@@ -193,7 +192,6 @@ struct ZoneEtat {
 
   // ordonnancement
   float credit = 0.0f;
-  uint8_t prochainTapis = 0;
   uint32_t seaux[NB_SEAUX] = { 0 };
   uint32_t indexSeau = 0;
 
@@ -301,8 +299,7 @@ public:
   // `compter` = false pour un verrouillage volontaire (commande `off`) : il ne
   // doit pas grossir les compteurs de pannes des statistiques. `detail` complète
   // la notification quand le nom du défaut ne suffit pas à comprendre.
-  void declencherDefaut(uint8_t z, Defaut d, uint32_t nowMs, bool compter = true,
-                        const char *detail = nullptr);
+  void declencherDefaut(uint8_t z, Defaut d, bool compter = true, const char *detail = nullptr);
   void leverDefauts(uint32_t nowMs);
   void appliquerDefautsRestaures(const uint8_t d[NB_ZONES]);
   // Les sondes viennent d'être manipulées volontairement (identification,
@@ -373,10 +370,9 @@ private:
   void notifier(TypeNotif t, uint8_t z, const char *fmt, ...);
   void comptabiliser(uint32_t nowMs, uint32_t delta);
   void ordonnancer(uint32_t nowMs);
-  int8_t choisirTapis(uint8_t z, uint32_t nowMs);
   void majAutotune(uint8_t z, uint32_t nowMs);
   void ouvrirCroisement(uint8_t z);
-  void verifierCroisement(uint8_t z, uint32_t nowMs);
+  void verifierCroisement(uint8_t z);
   void suivreMontee(uint8_t z, uint32_t nowMs);
   float consigneCalculee(uint8_t z, bool prechauffe) const;
   uint8_t jeuDu(uint8_t jourSemaine) const;
@@ -396,7 +392,6 @@ private:
   int8_t m_forcee = -1;
   uint32_t m_forceFin = 0;
   uint32_t m_dernierAvance = 0;
-  uint32_t m_dernierOff[NB_TAPIS] = { 0 };
   bool m_suspendu = false;
   bool m_heureConnue = false;
   uint16_t m_minutes = 0;

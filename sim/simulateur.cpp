@@ -733,7 +733,7 @@ static void scenarioEssaiChauffe(bool csv) {
   verifier("l'autre zone, pourtant froide, attend", !autreChauffe);
   s.avancer(400);
   verifier("fin de l'essai a l'echeance", s.ctrl.zoneForcee() < 0);
-  s.ctrl.declencherDefaut(0, DEF_SONDE, s.ms);
+  s.ctrl.declencherDefaut(0, DEF_SONDE);
   verifier("pas d'essai sur une zone en defaut", !s.ctrl.forcerChauffe(0, s.ms, 60000));
 }
 

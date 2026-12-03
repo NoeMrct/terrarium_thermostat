@@ -10,6 +10,7 @@ sim/test-soleil
 sim/test-majauto
 sim/test-suivi
 sim/test-traces
+sim/test-recoins
 sim/san_*
 sim/run.csv
 sim/fuzz
@@ -19,6 +20,7 @@ sim/crash-*
 sim/leak-*
 sim/timeout-*
 sim/couverture/
+*.profraw
 sim/tiers/
 
 # Sorties de la compilation ESP32

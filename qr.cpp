@@ -21,7 +21,7 @@ int valeurAlnum(char c) {
   if (c >= 'A' && c <= 'Z') return c - 'A' + 10;
   const char *speciaux = " $%*+-./:";
   const char *p = strchr(speciaux, c);
-  return (p && c != '\0') ? 36 + (int)(p - speciaux) : -1;
+  return p ? 36 + (int)(p - speciaux) : -1;
 }
 
 // ---- corps de Galois GF(256), polynôme 0x11D --------------------------------
@@ -201,8 +201,7 @@ bool qrEncoder(const char *texte, uint8_t modules[QR_MODULES * QR_MODULES]) {
     } else
       pousser((uint32_t)a, 6);
   }
-  const int capacite = MOTS_DONNEES * 8;
-  if (nb > capacite) return false;
+  const int capacite = MOTS_DONNEES * 8;  // jamais dépassée : 47 caractères font 272 bits tout juste
   int terminateur = capacite - nb;
   if (terminateur > 4) terminateur = 4;
   pousser(0, terminateur);

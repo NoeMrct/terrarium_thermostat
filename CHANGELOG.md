@@ -230,8 +230,18 @@ serveur d'avant ignorent ce qu'il ajoute.
   (GPIO16, zone 1) et TX2 (GPIO17, zone 2) de la carte, qui n'a pas de borne « D16 » ni « D17 ».
   `README.md`, `INSTALLATION.md`, `docs/atelier.md` et `docs/depannage.md` le disent, avec la
   panne « aucun tapis ne chauffe » d'un socle câblé sur D25 et D26 d'après un ancien schéma.
+- **Firmware, couverture des bancs à 100 % exigée par la CI** : chaque module compilable sur PC
+  (régulation, canal de commande, réglages, mises à jour, suivi, traces, QR, soleil…) à 100 % des
+  régions, fonctions, lignes et branches, en-têtes compris (clang et llvm-cov, `make couverture`,
+  nouveau banc `make recoins`). La partie qui ne tourne que sur l'ESP32 (réseau, écran, stockage,
+  sondes, tâches…) ne se compile pas sur PC : hors mesure.
+- Firmware : le code défensif que la couverture a montré inatteignable est retiré (attente entre
+  deux tapis jamais lue, gardes redondantes) ou remplacé par une vérification à la compilation
+  (deux zones, un tapis par zone).
 
 ### Corrigé
+- **Firmware, commande « zone »** : une heure ou une durée énorme était repliée modulo 65536 et
+  pouvait passer pour valide (66016 devenait 08:00) ; elle est refusée.
 - Serveur : les changements d'alerte d'une zone (défaut, trop chaud, dérive, retour à la
   normale) n'étaient notés à la frise que si les notifications étaient actives.
 - **Firmware, redémarrages par le chien de garde pendant une connexion** (3.6.0) : une connexion
