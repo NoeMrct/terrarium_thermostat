@@ -38,6 +38,8 @@ outils/captures/
 # PDF imprimés à la publication (construire-pdf.js), joints à la release
 outils/pdf/
 outils/couverture/
+# Scripts des pages du socle (page_web.h, page_wifi.h) extraits par test-page-web.js : leur couverture
+outils/pages-extraites/
 serveur/couverture/
 # Répertoire temporaire de c8 (couverture de l'application)
 coverage/

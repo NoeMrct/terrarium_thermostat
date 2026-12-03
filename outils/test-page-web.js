@@ -16,6 +16,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
 const { JSDOM, VirtualConsole } = require('jsdom');
 
 const SOURCE = path.join(__dirname, '..', 'page_web.h');
@@ -25,6 +26,16 @@ const v = (q, c, d = '') => {
   c ? ok++ : ko++;
 };
 const titre = t => console.log(`\n== ${t}`);
+// Le script d'une page, évalué sous le nom d'un fichier qui le contient à la
+// lettre (outils/pages-extraites/, hors dépôt) : la couverture de V8 que c8
+// relève lui est rapportée ligne par ligne, comme pour app.js.
+const EXTRAITS = path.join(__dirname, 'pages-extraites');
+function evaluerScript(dom, nom, js) {
+  const fichier = path.join(EXTRAITS, nom);
+  fs.mkdirSync(EXTRAITS, { recursive: true });
+  if (!fs.existsSync(fichier) || fs.readFileSync(fichier, 'utf8') !== js) fs.writeFileSync(fichier, js);
+  return vm.runInContext(js, dom.getInternalVMContext(), { filename: 'file://' + fichier });
+}
 const attendre = ms => new Promise(r => setTimeout(r, ms));
 
 // --------------------------------------------------------------- faux socle
@@ -110,7 +121,8 @@ function creerSocle(options = {}) {
 
 // Par défaut, la page complète de l'équipe (#technique) : les sections 1 à 13
 // l'exercent tout entière. La section 15 ouvre celle du propriétaire.
-function creerPage(socle, adresse = 'http://terrarium.local/#technique') {
+// `avant(w)` : ce que la fenêtre doit être avant le script (navigateur ancien, thème sombre, minuteries pressées).
+function creerPage(socle, adresse = 'http://terrarium.local/#technique', avant = null) {
   const src = fs.readFileSync(SOURCE, 'utf8');
   const html = src.split('R"HTML(')[1].split(')HTML"')[0];
   // jsdom ne sait pas recharger une page : après une restauration réussie, la
@@ -130,6 +142,8 @@ function creerPage(socle, adresse = 'http://terrarium.local/#technique') {
                         entetes: opts.headers || {}, corps: opts.body || '' });
     const rendre = (d, status = 200) => Promise.resolve({ ok: status < 400, status,
       json: async () => d, text: async () => (typeof d === 'string' ? d : JSON.stringify(d)) });
+    // Une route en panne : « /api/stats » (toute méthode) ou « POST /api/essai ».
+    if (socle.pannes && (socle.pannes.has(chemin) || socle.pannes.has(`${opts.method || 'GET'} ${chemin}`))) return rendre('Refuse par le socle', 500);
     // Authentification par défi : tant qu'aucune session n'est ouverte, les
     // API répondent 401 ; /api/session ouvre la session si la preuve est la
     // bonne (calculée ici avec le crypto de Node, pas celui de la page).
@@ -140,6 +154,7 @@ function creerPage(socle, adresse = 'http://terrarium.local/#technique') {
       if (chemin === '/api/premier-acces') {
         const q = Object.fromEntries(new URLSearchParams(opts.body || ''));
         if (!/^[0-9a-f]{64}$/.test(q.empreinte || '')) return rendre('Empreinte invalide', 400);
+        if (socle.refusCreation) return rendre(socle.refusCreation, 409);
         socle.aCreer = false;
         socle.auth = { utilisateur: q.utilisateur, empreinte: q.empreinte };
         return rendre('Mot de passe enregistre');
@@ -185,11 +200,13 @@ function creerPage(socle, adresse = 'http://terrarium.local/#technique') {
   };
   // jsdom ne dessine pas : un contexte 2D inerte suffit, on teste la logique.
   w.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: (_, p) => (p === 'canvas' ? {} : () => {}) });
+  if (avant) avant(w);
 
-  const js = w.document.querySelector('script:not([src])').textContent;
+  evaluerScript(dom, 'page_web.js', w.document.querySelector('script:not([src])').textContent);
   // `let PTS = …` au sommet d'un script cree une liaison lexicale que window ne
-  // montre pas : on recupere des accesseurs vivants depuis la meme evaluation.
-  const vue = w.eval(js + '\n;(function(){return{get PTS(){return PTS},get GX(){return GX},get S(){return S}}})()');
+  // montre pas, mais que lit un autre script du meme contexte : des accesseurs vivants.
+  const lire = nom => vm.runInContext(nom, dom.getInternalVMContext());
+  const vue = { get PTS() { return lire('PTS'); }, get GX() { return lire('GX'); }, get S() { return lire('S'); } };
   return { w, vue, socle, $: s => w.document.querySelector(s),
            texte: s => (w.document.querySelector(s) || {}).textContent || '',
            html: s => (w.document.querySelector(s) || {}).innerHTML || '' };
@@ -528,7 +545,7 @@ const dernier = (socle, chemin, methode) =>
       if (chemin === '/api/wifi/etat') return rendre(p.etat);
       return rendre('Page inconnue', 404);
     };
-    w.eval(w.document.querySelector('script').textContent);
+    evaluerScript(dom, 'page_wifi.js', w.document.querySelector('script').textContent);
     const $ = sel => w.document.querySelector(sel);
     await attendre(2200);
     v('la page nomme le socle', $('#id').textContent === 'terraA1B2C3');
@@ -601,6 +618,287 @@ const dernier = (socle, chemin, methode) =>
     v('#technique : tout est là, le mode se voit dans l\'entête', t.w.document.body.classList.contains('tech')
       && techniques.every(id => !cache(t, t.$(id))) && /mode technique/.test(t.texte('#entete')));
     v('#technique : l\'avertissement OTA revient', /OTA/.test(t.texte('#avertissements')));
+  }
+
+  titre('16. Recoins de la page : ce qu\'elle dit dans chaque cas');
+  {
+    const ev = (q, code) => q.w.eval(code);
+    const maintenant = Math.floor(Date.now() / 1000);
+    // Un socle qui répond mal : ni état, ni statistiques, ni réglages, ni essai ; un navigateur sans
+    // couleurs de thème (variables CSS absentes) ; aucune mesure sous le pointeur.
+    const sM = creerSocle();
+    sM.pannes = new Set(['/api/status', '/api/stats', '/api/globaux', '/api/reseau', '/api/majauto', '/api/essai', '/api/history', '/api/jours', '/api/sondes']);
+    const m = creerPage(sM, 'http://terrarium.local/#technique', w => { w.getComputedStyle = () => ({ getPropertyValue: () => '' }); });
+    await attendre(500);
+    m.$('#g').dispatchEvent(new m.w.MouseEvent('mousemove', { clientX: 10, bubbles: true }));
+    for (const f of ['stats()', 'chargeGlobaux()', 'chargeRes()', 'chargeMajAuto()', 'etatEssai()', 'jours()', 'scan()', 'sante()']) await ev(m, f);
+    await attendre(100);
+    v('socle muet : rien ne casse, la santé le dit', /Santé indisponible/.test(m.texte('#sante')) && m.html('#zones') === '', m.texte('#sante'));
+    sM.pannes.delete('/api/sondes');
+    sM.sondes = { sondes: [{ rom: '28FF000000000001', temp: 21.5, zone: 0 }], liaisons: [{ rom: '28FF000000000001', presente: true }] };
+    m.$('#sondes') || m.w.document.body.insertAdjacentHTML('beforeend', '<div id="sondes"></div>');
+    await ev(m, 'scan()'); await attendre(100);
+    v('…sans état du socle, les zones gardent leurs noms par défaut', /Zone 1.*vers Zone 2/s.test(m.texte('#sondes')), m.texte('#sondes').slice(0, 60));
+    // Changer l'adresse : quitter #technique recharge la page (jsdom ne recharge pas : rien ne casse).
+    m.w.location.hash = '#ailleurs';
+    await attendre(50);
+
+    // Un socle dans tous ses bords : aucun tapis, entretien, alertes, version inconnue, partition vide ;
+    // zone 1 en défaut, zone 2 qui dérive ; santé au signal excellent, courant mesuré en anomalie,
+    // mise à jour en échec, MQTT désactivé, images signées ; thème sombre ; minuteries pressées.
+    const sV = creerSocle({ defaut: 0, plantage: 'abort() dans tache_mqtt' });
+    Object.assign(sV.status, { tapisActif: -1, maintenanceS: 600, alertesEnAttente: 2, version: undefined, histHeures: 0 });
+    sV.status.zones[1].derive = true;
+    Object.assign(sV.status.sante, { rssi: -55, courantA: 1.5, energieWh: 1234, anomalieCourant: 'surintensité', maj: { etape: 'echec', version: '3.6.0', detail: 'image refusée' },
+      mqtt: 'desactive', signatureOta: true, hote: undefined, ip: undefined });
+    Object.assign(sV.stats, { saison: 2.5, maintenanceRestanteS: 300 });
+    sV.stats.zones[1] = { nom: 'Zone 2', points: 0, heuresChauffe: 0, kWh: 0, defauts: { sonde: 0, surchauffe: 0, figee: 0 } };
+    Object.assign(sV.globaux, { prixKwh: 0, ledEteinte: true, rapportActif: false, soleilActif: false, latitude: 0, longitude: 0, saisonActive: true, decalageActuel: 1.5, soleilJour: undefined });
+    Object.assign(sV.reseau, { ssid2: undefined, decouverteHA: false, mqttTls: false, verifierTls: false, formatAlertes: 0, signatureOta: true, jeton: undefined });
+    sV.majAuto = { actif: false, signee: false, plageDebut: 180, plageFin: 300, attente: 'inconnue', publiee: '3.6.0', reporteeJusqua: maintenant + 86400, erreur: 'DNS introuvable' };
+    sV.sondes = { sondes: [{ rom: '28FF000000000001', temp: null, zone: -1 }], liaisons: [null, { rom: '28FF000000000001', presente: true }], identification: null, resultat: 'Sonde liée à la zone 2.' };
+    sV.jours = { prixKwh: 0, jours: [] };
+    // Vingt points sur l'heure ; la zone 1 sans mesure au 6e, la zone 2 au 12e.
+    sV.points = Array.from({ length: 20 }, (_, i) => ({ e: maintenant - (20 - i) * 180, t0: i === 5 ? -327 : 30 + i / 10, c0: i === 5 ? -327 : 32,
+      t1: i === 11 ? -327 : 26, c1: i === 11 ? -327 : 28 }));
+    class FauxXHR { constructor() { FauxXHR.dernier = this; this.upload = {}; this.entetes = {}; } open(mt, u) { this.methode = mt; this.url = u; } setRequestHeader(k, val) { this.entetes[k] = val; } send(d) { this.corps = d; } }
+    const q = creerPage(sV, 'http://terrarium.local/#technique', w => {
+      w.matchMedia = () => ({ matches: true });
+      w.XMLHttpRequest = FauxXHR;
+      const st = w.setTimeout.bind(w), si = w.setInterval.bind(w);
+      w.setTimeout = (f, ms, ...x) => st(f, ms === 20000 || ms === 60000 ? 10 : ms, ...x);
+      w.setInterval = (f, ms, ...x) => si(f, ms === 60000 ? 40 : ms, ...x);
+    });
+    await attendre(900);
+    const ent = q.texte('#entete');
+    v('entête : aucun tapis, entretien, alertes en attente, version inconnue', /aucun tapis/.test(ent) && /entretien : 10 min/.test(ent) && /2 alerte\(s\) en attente/.test(ent) && /v\?/.test(ent), ent.slice(0, 60));
+    v('zone en défaut : « — » et « Lever » ; zone qui dérive', /DÉFAUT : SONDE/.test(q.texte('#zones')) && /—/.test(q.texte('#zones')) && /dérive/.test(q.texte('#zones')));
+    v('partition vide : les durées vont jusqu\'à 24 h', [...q.$('#duree').options].map(o => o.value).join(',') === '6,24' && q.$('#duree').value === '24');
+    await ev(q, "onglet('sta',document.querySelector('.tabs button'))"); await attendre(300);
+    const st16 = q.texte('#stxt');
+    v('statistiques : décalage saisonnier, entretien, zone sans historique, sans prix ni « sans effet »',
+      /décalage saisonnier 2\.5 °C/.test(st16) && /entretien : 5 min restantes/.test(st16) && /Pas encore assez d'historique/.test(st16) && /sans effet 0/.test(st16), st16.slice(0, 50));
+    const sa = () => q.texte('#sante');
+    v('santé : signal excellent, courant et son anomalie, mise à jour en échec, signature exigée',
+      /excellent · -55 dBm/.test(sa()) && /1\.50 A/.test(sa()) && /surintensité/.test(sa()) && q.$('#sante .pill.bad') && /exigées/.test(sa()) && /http:\/\/\//.test(sa()) && !/ ou /.test(sa()), sa().slice(0, 60));
+    v('…MQTT désactivé : pastille neutre', /MQTT : desactive/.test(sa()) && q.$('#sante .pill:not(.ok):not(.warn):not(.bad)'));
+    v('…le dernier jour : « le premier résumé s\'écrit à minuit »', /premier résumé s'écrit à minuit/.test(q.texte('#jours')));
+    const signal = async (rssi, attendu) => { sV.status.sante.rssi = rssi; await ev(q, 'maj()'); await attendre(50); ev(q, 'sante()'); return attendu.test(sa()); };
+    v('signal faible, très faible, inconnu', await signal(-75, /faible · -75 dBm/) && await signal(-85, /très faible · -85 dBm/) && await signal(0, /—signal Wi-Fi/));
+    sV.status.sante.maj = { etape: 'telechargement', version: '3.6.1', detail: '40 %' };
+    await ev(q, 'maj()'); await attendre(50); ev(q, 'sante()');
+    v('…une mise à jour en cours : pastille d\'attente', q.$('#sante .pill.warn') && /telechargement/.test(sa()));
+    sV.status.sante.anomalieCourant = undefined;
+    await ev(q, 'maj()'); await attendre(50); ev(q, 'sante()');
+    v('…un courant sans anomalie : la mesure seule', /1\.50 A/.test(sa()) && !/surintensité/.test(sa()));
+    // Réglages généraux, réseau, mises à jour automatiques : chaque valeur absente ou fausse.
+    const val = id => q.$('#' + id).value;
+    v('réglages : prix vide, LED éteinte, rapport et soleil coupés, sans position, saison en cours',
+      val('gP') === '' && val('gL') === '1' && val('gRA') === '0' && val('gSo') === '0' && val('gLa') === '' && val('gLo') === '' && val('gSA') === '1');
+    v('…horaires fixes, cycle en cours', /Horaires fixes/.test(q.texte('#gEtatSoleil')) && /Cycle en cours · décalage appliqué : 1\.50 °C/.test(q.texte('#gEtatSaison')));
+    Object.assign(sV.globaux, { soleilActif: true, latitude: 0, longitude: 2.35, saisonActive: false, heureFiable: false });
+    await ev(q, 'chargeGlobaux()'); await attendre(50);
+    v('…soleil sans heure, longitude seule, cycle impossible sans heure', /dès que l'heure sera connue/.test(q.texte('#gEtatSoleil')) && val('gLa') === '0' && val('gLo') === '2.35'
+      && /l'heure est inconnue/.test(q.texte('#gEtatSaison')));
+    v('réseau : pas de second Wi-Fi, ni découverte, ni TLS, alertes en texte, images signées, jeton absent',
+      val('ssid2') === '' && val('ha') === '0' && val('mt') === '0' && val('vt') === '0' && val('fa') === '0' && /images signées/.test(q.texte('#sig')) && q.texte('#vact') === '?' && q.texte('#jet') === '—');
+    const ma = () => q.texte('#majAutoEtat');
+    v('mises à jour : coupées, dernière publiée, attente inconnue, reportée, vérification en échec, sans clé',
+      val('majAuto') === '0' && /Dernière version publiée : 3\.6\.0\. inconnue jusqu'au /.test(ma()) && /en échec : DNS introuvable/.test(ma()) && /Sans clé de signature/.test(ma()), ma().slice(0, 70));
+    sV.majAuto = { actif: true, signee: true, plageDebut: 180, plageFin: 300, attente: 'a-jour' };
+    await ev(q, 'chargeMajAuto()'); await attendre(50);
+    v('…à jour, rien de publié', ma() === 'à jour.');
+    // Sondes : une zone sans liaison, une sonde muette et libre, un résultat ; puis aucune sonde ; lier.
+    const so = () => q.texte('#sondes');
+    v('sondes : zone sans sonde liée, mesure absente, sonde libre, dernier résultat', /aucune sonde liée/.test(so()) && /-- \(libre\)/.test(so()) && /Sonde liée à la zone 2/.test(so()));
+    sV.sondes = { sondes: [], resultat: '' };
+    await ev(q, 'scan()'); await attendre(50);
+    v('…aucune sonde sur le bus', /Aucune sonde détectée/.test(so()));
+    await ev(q, "lier('28FF000000000001',1)"); await attendre(100);
+    v('…lier une sonde à une zone', !!dernier(sV, '/api/sondes', 'POST') && /rom=28FF000000000001&z=1/.test(dernier(sV, '/api/sondes', 'POST').url));
+    // Graphique sombre, mesures manquantes ; survol d'un point sans zone 1, puis sans zone 2 ; sélection (trop courte, d'un seul point, large) ; double-clic.
+    const g = q.$('#g');
+    g.getBoundingClientRect = () => ({ left: 0, width: g.width });
+    const info = () => [...g.parentNode.querySelectorAll('div')].map(d => d.textContent).join(' ');
+    const souris = (type, x) => g.dispatchEvent(new q.w.MouseEvent(type, { clientX: x, bubbles: true }));
+    const X = i => q.vue.GX(sV.points[i].e);
+    souris('mousemove', X(5));
+    v('survol : la zone 1 sans mesure se lit « — »', /Z1 —/.test(info()), info().slice(-40));
+    souris('mousemove', X(11));
+    v('…la zone 2 aussi', /Z2 —/.test(info()));
+    souris('mouseleave', 0);
+    v('…le pointeur parti, plus rien', !/Z1/.test(info()));
+    souris('mouseup', X(3));
+    souris('mousedown', X(3)); souris('mouseup', X(3) + 4);
+    v('sélection trop courte : rien ne change', q.vue.PTS.length === 20);
+    souris('mousedown', X(3) + 0.5); souris('mouseup', X(4) + 0.6);
+    v('…d\'un seul point : rien ne change', q.vue.PTS.length === 20);
+    souris('mousedown', X(2)); souris('mouseup', X(9));
+    v('…large : le graphique zoome', q.vue.PTS.length === 8, q.vue.PTS.length + ' point(s)');
+    await attendre(120);
+    v('…et la relecture minute ne l\'efface pas', q.vue.PTS.length === 8);
+    g.dispatchEvent(new q.w.MouseEvent('dblclick', { bubbles: true }));
+    await attendre(120);
+    v('double-clic : toute la période revient', q.vue.PTS.length === 20);
+    // Historiques étranges : vide, sans aucune mesure, un seul point sans heure.
+    for (const [pts, quoi] of [[[], 'vide'], [[{ e: maintenant, t0: -327, t1: -327, c0: -327, c1: -327 }], 'sans mesure'], [[{ e: 0, t0: 25, t1: 24, c0: 26, c1: 25 }], 'sans heure']]) {
+      sV.points = pts; await ev(q, 'trace()'); await attendre(30);
+      v(`historique ${quoi} : rien ne casse`, true);
+    }
+    // Les gestes refusés à la confirmation : rien ne part.
+    q.w.confirm = () => false;
+    const avantRefus = sV.envois.length;
+    q.$('#majCible').value = 'https://exemple.fr/fw.bin';
+    for (const f of ['effacerHistorique()', 'redemarrer()', 'effacerJetonAlerte()', 'identifier(0)', 'calibrer()', 'essai(0)', 'envoyerRes()', 'majDistante()', 'effacerCoredump()']) await ev(q, f);
+    const fichier = (id, nom) => Object.defineProperty(q.$('#' + id), 'files', { configurable: true, value: [new q.w.File(['{}'], nom)] });
+    fichier('fSauv', 'sauvegarde.json'); await ev(q, 'restaurer()');
+    fichier('binaire', 'firmware.bin'); ev(q, 'envoyerMaj()');
+    await attendre(80);
+    v('gestes refusés : rien n\'est envoyé', !sV.envois.slice(avantRefus).some(e => e.methode !== 'GET'), sV.envois.slice(avantRefus).filter(e => e.methode !== 'GET').map(e => e.chemin).join(' '));
+    q.w.confirm = () => true;
+    // Sans fichier ni version : la page le dit.
+    for (const id of ['fSauv', 'binaire']) Object.defineProperty(q.$('#' + id), 'files', { configurable: true, value: [] });
+    q.$('#majCible').value = '';
+    const alertes = sV.envois.length;
+    await ev(q, 'restaurer()'); ev(q, 'envoyerMaj()'); await ev(q, 'majDistante()');
+    v('sans fichier ni version : trois explications', sV.envois.slice(alertes).filter(e => e.alerte).length === 3);
+    // Gestes que le socle refuse : l'identification, l'essai, le rapport.
+    sV.pannes = new Set(['POST /api/identifier', 'POST /api/essai', '/api/rapport']);
+    await ev(q, 'identifier(0)'); await ev(q, 'essai(1)'); await ev(q, 'voirRapport()'); await attendre(100);
+    v('refus du socle : identification et essai le disent, le rapport aussi',
+      sV.envois.filter(e => e.alerte === 'Refuse par le socle').length >= 2 && q.texte('#rapport') === 'Rapport indisponible.');
+    sV.pannes = null;
+    // Effacer le coredump, une mise à jour tirée par URL, un téléversement (avec retour arrière) : progression, fin, coupure.
+    await ev(q, 'effacerCoredump()'); await attendre(50);
+    v('effacer le coredump : un DELETE', !!dernier(sV, '/api/coredump', 'DELETE'));
+    q.$('#majCible').value = 'https://exemple.fr/fw.bin';
+    await ev(q, 'majDistante()'); await attendre(60);
+    v('mise à jour par URL : envoyée comme url=…, la page se recharge ensuite', /url=https%3A%2F%2Fexemple\.fr%2Ffw\.bin/.test((dernier(sV, '/api/maj-distante', 'POST') || {}).corps || ''));
+    fichier('binaire', 'firmware.bin');
+    q.$('#retourMaj').value = '1';
+    ev(q, 'envoyerMaj()');
+    const x = FauxXHR.dernier;
+    x.upload.onprogress({ lengthComputable: true, loaded: 50, total: 100 });
+    const pendant = q.texte('#etatMaj');
+    x.upload.onprogress({ lengthComputable: false });
+    x.status = 200; x.responseText = 'Image reçue, redémarrage'; x.onload();
+    await attendre(40);
+    v('téléversement : retour arrière demandé, progression, fin', x.url === '/api/maj?retour=1' && x.entetes['X-Terrarium'] === '1' && pendant === 'Envoi : 50 %' && q.texte('#etatMaj') === 'Image reçue, redémarrage');
+    q.$('#retourMaj').value = '0';
+    ev(q, 'envoyerMaj()');
+    FauxXHR.dernier.onerror();
+    v('…sans retour arrière, coupé en route : la page le dit', FauxXHR.dernier.url === '/api/maj' && /Envoi interrompu/.test(q.texte('#etatMaj')) && q.$('#progMaj').hidden);
+    // Le journal ; se déconnecter (la page se recharge).
+    await ev(q, "onglet('log',[...document.querySelectorAll('.tabs button')].pop())"); await attendre(100);
+    v('onglet Journal : le journal est lu', /Demarrage/.test(q.texte('#jtxt')));
+    await ev(q, 'deconnecter()');
+    v('se déconnecter : un POST', !!dernier(sV, '/api/deconnexion', 'POST'));
+
+    // Connexion et premier accès, de travers : défi libre (mot de passe à créer), identifiant laissé vide,
+    // utilisateur invalide, création refusée par le socle.
+    const sC = creerSocle();
+    sC.aCreer = true;
+    const c = creerPage(sC);
+    await attendre(400);
+    await ev(c, 'connecter({preventDefault(){}})'); await attendre(50);
+    v('connexion alors qu\'aucun mot de passe n\'existe : le formulaire de création', !c.$('#creation').hidden && c.$('#connexion').hidden);
+    c.$('#nu').value = 'a:b'; c.$('#nm').value = 'mot de passe long'; c.$('#nm2').value = 'mot de passe long';
+    await ev(c, 'creer({preventDefault(){}})');
+    v('création : utilisateur invalide refusé', /1 à 16 caractères/.test(c.texte('#nerr')));
+    sC.refusCreation = 'Mot de passe deja defini';
+    c.$('#nu').value = 'admin';
+    await ev(c, 'creer({preventDefault(){}})'); await attendre(50);
+    v('…refusée par le socle : sa raison', c.texte('#nerr') === 'Mot de passe deja defini');
+    const sA = creerSocle();
+    sA.auth = { utilisateur: 'admin', motDePasse: 'le bon mot de passe', session: false };
+    const a = creerPage(sA);
+    await attendre(400);
+    a.$('#cu').value = ''; a.$('#cm').value = 'pas le bon';
+    await ev(a, 'connecter({preventDefault(){}})'); await attendre(50);
+    v('connexion sans identifiant : celui du socle, et le refus dit', /Identifiants refuses/.test(a.texte('#cerr')) && sA.auth.tentatives === 1);
+  }
+
+  titre('17. Portail captif : les recoins');
+  {
+    // Un faux socle en point d'accès, réglable ; les attentes de la page (1,5 s, 3 s) pressées.
+    const portail = (o = {}) => {
+      const p = { envois: [], etat: o.etat || { id: 'terraA1B2C3', etat: 'libre', ssid: '' }, issue: null, pannes: new Set(o.pannes || []), reseaux: o.reseaux || [], refus: null };
+      const src = fs.readFileSync(path.join(__dirname, '..', 'page_wifi.h'), 'utf8');
+      const dom = new JSDOM(src.split('R"HTML(')[1].split(')HTML"')[0], { runScripts: 'outside-only', url: 'http://192.168.4.1/', pretendToBeVisual: true });
+      const w = dom.window;
+      const st = w.setTimeout.bind(w);
+      w.setTimeout = (f, ms, ...x) => st(f, ms >= 1500 ? 15 : ms, ...x);
+      w.fetch = (u, opts = {}) => {
+        const chemin = String(u).split('?')[0], mt = opts.method || 'GET';
+        p.envois.push({ url: String(u), chemin, methode: mt, corps: String(opts.body || '') });
+        if (p.pannes.has(`${mt} ${chemin}`)) return Promise.reject(new TypeError('Failed to fetch'));
+        const rendre = (d, status = 200) => Promise.resolve({ ok: status < 400, status, json: async () => { if (d === undefined) throw new SyntaxError('corps vide'); return d; } });
+        if (chemin === '/api/wifi/reseaux') return rendre({ reseaux: p.reseaux });
+        if (chemin === '/api/wifi' && mt === 'POST') {
+          if (p.refus) return rendre(p.refus.corps, p.refus.statut);
+          p.etat = Object.assign({}, p.etat, { etat: 'essai', ssid: new URLSearchParams(String(opts.body)).get('ssid') });
+          st(() => { p.etat = Object.assign({}, p.etat, p.issue); }, 20);
+          return rendre({ ok: true });
+        }
+        if (chemin === '/api/wifi/etat') return rendre(p.etat);
+        return rendre(undefined, 404);
+      };
+      evaluerScript(dom, 'page_wifi.js', w.document.querySelector('script').textContent);
+      return { p, w, $: s => w.document.querySelector(s), soumettre: () => w.document.querySelector('#f').onsubmit({ preventDefault() {} }) };
+    };
+    // État et recherche en panne au chargement : pas de nom de socle, la liste réessaie ; puis personne alentour.
+    const a = portail({ pannes: ['GET /api/wifi/etat', 'GET /api/wifi/reseaux'] });
+    await attendre(60);
+    a.p.pannes.clear();
+    await attendre(80);
+    v('état illisible : pas de nom ; recherche ratée : elle reprend seule, personne alentour', a.$('#id').textContent === '…' && /Aucun réseau trouvé/.test(a.$('#liste').textContent)
+      && a.p.envois.filter(e => e.chemin === '/api/wifi/reseaux').length >= 2);
+    // Des réseaux à trois et deux barres ; « Actualiser » relance une recherche neuve ; voir le mot de passe.
+    a.p.reseaux = [{ ssid: 'Voisin', rssi: -65, securise: true }, { ssid: 'Loin', rssi: -75, securise: true }];
+    a.$('#actualiser').onclick();
+    await attendre(60);
+    const barres = [...a.w.document.querySelectorAll('#liste .b')].map(b => b.getAttribute('aria-label'));
+    v('actualiser : une recherche neuve ; signal bon, moyen', a.p.envois.some(e => e.url === '/api/wifi/reseaux?nouveau=1') && /bon, −65/.test(barres[0]) && /moyen, −75/.test(barres[1]), barres.join(' | '));
+    const voir = a.$('#voir');
+    voir.checked = true; voir.onchange({ target: voir });
+    const montre = a.$('#mdp').type;
+    voir.checked = false; voir.onchange({ target: voir });
+    v('voir le mot de passe, puis le cacher', montre === 'text' && a.$('#mdp').type === 'password');
+    // Sans réseau choisi ; refusé par le socle (avec sa raison, sans) ; réponse perdue, suivi en panne ; issues.
+    a.$('#ssid').value = '  ';
+    await a.soumettre();
+    v('sans réseau : la page le demande', /Choisis un réseau/.test(a.$('#msg').textContent));
+    a.$('#ssid').value = 'Voisin'; a.$('#mdp').value = 'mot de passe wifi';
+    a.p.refus = { statut: 400, corps: { erreur: 'Nom de réseau trop long' } };
+    await a.soumettre();
+    const raison = a.$('#msg').textContent;
+    a.p.refus = { statut: 500, corps: undefined };
+    await a.soumettre();
+    v('refus du socle : sa raison, ou « Refusé par le socle »', raison === 'Nom de réseau trop long' && a.$('#msg').textContent === 'Refusé par le socle.' && !a.$('#go').disabled);
+    a.p.refus = null;
+    const issue = async (erreur, motif) => {
+      a.p.issue = { etat: 'echec', erreur };
+      await a.soumettre();
+      return jusquA(() => motif.test(a.$('#msg').textContent));
+    };
+    const jusquA = async (cond, ms = 1500) => { const fin = Date.now() + ms; while (Date.now() < fin) { if (cond()) return true; await attendre(10); } return cond(); };
+    const issues = [await issue('introuvable', /2,4 GHz/), await issue('delai', /ne répond pas/), await issue('autre', /n’a pas pu rejoindre « Voisin »/)];
+    v('box introuvable (2,4 GHz), qui ne répond pas, ou autre raison', issues.every(Boolean), issues.join(' ') + ' — ' + a.$('#msg').textContent.slice(0, 50));
+    a.p.pannes.add('POST /api/wifi');
+    a.p.pannes.add('GET /api/wifi/etat');
+    a.p.etat = Object.assign({}, a.p.etat, { etat: 'essai' });
+    await a.soumettre();
+    await attendre(60);
+    a.p.pannes.clear();
+    a.p.etat = Object.assign({}, a.p.etat, { etat: 'connecte', ssid: 'Voisin', rssi: -61 });
+    v('réponse perdue, état un instant illisible : le suivi continue jusqu\'au bout', await jusquA(() => /C’est fait/.test(a.$('#msg').textContent)));
+    a.w.close();
+    // Rouverte pendant un essai (le téléphone a perdu le point d'accès) : le suivi reprend tout de suite, sans nom de socle.
+    const b = portail({ etat: { etat: 'essai', ssid: 'Maison' } });
+    await attendre(60);
+    b.p.etat = { etat: 'connecte', ssid: 'Maison', rssi: -58 };
+    v('rouverte pendant un essai : le suivi reprend', await jusquA(() => /C’est fait : le socle a rejoint « Maison »/.test(b.$('#msg').textContent)) && b.$('#id').textContent === '');
+    b.w.close();
   }
 
   console.log(`\n=== ${ko ? 'DES TESTS ONT ECHOUE' : 'INTERFACE WEB EMBARQUEE OK'}` +

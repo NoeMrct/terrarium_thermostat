@@ -624,8 +624,8 @@ function durees(h){const sel=document.getElementById('duree');if(sel.options.len
  // La valeur choisie doit exister dans la liste : avec une petite partition
  // (moins de 24 h d'historique) l'ancien calcul laissait le selecteur vide, et
  // la requete partait sans duree.
- const par_defaut=dispo.filter(o=>o[0]<=24).pop()||dispo[0];
- if(par_defaut)sel.value=par_defaut[0];}
+ const par_defaut=dispo.filter(o=>o[0]<=24).pop();
+ sel.value=par_defaut[0];}
 let PTS=null,GX=null,GY=null,GLO=0,GHI=0,ZA=null,ZB=null;
 // Survol : lecture des valeurs exactes sous le curseur, et selection par
 // glisser pour zoomer sur une periode.
@@ -633,12 +633,12 @@ let PTS=null,GX=null,GY=null,GLO=0,GHI=0,ZA=null,ZB=null;
  const info=document.createElement('div');info.className='g';info.style.minHeight='16px';
  c.parentNode.appendChild(info);
  function pt(ev){const r=c.getBoundingClientRect();
-  const xx=(ev.touches?ev.touches[0].clientX:ev.clientX)-r.left;
+  const xx=ev.clientX-r.left;
   return xx/r.width*c.width;}
  c.addEventListener('mousemove',e=>{if(!PTS||!PTS.length)return;
   const px=pt(e);let best=null,bd=1e9;
   PTS.forEach(q=>{const d=Math.abs(GX(q.e)-px);if(d<bd){bd=d;best=q;}});
-  if(!best)return;const dt=new Date(best.e*1000);
+  const dt=new Date(best.e*1000);
   info.textContent=dt.toLocaleString()+'  —  Z1 '+(best.t0>-300?best.t0.toFixed(2)+' °C':'—')+
     '  ·  Z2 '+(best.t1>-300?best.t1.toFixed(2)+' °C':'—');});
  c.addEventListener('mouseleave',()=>info.textContent='');
