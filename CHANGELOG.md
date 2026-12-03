@@ -285,6 +285,21 @@ serveur d'avant ignorent ce qu'il ajoute.
   d'un plantage, sans rien laisser ouvert derrière lui.
 - **Serveur, notifications** : un défaut signalé `true` par le socle se lisait « en défaut
   (true) ».
+- **Atelier, console débranchée pendant le choix du Wi-Fi** : l'étape 1 plantait (« null.total »)
+  au lieu de dire « Console fermée ».
+- **Atelier, « Tout couper » sans broker** : la raison s'affichait puis s'effaçait aussitôt
+  (« arrêt non confirmé » à la place) ; elle reste, avec le conseil de débrancher le 12 V.
+- **Atelier** : un registre sans socles, une liste du serveur sans zones ou un panneau inconnu ne
+  font plus planter la page.
+- **Application** : une réponse du serveur arrivée après un changement de broker ne ressuscite
+  plus l'ancien serveur ; les notifications du serveur restent actives au rechargement.
+- **Application** : une lecture de sauvegarde ratée n'est plus relancée sans fin ; l'erreur de
+  l'export des mesures s'affiche sous cet export ; un résumé illisible ne casse plus la suite ; un
+  socle retiré puis réajouté repart de zéro.
+- **Console** : une journée passée hors ligne s'affichait « en ligne 0 min (NaN %) » (suivi,
+  jour par jour) ; elle dit 0 %. Une sonde en défaut sans libellé était « en cause (undefined) »
+  sous le schéma du câblage ; elle est « en cause (défaut) ». Une erreur imprévue au dessin
+  d'une courbe (fiche d'un socle, courbes de la flotte) laissait « Chargement… » ; elle se dit.
 
 ## [3.5.2] — 2026-11-21
 

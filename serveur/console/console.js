@@ -55,7 +55,7 @@
   /** Crée un élément : h('p', { class: 'aide' }, 'texte', autreElement). */
   function h(tag, attrs, ...enfants) {
     const el = document.createElement(tag);
-    for (const [k, v] of Object.entries(attrs || {})) {
+    for (const [k, v] of Object.entries(attrs)) {
       if (v === false || v === null || v === undefined) continue;
       if (k === 'texte') el.textContent = v;
       else el.setAttribute(k, v === true ? '' : String(v));
@@ -65,7 +65,7 @@
   }
   function s(tag, attrs, ...enfants) {
     const el = document.createElementNS(SVG_NS, tag);
-    for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, String(v));
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
     for (const e of enfants) if (e !== null && e !== undefined && e !== false) el.append(e instanceof Node ? e : String(e));
     return el;
   }
@@ -160,7 +160,7 @@
       throw e;
     }
   }
-  const echec = e => { if (e && (e.statut !== 401 && (e.statut !== 403 || (e.donnees && e.donnees.droits)))) message(e.message || String(e), true); };
+  const echec = e => { if (e && (e.statut !== 401 && (e.statut !== 403 || (e.donnees && e.donnees.droits)))) message(e.message, true); };
 
   // ------------------------------------------------------------------ connexion
   function mode(m) {
@@ -394,7 +394,7 @@
   const rouvrirFiche = () => ({ socle: ficheSocle, compte: ficheCompte, demande: ficheDemande })[etat.fiche.type](etat.fiche.id, false);
 
   // ------------------------------------------------------------------ vues
-  const badge = (texte, ton) => h('span', { class: `badge ${ton || 'neutre'}`, texte });
+  const badge = (texte, ton) => h('span', { class: `badge ${ton}`, texte });
   function badgesSocle(x) {
     const b = [];
     if (x.jamaisVu) b.push(badge('jamais vu', 'neutre'));
@@ -463,7 +463,7 @@
     const versions = Object.entries(t.socles.versions).sort((a, b) => b[1] - a[1]);
     remplir($('#versions'), versions.length ? versions.map(([v, n]) => h('li', {}, h('span', { class: 'id-socle', texte: v }), h('span', { texte: `${nombre(n)} socle${n > 1 ? 's' : ''}` })))
       : h('li', {}, h('span', { texte: 'Aucun socle n\'a encore publié sa santé.' })));
-    chargerExtrasTableau().catch(() => {});
+    chargerExtrasTableau().catch(echec);
   }
 
   // Les courbes de la flotte et les mises à jour par version : relues toutes les cinq minutes.
@@ -476,7 +476,6 @@
   }
   function dessinerExtras() {
     const x = etat.extras;
-    if (!$('#flotte-courbes')) return;
     const pts = x.flotte.map(p => [Math.floor(Date.parse(p.t) / 1000), p.socles, p.enLigne, p.enDefaut, p.horsLigne]);
     const aS = Math.floor(Date.now() / 1000), deS = aS - 30 * 86400;
     remplir($('#flotte-courbes'), pts.length < 2 ? h('p', { class: 'aide', texte: 'Une photo de la flotte par heure : les courbes viennent après deux heures de marche du serveur.' })
@@ -667,7 +666,7 @@
   // source, recherche dans tout le contenu, chaque ligne lisible en JSON.
   const SOURCES_CHRONO = { tout: 'Tout', socle: 'Socle', commande: 'Commandes', client: 'Client', support: 'Support', serveur: 'Serveur', atelier: 'Atelier' };
   function etatChrono(id) {
-    if (!etat.chrono || etat.chrono.id !== id) etat.chrono = { id, source: etat.filtres.chrono || 'tout', q: '', elements: null, suite: null, total: 0, charge: 0, plus: false };
+    if (!etat.chrono || etat.chrono.id !== id) etat.chrono = { id, source: etat.filtres.chrono, q: '', elements: null, suite: null, total: 0, charge: 0, plus: false };
     return etat.chrono;
   }
   function parametresChrono(c, avant) {
@@ -679,7 +678,7 @@
   }
   async function chargerChrono(c, plus = false) {
     const r = await admin('GET', `/api/admin/socles/${c.id}/chronologie?${parametresChrono(c, plus ? c.suite : null)}`);
-    c.elements = plus ? [...(c.elements || []), ...r.elements] : r.elements;
+    c.elements = plus ? [...c.elements, ...r.elements] : r.elements;
     c.suite = r.suite;
     c.total = r.total;
     c.charge = Date.now();
@@ -739,7 +738,7 @@
   const FILTRES_FIL = { evenements: 'Événements', journal: 'Journal', alertes: 'Alertes', commandes: 'Commandes', liaison: 'Liaison', mesures: 'Mesures', tout: 'Tout' };
   const PUISSANCE_TAPIS_W = 20;
 
-  const pourcent = (num, den) => (den > 0 ? `${(100 * num / den).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %` : '—');
+  const pourcent = (num, den) => (den > 0 ? `${(100 * (num || 0) / den).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %` : '—');
   const heures = ms => (ms >= 3600000 ? `${(ms / 3600000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} h` : `${Math.round(ms / 60000)} min`);
   const dec = (v, n = 2) => (v === null || v === undefined || !isFinite(Number(v)) ? '—' : Number(v).toLocaleString('fr-FR', { minimumFractionDigits: n, maximumFractionDigits: n }));
   // L'heure d'une entrée du fil ; avec le jour quand elle n'est pas d'aujourd'hui.
@@ -1039,9 +1038,7 @@
         h('code', { texte: 'suivi 5 35' }), ' sur sa console série. ',
         acces ? h('button', { type: 'button', class: 'btn btn-secondaire btn-petit', 'data-action': 'suivi-rapproche', 'data-id': sv.id, texte: 'L\'activer maintenant (accès support ouvert)' }) : null);
     }
-    const g = $('#sv-gestion');
-    if (!g) return;
-    remplir(g,
+    remplir($('#sv-gestion'),
       h('p', { class: 'aide' }, d.arrete ? 'Arrêté.' : `Lancé le ${date(d.depuis)} ${d.source === 'socle' ? 'par le socle lui-même (suivi rapproché activé)' : d.par ? `par ${quiAffiche(d.par)}` : ''}${d.note ? ` — ${d.note}` : ''}.`),
       h('div', { class: 'boutons' },
         h('button', { type: 'button', class: 'btn btn-secondaire btn-petit', 'data-action': 'suivi-fiche', 'data-id': sv.id, texte: 'Fiche du socle' }),
@@ -1191,7 +1188,6 @@
         `${degres(p[t])} pour ${degres(p[c])}`, definie(p[d]) ? ` · demande ${Math.round(p[d])} %` : '', definie(p[ch]) ? ` · chauffe ${Math.round(p[ch])} %` : ''))
         .concat(definie(p[9]) || definie(p[10]) ? [h('div', { class: 'discret', texte: [definie(p[9]) ? `signal ${Math.round(p[9])} dBm` : '', definie(p[10]) ? `mémoire ${Math.round(p[10] / 1024)} Ko` : ''].filter(Boolean).join(' · ') })] : [])
     };
-    if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '0');
     brancherSurvol(el);
     majSurvol(el);
     remplir($('#sv-mini'),
@@ -1204,7 +1200,7 @@
     const sv = etat.suivi, el = $('#sv-jour'), r = sv.direct && sv.direct.aujourdhui;
     if (!el) return;
     if (!r) { remplir(el, h('p', { class: 'aide', texte: 'Rien reçu aujourd\'hui.' })); return; }
-    const moyenne = st => (st && st.n ? st.somme / st.n : null);
+    const moyenne = st => st.somme / st.n;
     const messages = Object.values(r.messages || {}).reduce((x, n) => x + n, 0);
     const presence = (r.enLigneMs || 0) + (r.horsLigneMs || 0);
     remplir(el,
@@ -1393,7 +1389,6 @@
   const valeurDetail = (k, v) => typeof v === 'boolean' ? (v ? 'oui' : 'non')
     : (v && typeof v === 'object') ? JSON.stringify(v) : (k === 'jusqua' || k === 'copie' || k === 'quand' || k === 'de' || k === 'a') && /^\d{4}-\d{2}-\d{2}T/.test(String(v)) ? date(v) : v;
   function texteDetails(d) {
-    if (!d) return '';
     return Object.entries(d).map(([k, v]) => `${LIBELLES_DETAILS[k] || k} : ${valeurDetail(k, v)}`).join(' · ');
   }
   function ligneJournal(e) {
@@ -1483,9 +1478,9 @@
     const c = zone._survol, svg = zone.querySelector('svg');
     let bulle = zone.querySelector('.bulle-graphe');
     if (!bulle) { bulle = h('div', { class: 'bulle-graphe', 'aria-live': 'polite', hidden: true }); zone.append(bulle); }
-    let ligne = svg ? svg.querySelector('.curseur') : null;
-    if (svg && !ligne && c) { ligne = s('line', { class: 'curseur', x1: 0, x2: 0, y1: c.haut, y2: c.bas, visibility: 'hidden' }); svg.append(ligne); }
-    if (!c || c.cle === null || c.points.length < 2 || !svg) {
+    let ligne = svg.querySelector('.curseur');
+    if (!ligne && c) { ligne = s('line', { class: 'curseur', x1: 0, x2: 0, y1: c.haut, y2: c.bas, visibility: 'hidden' }); svg.append(ligne); }
+    if (!c || c.cle === null || c.points.length < 2) {
       if (ligne) ligne.setAttribute('visibility', 'hidden');
       bulle.hidden = true;
       if (c && c.surCle) c.surCle(c.cle);
@@ -1600,11 +1595,11 @@
           title: 'Redemande au socle les minutes que le serveur n\'a pas reçues (quatorze jours au plus)', texte: 'Rapatrier l\'historique du socle' }),
         h('span', { class: 'discret etat-rapatriement', role: 'status', texte: g.rapatriement || '' })));
     g.boite = boite;
-    chargerGraphe(g).then(() => { if (g.boite === boite) dessinerGraphe(g); }).catch(() => {});
+    chargerGraphe(g).then(() => { if (g.boite === boite) dessinerGraphe(g); }).catch(echec);
     return boite;
   }
 
-  const libelleComparaison = g => !g.comparaison ? '' : g.comparaison.mode === 'avant' ? 'la période d\'avant'
+  const libelleComparaison = g => g.comparaison.mode === 'avant' ? 'la période d\'avant'
     : g.comparaison.mode === 'semaine' ? 'une semaine plus tôt' : `${g.comparaison.id}, même période`;
 
   // Rejouer : le curseur avance de lui-même sur la période (une minute pour la
@@ -1826,7 +1821,7 @@
       const temp = z && typeof z.temp === 'number' && z.temp > -100 ? `${degres(z.temp)}` : '—';
       g.append(fil(`M${x0 + 55} 292 V300`, 'sch-bus'),
         boite(x0, 300 - 2, 110, 28, `Sonde ${i + 1} · ${temp}`, null, c.includes('sonde') ? 'sch-ko' : ''));
-      textes.push(`Sonde de la zone ${i + 1} : ${temp}${z && typeof z.consigne === 'number' ? ` pour ${degres(z.consigne)}` : ''}${c.includes('sonde') ? ` — en cause (${z.defaut_libelle})` : ''}.`);
+      textes.push(`Sonde de la zone ${i + 1} : ${temp}${z && typeof z.consigne === 'number' ? ` pour ${degres(z.consigne)}` : ''}${c.includes('sonde') ? ` — en cause (${z.defaut_libelle || 'défaut'})` : ''}.`);
     });
     return h('div', { class: 'schema' }, g, h('ul', { class: 'legende-schema' }, textes.map(t => h('li', { texte: t }))));
   }
@@ -1967,7 +1962,6 @@
     ['redemarrer', 'Redémarrer le socle', {}, 'Redémarrer le socle ? Il revient en une minute environ, régulation comprise.']
   ];
   function texteSortie(r) {
-    if (!r) return '';
     if (typeof r.texte === 'string') return r.texte;
     if (r.message) return r.message;
     const reste = { ...r };
@@ -2150,8 +2144,8 @@
   }
 
   function commandeAppareil(r) {
-    const tcp = etat.infos && etat.infos.mqtt ? etat.infos.mqtt.tcp : 1883;
-    return `mqtt ${location.hostname} ${tcp || 1883} ${r.id} ${r.motDePasse}`;
+    const tcp = (etat.infos && etat.infos.mqtt && etat.infos.mqtt.tcp) || 1883;
+    return `mqtt ${location.hostname} ${tcp} ${r.id} ${r.motDePasse}`;
   }
 
   // ------------------------------------------------------------------ actions
@@ -2478,7 +2472,7 @@
       const r = (await admin('GET', `/api/atelier/socles/${id}/secrets`)).secrets;
       const lignes = [];
       if (r.web) lignes.push(`Page locale : ${r.web.utilisateur} / ${r.web.motDePasse}`);
-      if (r.code) lignes.push(`Code d'appairage : ${(r.code.match(/.{1,6}/g) || []).join('-')}`);
+      if (r.code) lignes.push(`Code d'appairage : ${r.code.match(/.{1,6}/g).join('-')}`);
       if (r.ap) lignes.push(`Wi-Fi d'installation : ${r.ap.ssid} / ${r.ap.motDePasse}`);
       if (r.illisibles.length) lignes.push(`Illisibles (jeton d'administration changé depuis) : ${r.illisibles.join(', ')}`);
       await montrerSecret({ titre: `Mots de passe de ${id}`, aide: 'Tels que le poste de montage les a versés au coffre. Ils ne restent pas affichés.', valeur: lignes.join('\n') });
@@ -2756,11 +2750,11 @@
   document.addEventListener('change', e => {
     const el = /** @type {HTMLSelectElement} */ (e.target);
     if (el.id === 'dm-modele') {
-      const r = (etat.reponses || []).find(x => String(x.id) === el.value);
+      const r = etat.reponses.find(x => String(x.id) === el.value);
       const f = /** @type {HTMLFormElement} */ (el.form);
       if (!r || !f) return;
       const champ = /** @type {HTMLTextAreaElement} */ (f.querySelector('textarea'));
-      const v = etat.variables || {};
+      const v = etat.variables;
       const rempli = r.texte.replace(/\{([^{}]{1,30})\}/g, (tout, nom) => (v[nom] !== undefined && v[nom] !== '' ? v[nom] : tout));
       champ.value = champ.value.trim() ? `${champ.value.trim()}\n\n${rempli}` : rempli;
       f.dataset.modele = String(r.id);

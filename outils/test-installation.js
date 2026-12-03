@@ -133,13 +133,25 @@ const v = (q, c, d = '') => { console.log(`   ${c ? '[ OK ]' : '[ECHEC]'} ${q.pa
     dernier._client = 'client';
     await dernier._initialize();
     res.initialise = dernier._client;
-    // Un port que le moteur ne referme pas : l'atelier le referme passé le délai.
-    class PortCollant extends PortMuet { async close() { if (Date.now() < (this.tenir || 0)) return; return super.close(); } }
+    // Un port que le moteur ne referme pas : l'atelier le referme passé le délai ;
+    // et s'il ne se laisse pas fermer (flux encore verrouillé), l'installation rend quand même son état.
+    class PortCollant extends PortMuet {
+      async close() {
+        if (Date.now() < (this.tenir || 0)) return;
+        this.essais = (this.essais || 0) + 1;
+        if (this.verrou) throw new TypeError('Failed to execute \'close\' on \'SerialPort\': Cannot cancel a locked stream');
+        return super.close();
+      }
+    }
     A._delais({ finInstallation: 400 });
     const p4 = new PortCollant();
     res.collant = (await A._installerPage(p4, { suivre: e => { if (e.state === 'error') p4.tenir = Date.now() + 250; } })).state;
     res.collantOuvert = !!p4.readable;
     res.collantFermetures = p4.fermetures;
+    const p4b = new PortCollant();
+    p4b.verrou = true;
+    res.verrou = (await A._installerPage(p4b, { suivre: e => { if (e.state === 'error') p4b.tenir = Date.now() + 250; } })).state;
+    res.verrouEssais = p4b.essais;
     document.createElement = creer;
     // Un moteur sans les fonctions dont l'atelier se sert : la fenêtre, en secours, sur le même port.
     const C = window.customElements.get('ewt-install-dialog');
@@ -151,6 +163,7 @@ const v = (q, c, d = '') => { console.log(`   ${c ? '[ OK ]' : '[ECHEC]'} ${q.pa
     const d = document.querySelector('ewt-install-dialog');
     res.fenetre = !!d;
     res.fenetrePort = p5.ouvertures;
+    await p5.close();                          // la fenêtre a refermé le port elle-même : l'atelier n'a plus à le faire
     if (d) d.dispatchEvent(new Event('closed'));
     res.fenetreFin = await promesse;
     res.fenetreOuvert = !!p5.readable;
@@ -163,7 +176,8 @@ const v = (q, c, d = '') => { console.log(`   ${c ? '[ OK ]' : '[ECHEC]'} ${q.pa
   v('un suivi qui lève n\'arrête pas l\'installation ; le moteur relit son état', r2.suivreLeve === 'error' && r2.appels >= 2 && !!r2.relu, `${r2.appels} appel(s), relu ${r2.relu}`);
   v('après l\'installation, la fenêtre ne relit pas la carte', r2.initialise === null, String(r2.initialise));
   v('port que le moteur ne referme pas : refermé par l\'atelier', r2.collant === 'error' && !r2.collantOuvert && r2.collantFermetures >= 1, `${r2.collantFermetures} fermeture(s)`);
-  v('moteur incomplet : la fenêtre d\'ESP Web Tools, sur le même port, refermé après', r2.fenetre && r2.fenetrePort >= 1 && r2.fenetreFin === null && !r2.fenetreOuvert,
+  v('port qui ne se laisse pas fermer : l\'état revient quand même', r2.verrou === 'error' && r2.verrouEssais >= 1, `${r2.verrouEssais} essai(s)`);
+  v('moteur incomplet : la fenêtre d\'ESP Web Tools, sur le même port (déjà refermé par elle)', r2.fenetre && r2.fenetrePort >= 1 && r2.fenetreFin === null && !r2.fenetreOuvert,
     `${r2.fenetrePort} ouverture(s)`);
 
   await nav.close();
