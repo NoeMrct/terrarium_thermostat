@@ -295,6 +295,11 @@ test('session rouverte : compte par e-mail (moi), identifiants (session), refus,
     const k = creerApp({ adresse: PAGE, stockage: { 'terrarium.config.v1': { ...CONFIG_COMPTE, serveur: { jeton: null } } }, avant: (w, x) => { serveurFactice(x); x.routes['GET /api/moi'] = route; } });
     await k.avancer(100);
   }
+  // … et une session que le serveur ne connaît plus : on le dit, retour à la connexion.
+  const expiree = creerApp({ adresse: PAGE, stockage: { 'terrarium.config.v1': { ...CONFIG_COMPTE, serveur: { jeton: null } } },
+    avant: (w, x) => { serveurFactice(x); x.routes['GET /api/moi'] = () => ({ statut: 401, corps: { erreur: 'session expirée' } }); } });
+  await expiree.avancer(100);
+  assert.ok(expiree.aDit('Ta session a expiré : reconnecte-toi.'));
   // Pas d'identifiant : pas de session à ouvrir ; un broker sans serveur (/api/infos absent).
   const anonyme = creerApp({ adresse: PAGE, stockage: { 'terrarium.config.v1': { ...conf, broker: { ...conf.broker, user: '' } } }, avant: (w, x) => { serveurFactice(x); } });
   await anonyme.avancer(100);

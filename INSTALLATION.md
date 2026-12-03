@@ -126,7 +126,9 @@ npm run test:accessibilite
 npm run test:visuel      # régression visuelle pixel à pixel (références versionnées)
 npm run test:charge      # 100 socles, 10 applications sur le broker local
 npm run test:serveur     # le serveur Terrariums de bout en bout (comptes, droits, push)
-npm run couverture       # couverture de l'application (c8)
+npm run recoins          # chaque recoin de l'application et de l'atelier (jsdom, sans broker)
+npm run recoins:console  # chaque recoin de la console d'administration (jsdom, serveur réel)
+npm run couverture       # bilan c8 de ce que les bancs ont relevé dans couverture-v8/ : 100 % exigés
 npm run hooks            # active le hook de pré-commit (.githooks)
 ```
 

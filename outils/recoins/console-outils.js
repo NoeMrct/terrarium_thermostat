@@ -26,8 +26,13 @@ const rep = (status, x, entetes = {}) => new Response(x === undefined ? null : t
   { status, headers: { 'Content-Type': typeof x === 'string' ? 'text/plain' : 'application/json', ...entetes } });
 
 // Serveurs et pages ouverts : arrêtés et refermés à la fin du fichier (minuteries, sockets).
+// Avant de refermer une page, plus de requête neuve ni de minuterie : ce qui est en vol
+// finit sa suite (sinon elle trouverait un document refermé, et le fichier échouerait sur
+// une erreur qui n'est pas celle d'un test).
 const serveurs = [], pages = [];
 test.after(async () => {
+  for (const w of pages) { w.__fermee = true; w.setTimeout = () => 0; w.setInterval = () => 0; }
+  await attendre(300);
   for (const w of pages) { try { w.close(); } catch (e) { /* déjà fermée */ } }
   for (const s of serveurs) { try { await s.arreter(); } catch (e) { /* déjà arrêté */ } }
 });
@@ -59,6 +64,7 @@ function ouvrir(srv, o = {}) {
   const surcharges = { ...(o.surcharges || {}) };
   const requetes = [], telechargements = [], copies = [];
   w.fetch = async (url, opts = {}) => {
+    if (w.__fermee) return new Promise(() => {});  // page qui se referme : la requête reste sans suite
     const u = new URL(String(url), srv.base + '/console/');
     const cle = `${opts.method || 'GET'} ${u.pathname}`;
     requetes.push({ cle, url: u.href, corps: opts.body });

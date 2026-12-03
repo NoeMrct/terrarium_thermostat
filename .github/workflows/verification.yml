@@ -9,11 +9,15 @@
 #                branches) de chaque module compilable sur PC, clang-format sur tout le C++
 #   reseau       lint et types de l'application, protocole (schéma compris),
 #                client MQTT, application dans jsdom puis dans un vrai Chromium,
-#                couverture c8, démonstration, page embarquée, en-têtes Netlify,
+#                recoins (jsdom), démonstration, page embarquée, en-têtes Netlify,
 #                accessibilité, régression visuelle, charge, Lighthouse (et poids,
-#                pour information)
+#                pour information) ; chaque banc relève sa couverture (Node et Chromium)
 #   navigateurs  l'application dans WebKit et Firefox (Safari iPhone est la cible)
-#   serveur      le serveur auto-hébergeable (comptes, historique, push, console)
+#   serveur      le serveur auto-hébergeable (comptes, historique, push, console),
+#                couverture du serveur à 100 % ; la console relève la sienne
+#   couverture   ce que les jobs reseau et serveur ont fait tourner, additionné :
+#                100 % exigés du code qui tourne dans un navigateur (app/*.js,
+#                console d'administration, scripts des pages du socle)
 #   firmware     compilation ESP32 reproductible sans avertissement, taille
 #   installateur intégrité de la copie d'ESP Web Tools
 #
@@ -84,8 +88,18 @@ jobs:
   reseau:
     name: Protocole, application et interface web
     runs-on: ubuntu-24.04
+    # Chaque processus Node relève ce qu'il fait tourner (V8), et chaque page que
+    # Chromium ouvre par Playwright aussi (outils/couverture-navigateur.js) : le
+    # job « couverture » additionne le tout. NODE_OPTIONS ne peut pas passer par
+    # GITHUB_ENV : il est posé pour tout le job, et retiré à l'extraction du
+    # dépôt, avant laquelle le module à charger n'existe pas encore.
+    env:
+      NODE_V8_COVERAGE: ${{ github.workspace }}/couverture-v8
+      NODE_OPTIONS: --require ${{ github.workspace }}/outils/couverture-navigateur.js
     steps:
       - uses: actions/checkout@v4
+        env:
+          NODE_OPTIONS: ''
 
       - uses: actions/setup-node@v4
         with: { node-version: '22' }
@@ -149,9 +163,9 @@ jobs:
         working-directory: outils
         run: node test-protocole.js --broker mqtt://localhost:1883 --id terraSIM001 --jeton SIMULATIONTESTJETON00001
 
-      - name: Application dans jsdom, avec couverture (seuils dans package.json)
+      - name: Application dans jsdom
         working-directory: outils
-        run: npm run couverture
+        run: node test-application.js --broker ws://localhost:9001/mqtt --id terraSIM001 --jeton SIMULATIONTESTJETON00001
 
       - name: Application dans un vrai Chromium (CSP, agent de service, dialogues, export)
         working-directory: outils
@@ -195,6 +209,22 @@ jobs:
           node outils/construire-demo.js
           git diff --exit-code -- app/demo.html \
             || { echo "::error::app/demo.html n'est pas à jour : lance 'node outils/construire-demo.js' et valide le résultat"; exit 1; }
+
+      - name: Recoins de l'application, de l'atelier et du client MQTT (jsdom, sans broker)
+        working-directory: outils
+        run: npm run -s recoins
+
+      - name: Couverture relevée par ce job, versée au bilan (job « couverture »)
+        run: |
+          node outils/couverture-v8.js filtrer couverture-v8 couverture-filtree reseau
+          mkdir -p couverture-filtree/pages-extraites
+          cp outils/pages-extraites/*.js couverture-filtree/pages-extraites/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: couverture-reseau
+          path: couverture-filtree
+          retention-days: 7
 
       # En dernier : un changement d'apparence voulu ne doit pas masquer le
       # résultat des autres étapes. Les références sont produites par la CI
@@ -246,8 +276,15 @@ jobs:
   serveur:
     name: Serveur auto-hébergeable
     runs-on: ubuntu-24.04
+    # Comme dans le job « reseau » : chaque banc relève sa couverture (Node et
+    # Chromium), que le job « couverture » additionne.
+    env:
+      NODE_V8_COVERAGE: ${{ github.workspace }}/couverture-v8
+      NODE_OPTIONS: --require ${{ github.workspace }}/outils/couverture-navigateur.js
     steps:
       - uses: actions/checkout@v4
+        env:
+          NODE_OPTIONS: ''
       - uses: actions/setup-node@v4
         with: { node-version: '22' }
       - name: Dépendances
@@ -258,6 +295,10 @@ jobs:
       - name: Tests (broker, comptes, droits, historique, push, API, pont), couverture exigée à 100 %
         working-directory: serveur
         # c8 vient des outils (installés à l'étape du lint) ; openssl fait le certificat du relais SMTP de banc.
+        # c8 relève lui-même la couverture du serveur : rien d'autre ici.
+        env:
+          NODE_V8_COVERAGE: ''
+          NODE_OPTIONS: ''
         run: npm run couverture
 
       - name: L'application réelle face au serveur réel
@@ -281,6 +322,55 @@ jobs:
       - name: Atelier face au serveur, d'une autre origine (socle en ligne repris sans USB, registre écrit, rodage)
         working-directory: outils
         run: node test-atelier-serveur.js
+
+      - name: Recoins de la console d'administration (jsdom, serveur réel)
+        working-directory: outils
+        run: npm run -s recoins:console
+
+      - name: Couverture relevée par ce job, versée au bilan (job « couverture »)
+        run: node outils/couverture-v8.js filtrer couverture-v8 couverture-filtree serveur
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: couverture-serveur
+          path: couverture-filtree
+          retention-days: 7
+
+  # Le code qui tourne dans un navigateur, mesuré là où ses bancs tournent
+  # (jobs reseau et serveur), additionné ici : 100 % des lignes, fonctions et
+  # branches de app/*.js, de la console d'administration et des scripts des
+  # pages du socle (page_web.h, page_wifi.h). Délibérément hors mesure, et
+  # nommés : app/installateur/ (copie d'ESP Web Tools), app/demo.html
+  # (construite depuis l'application), les outils de test et de construction.
+  couverture:
+    name: Couverture du code qui tourne dans un navigateur (100 % exigés)
+    needs: [reseau, serveur]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: Dépendances (c8)
+        working-directory: outils
+        run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: couverture-*
+          path: couverture-telechargee
+      - name: Bancs des deux jobs additionnés, 100 % exigés (lignes, fonctions, branches)
+        run: |
+          mkdir -p couverture-v8 outils/pages-extraites
+          cp couverture-telechargee/*/*.json couverture-v8/
+          cp couverture-telechargee/couverture-reseau/pages-extraites/*.js outils/pages-extraites/
+          node outils/couverture-v8.js restaurer couverture-v8
+          cd outils && npm run -s couverture
+      - name: Rapport détaillé (lcov), pour retrouver une ligne manquée
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: couverture-rapport-${{ github.sha }}
+          path: outils/couverture/
+          if-no-files-found: ignore
 
   installateur:
     name: Intégrité de l'installateur web

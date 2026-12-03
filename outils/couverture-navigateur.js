@@ -2,8 +2,8 @@
 /* =============================================================================
    Couverture du code qui tourne dans Chromium, pour c8.
    -----------------------------------------------------------------------------
-   Chargé d'avance (NODE_OPTIONS=--require …) par « npm run couverture » : quand
-   c8 mesure (NODE_V8_COVERAGE défini), chaque page ouverte par un banc
+   Chargé d'avance (NODE_OPTIONS=--require …) dans les jobs de la CI qui relèvent
+   la couverture : quand NODE_V8_COVERAGE est défini, chaque page ouverte par un banc
    Playwright compte son JavaScript (couverture V8 précise, au bloc près), et
    ce qui a tourné est versé dans le dossier de c8 au format de V8, chaque
    script rendu au fichier du dépôt qu'il est (app/…, serveur/console/…).

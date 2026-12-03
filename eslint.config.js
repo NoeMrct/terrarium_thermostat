@@ -25,7 +25,7 @@ const navigateur = {
 
 module.exports = [
   js.configs.recommended,
-  { ignores: ['app/installateur/**', 'app/demo.html', '**/node_modules/**', 'outils/couverture/**', 'serveur/couverture/**', 'serveur/donnees/**'] },
+  { ignores: ['app/installateur/**', 'app/demo.html', '**/node_modules/**', 'outils/couverture/**', 'outils/pages-extraites/**', 'serveur/couverture/**', 'serveur/donnees/**', 'couverture-v8/**', 'couverture-filtree/**', 'couverture-telechargee/**'] },
   {
     files: ['app/*.js'],
     languageOptions: { ecmaVersion: 2022, sourceType: 'script', globals: navigateur },

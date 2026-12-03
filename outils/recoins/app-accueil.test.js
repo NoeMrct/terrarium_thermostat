@@ -172,6 +172,14 @@ test('socles : retiré puis remis (déjà revenu entre-temps, relecture refusée
   await muet.cliquer('#detail [data-action="reessayerSocle"]');
   await muet.cliquer('#detail [data-action="reessayerSocle"]');
   assert.equal(muet.commandes('etat').length, avant + 1);
+  // Le délai passé, toujours muet : la carte rend la main ; un socle qui répond enfin, aussi.
+  await muet.avancer(9000);
+  const reessayer = muet.$('#detail [data-action="reessayerSocle"]');
+  assert.ok(reessayer && !reessayer.disabled);
+  muet.repondre((id, cmd) => (cmd && cmd.action === 'etat' ? { zones: [zone(0), zone(1)] } : undefined));
+  await muet.cliquer('#detail [data-action="reessayerSocle"]');
+  await muet.avancer(100);
+  assert.equal(muet.commandes('etat').length, avant + 2);
   // Une rubrique demandée sans socle ouvert ; des courbes demandées de même.
   const vide = await appli();
   vide.App.panneau('general');

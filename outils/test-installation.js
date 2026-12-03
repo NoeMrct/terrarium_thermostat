@@ -167,8 +167,18 @@ const v = (q, c, d = '') => { console.log(`   ${c ? '[ OK ]' : '[ECHEC]'} ${q.pa
     if (d) d.dispatchEvent(new Event('closed'));
     res.fenetreFin = await promesse;
     res.fenetreOuvert = !!p5.readable;
-    C.prototype._confirmInstall = garde;
     if (d) d.remove();
+    // La fenêtre refermée sans refermer le port : l'atelier le referme.
+    const p6 = new PortMuet();
+    const promesse6 = A._installerPage(p6, { suivre() {} });
+    for (let i = 0; i < 100 && !document.querySelector('ewt-install-dialog'); i++) await new Promise(r => setTimeout(r, 50));
+    const d6 = document.querySelector('ewt-install-dialog');
+    res.fenetre2 = !!d6;
+    if (d6) d6.dispatchEvent(new Event('closed'));
+    res.fenetre2Fin = await promesse6;
+    res.fenetre2Ouvert = !!p6.readable;
+    if (d6) d6.remove();
+    C.prototype._confirmInstall = garde;
     return res;
   });
   v('manifeste introuvable : erreur rendue, port jamais ouvert', r2.manifeste && r2.manifeste.state === 'error' && /HTTP 404/.test(r2.manifeste.message) && r2.manifestePort === 0, JSON.stringify(r2.manifeste));
@@ -179,6 +189,7 @@ const v = (q, c, d = '') => { console.log(`   ${c ? '[ OK ]' : '[ECHEC]'} ${q.pa
   v('port qui ne se laisse pas fermer : l\'état revient quand même', r2.verrou === 'error' && r2.verrouEssais >= 1, `${r2.verrouEssais} essai(s)`);
   v('moteur incomplet : la fenêtre d\'ESP Web Tools, sur le même port (déjà refermé par elle)', r2.fenetre && r2.fenetrePort >= 1 && r2.fenetreFin === null && !r2.fenetreOuvert,
     `${r2.fenetrePort} ouverture(s)`);
+  v('moteur incomplet, fenêtre refermée sans le port : l\'atelier le referme', r2.fenetre2 && r2.fenetre2Fin === null && !r2.fenetre2Ouvert);
 
   await nav.close();
   serveur.close();

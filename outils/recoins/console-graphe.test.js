@@ -46,8 +46,12 @@ const SCENARIOS = {
   semaine: (de, a, pas) => ({ points: grille(de, a, pas, (t, i) => point(t, { t1: 2500 + (i % 50), c1: 2600, rssi: -60 })) }),
   annee: (de, a, pas) => ({ points: grille(de, a, pas, (t, i) => point(t, { t1: 2000 + (i % 900), c1: 2600 })) })
 };
-// La comparaison (une fenêtre passée) : la première moitié seulement.
-const passe = (de, a, pas) => ({ points: grille(de, (de + a) / 2, pas, t => point(t, { t1: 2300, t2: 2200 })) });
+// La comparaison (une fenêtre passée) : la première moitié seulement, avec un trou dans la seconde moitié de
+// celle-ci (loin de l'instant que la bulle compare) : la courbe comparée s'y interrompt.
+const passe = (de, a, pas) => {
+  const mi = (de + a) / 2, trou = [de + 0.5 * (mi - de), de + 0.8 * (mi - de)];
+  return { points: grille(de, mi, pas, t => (t > trou[0] && t < trou[1] ? null : point(t, { t1: 2300, t2: 2200 }))) };
+};
 
 // Les repères de la chronologie : redémarrage (avec la raison), coupure, plantage, défaut sans détails ; un message (pas un repère).
 const REPERES = { elements: [
@@ -134,7 +138,7 @@ test('courbes d\'un socle : trous, rubans, alertes, repères, survol, santé, p�
   // Comparer : la période d'avant (dessous, décalée), au survol ce qu'elle disait au même instant — ou rien là où elle se tait.
   c.$('#gs-cmp').value = 'avant';
   await c.soumettre('#fiche [data-form="graphe-comparer"]', 80);
-  await dessine(c, () => /la période d'avant \(zones 1 et 2\)/.test(c.texte('#fiche .legende-suivi')) && svg().querySelector('polyline.cmp1'), 'comparaison dessinée');
+  await dessine(c, () => /la période d'avant \(zones 1 et 2\)/.test(c.texte('#fiche .legende-suivi')) && svg().querySelectorAll('polyline.cmp1').length === 2, 'comparaison dessinée, coupée à son trou');
   c.C.etat.graphe.cle = PS;
   await c.ficheSocle(ID);
   await dessine(c, () => bulle(c) && /la période d'avant : zone 1 23,0°, zone 2 22,0°/.test(bulle(c).textContent), 'bulle comparée');

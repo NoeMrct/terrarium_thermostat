@@ -235,6 +235,12 @@ serveur d'avant ignorent ce qu'il ajoute.
   régions, fonctions, lignes et branches, en-têtes compris (clang et llvm-cov, `make couverture`,
   nouveau banc `make recoins`). La partie qui ne tourne que sur l'ESP32 (réseau, écran, stockage,
   sondes, tâches…) ne se compile pas sur PC : hors mesure.
+- **Couverture à 100 % exigée par la CI pour le code qui tourne dans un navigateur**
+  (application, atelier, console d'administration, scripts des pages du socle) : lignes,
+  fonctions et branches, mesurées dans Node et dans Chromium, là où les bancs tournent (jobs
+  `reseau` et `serveur`), additionnées dans le job `couverture`. Les recoins (jsdom) tournent
+  désormais en CI (`npm run recoins`, `npm run recoins:console`). Délibérément hors mesure : la
+  copie d'ESP Web Tools, la démonstration construite depuis l'application, les outils de test.
 - Firmware : le code défensif que la couverture a montré inatteignable est retiré (attente entre
   deux tapis jamais lue, gardes redondantes) ou remplacé par une vérification à la compilation
   (deux zones, un tapis par zone).

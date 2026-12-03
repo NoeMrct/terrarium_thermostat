@@ -45,6 +45,10 @@ outils/pages-extraites/
 serveur/couverture/
 # Répertoire temporaire de c8 (couverture de l'application)
 coverage/
+# Relevés bruts de V8 des bancs (NODE_V8_COVERAGE), puis filtrés pour le bilan de la CI
+couverture-v8/
+couverture-filtree/
+couverture-telechargee/
 
 # Serveur auto-hébergé : données et configuration locales
 serveur/donnees/

@@ -4282,10 +4282,10 @@ const App = (() => {
           ? { libelle: t('quitterEntretien'), faire: () => envoyer(id, 'entretien', { minutes: 0 }, { succes: () => t('commandeAcceptee') }) } : undefined;
         message(e.message, true, suite, suite ? 20000 : undefined);
       }
-      return null;
     } finally {
       if (f) { delete f.dataset.envoi; boutons.forEach(b => { b.disabled = false; }); }
     }
+    return null;  // après le finally : un échec continue ici (V8 ne compte jamais la suite d'un catch qui rend)
   }
   const formulaireDe = (nom, z) => /** @type {HTMLFormElement|null} */ (doc.querySelector(`form[data-form="${nom}"]${z === undefined ? '' : `[data-z="${z}"]`}`));
   function viderAttente() {
