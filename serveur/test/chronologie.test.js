@@ -251,6 +251,7 @@ test('chronologie d\'un socle : sources, recherche, pages, exports, plantages, a
   // La frise d'avant : toujours là (fiche d'une demande).
   const fr = (await appel(P, 'GET', `/api/admin/socles/${ID}/frise`, undefined, ADMIN)).donnees;
   assert.ok(fr.frise.length >= 10);
+  assert.equal(fr.suite, null, 'moins de 400 éléments : rien de coupé');
 });
 
 test('chronologie : ce qui a sonné chez les propriétaires', async t => {

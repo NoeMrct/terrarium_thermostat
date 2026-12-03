@@ -256,6 +256,14 @@ serveur d'avant ignorent ce qu'il ajoute.
   (deux zones, un tapis par zone).
 
 ### Corrigé
+- **Plus de liste coupée sans le dire** : l'export des données d'un compte (droit d'accès)
+  s'arrêtait à 5 000 lignes du journal, l'export du journal d'audit à 100 000 : tout part
+  désormais. Le bilan du suivi dit combien d'alertes il y a eu (le serveur en rend 200) et
+  chaque liste de plus de 100 éléments le dit dans la console ; la recherche dans tout
+  l'historique dit combien de socles ne sont pas listés au-delà de vingt ; `/frise` rend
+  `suite` quand il y a plus de 400 éléments ; le rapport de rodage compte ses trous au-delà
+  des 50 qu'il détaille ; les redémarrages de la veille sont comptés même quand plus de
+  50 événements s'intercalent. Les durées de conservation sont réunies dans `serveur/README.md`.
 - **Firmware, commande « zone »** : une heure ou une durée énorme était repliée modulo 65536 et
   pouvait passer pour valide (66016 devenait 08:00) ; elle est refusée.
 - Serveur : les changements d'alerte d'une zone (défaut, trop chaud, dérive, retour à la

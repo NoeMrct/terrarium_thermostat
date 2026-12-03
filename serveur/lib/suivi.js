@@ -998,7 +998,8 @@ class Suivi {
         ...(total.courant.n ? { courantA: { min: total.courant.min, max: total.courant.max, moyenne: arrondi(statMoyenne(total.courant)) },
           tensionV: { min: total.tension.min, max: total.tension.max, moyenne: arrondi(statMoyenne(total.tension), 1) } } : {})
       },
-      redemarrages: total.redemarrages, plantages: total.plantages, alertes: total.alertes.slice(-200), maj: total.maj,
+      // Les 200 dernières alertes, et combien il y en a eu : la console dit quand la liste est coupée.
+      redemarrages: total.redemarrages, plantages: total.plantages, alertes: total.alertes.slice(-200), alertesTotal: total.alertes.length, maj: total.maj,
       commandes: total.commandes, journal: total.journal, notifications: total.notifications, messages: total.messages, octets: total.octets,
       seuils: S
     };

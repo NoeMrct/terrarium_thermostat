@@ -89,6 +89,7 @@ const ENTREES = [
 
 test('suivi : la liste, la page riche (tête, conseil, valeurs, courbes et survol, aujourd\'hui, bilan, fil de chaque sorte), filtres et périodes, pause, gestes, exports', async () => {
   const srv = await serveur();
+  let bilan = BILAN;
   let flux = fluxTenu();
   const flux1 = flux;
   let exportEntetes = { 'Content-Disposition': 'attachment; filename="suivi-terraS1S1S1-tout.json"' };
@@ -97,7 +98,7 @@ test('suivi : la liste, la page riche (tête, conseil, valeurs, courbes et survo
       'GET /api/admin/suivi': () => rep(200, { socles: LISTE }), 'GET /api/admin/suivi/terraS1S1S1': () => rep(200, DIRECT),
       'GET /api/admin/socles/terraS1S1S1': () => rep(200, { id: 'terraS1S1S1', acces: { actif: true }, zones: [], etatsZones: [], proprietaires: [], proprietairesDetail: [], demandes: [] }),
       'GET /api/admin/socles/terraS1S1S1/chronologie': () => rep(200, { elements: [], total: 0, suite: null }),
-      'GET /api/admin/suivi/terraS1S1S1/serie': () => rep(200, SERIE), 'GET /api/admin/suivi/terraS1S1S1/bilan': () => rep(200, BILAN),
+      'GET /api/admin/suivi/terraS1S1S1/serie': () => rep(200, SERIE), 'GET /api/admin/suivi/terraS1S1S1/bilan': () => rep(200, bilan),
       'GET /api/admin/suivi/terraS1S1S1/jours': () => rep(200, { jours: JOURS }), 'GET /api/admin/suivi/terraS1S1S1/entrees': () => rep(200, { entrees: [...ENTREES] }),
       'GET /api/admin/suivi/terraS1S1S1/flux': () => flux.reponse,
       'GET /api/admin/suivi/terraS1S1S1/export': () => rep(200, '{"entrees":[]}', exportEntetes),
@@ -129,6 +130,13 @@ test('suivi : la liste, la page riche (tête, conseil, valeurs, courbes et survo
   }
   for (const p of ['24h', '7j', '30j', '15m', '1h']) await c.cliquer(`[data-periode-suivi="${p}"]`, 150);
   for (const b of ['24h', '7j', 'tout', '30j']) await c.cliquer(`[data-bilan-suivi="${b}"]`, 120);
+  // Des listes plus longues que ce qui se montre : combien en tout, les 100 plus récents ci-dessous (alertes : le serveur en garde 200).
+  const beaucoup = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+  bilan = { ...BILAN, redemarrages: beaucoup(150, i => ({ t: ms(9000 - i), marcheS: 60 })), alertes: beaucoup(200, i => ({ t: ms(8000 - i), genre: 'derive' })), alertesTotal: 450 };
+  await c.cliquer('[data-bilan-suivi="7j"]', 150);
+  assert.ok(await jusqua(() => /Redémarrages \(150 — les 100 plus récents ci-dessous\)/.test(d()) && /Alertes du socle \(450 — les 100 plus récents ci-dessous\)/.test(d()), 2000));
+  bilan = BILAN;
+  await c.cliquer('[data-bilan-suivi="30j"]', 150);
   // Le survol des courbes, à la souris puis au clavier.
   const zone = c.$('#sv-courbe');
   zone.querySelector('svg').getBoundingClientRect = () => ({ left: 0, top: 0, width: 960, height: 300, right: 960, bottom: 300 });

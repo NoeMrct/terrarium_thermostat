@@ -410,7 +410,7 @@ class Atelier {
     const r = {
       t: this.maintenant(), debut: s.rodage.debut, fin: finS * 1000, minutes, seuils,
       couverture: arrondi(100 * Math.min(minutes, pts.length) / minutes, 1), sansDonneesMin: Math.round(sansDonneesS / 60),
-      trous: trous.slice(0, 50).map(([a, b]) => ({ de: a * 1000, a: b * 1000 })),
+      trous: trous.slice(0, 50).map(([a, b]) => ({ de: a * 1000, a: b * 1000 })), trousTotal: trous.length,   // les 50 premiers, et combien
       zones, redemarrages: compte('redemarrage'), horsLigne: compte('hors ligne'), coupures: compte('coupure'),
       rssi: rssi.length ? { min: Math.min(...rssi), moyenne: arrondi(moyenne(rssi), 0) } : null,
       memoireMin: memoire.length ? Math.min(...memoire) : null

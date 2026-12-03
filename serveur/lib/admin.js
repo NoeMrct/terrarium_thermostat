@@ -205,7 +205,8 @@ class Admin {
       if (s.maj && /echec|retour/.test(s.maj.etape || '')) pousser('maj', 'urgente', `mise à jour ${s.maj.etape} (${s.maj.version || '?'})`);
       if (!s.enLigne && !s.jamaisVu && s.proprietaires.length && s.vu && maintenant - Date.parse(s.vu) > 3600000) pousser('horsligne', 'normale', 'hors ligne depuis plus d\'une heure', s.vu);
       if (a.evenements) {
-        const reboots = a.evenements.lire(s.id, { depuis: veille, limite: 50 }).filter(e => e.type === 'redemarrage').length;
+        // Borné par la veille : 50 lignes ne suffisaient pas quand d'autres événements s'intercalent.
+        const reboots = a.evenements.lire(s.id, { depuis: veille, limite: 10000 }).filter(e => e.type === 'redemarrage').length;
         if (reboots >= 3) pousser('redemarrages', 'normale', `${reboots} redémarrages en 24 h`);
       }
       if (s.plantage) pousser('plantage', 'normale', 'un plantage attend d\'être lu (coredump)');
@@ -376,7 +377,7 @@ class Admin {
   }
 
   // La frise d'avant (fiche d'une demande, scripts) : les 400 lignes les plus récentes.
-  frise(id) { return this.chronologie(id, { limite: 400 }).elements; }
+  frise(id) { return this.chronologie(id, { limite: 400 }); }
 
   // Les plantages lus au socle (cinq au plus) : chacun entre une fois à sa
   // chronologie, daté du dernier signe de vie, pour qu'aucun ne se perde
@@ -522,7 +523,8 @@ class Admin {
           return a.json(res, 202, t);
         }
       }
-      if (mS[2] === '/frise' && methode === 'GET') return a.json(res, 200, { id, frise: this.frise(id), acces: a.support ? a.support.vueAcces(id) : null });
+      // Les 400 plus récents, et « suite » s'il y en a d'autres (la chronologie les donne tous).
+      if (mS[2] === '/frise' && methode === 'GET') { const f = this.frise(id); return a.json(res, 200, { id, frise: f.elements, suite: f.suite, acces: a.support ? a.support.vueAcces(id) : null }); }
       if (mS[2] === '/chronologie' && methode === 'GET') {
         const o = this.optionsChrono(url);
         if (o.curseur && !CURSEUR.test(o.curseur)) return a.erreur(res, 400, 'avant : « <instant ISO>~<n> », tel que rendu dans « suite »');
@@ -667,7 +669,7 @@ class Admin {
       if (quoi === '/export' && methode === 'GET') {
         // Droit d'accès (RGPD, art. 15) exercé auprès de l'exploitant : le compte,
         // et ce que le journal dit de lui — sans nommer les membres de l'équipe.
-        const journal = a.audit.lire({ limite: 5000, filtre: this.filtreCompte(u.login) })
+        const journal = a.audit.lire({ limite: Infinity, filtre: this.filtreCompte(u.login) })   // tout : c'est un droit d'accès
           .map(e => ({ quand: e.t, par: e.qui === 'titulaire' ? 'titulaire' : 'exploitant', action: e.action, cible: e.cible, details: e.details }));
         this.noter(qui, 'compte.export', ref, null);
         res.setHeader('Content-Disposition', 'attachment; filename="terrariums-compte.json"');
@@ -724,7 +726,7 @@ class Admin {
       const fc = compte ? this.filtreCompte(compte) : null;
       const filtre = cible || fc ? (e => (!cible || e.cible === cible) && (!fc || fc(e))) : null;
       if (chemin === '/api/admin/audit/export') {
-        const lignes = a.audit.lire({ limite: 100000, filtre }).reverse();
+        const lignes = a.audit.lire({ limite: Infinity, filtre }).reverse();
         this.noter(qui, 'audit.export', cible || (compte ? refCompte(compte) : null), { lignes: lignes.length });
         res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store',
           'Content-Disposition': 'attachment; filename="terrariums-audit.ndjson"' });

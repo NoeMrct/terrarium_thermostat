@@ -574,7 +574,29 @@ donnees/
   suivi/<id>/AAAA-MM-JJ.resume.json statistiques du jour
 ```
 
-Sauvegarde : copier le dossier. Tout est du texte.
+Sauvegarde : copier le dossier. Tout est du texte. Sur la machine de production,
+`deploiement/machine/sauvegarder.sh` le fait chaque nuit (voir son en-tête).
+
+### Durées de conservation
+
+Chaque purge passe toutes les six heures ; les tests (`taches-periodiques.test.js`,
+`historique.test.js`, `suivi.test.js`, `sauvegarde.test.js`) vérifient qu'elles tiennent.
+
+| Donnée | Gardée | |
+|---|---|---|
+| Historique à la minute | 400 jours | `RETENTION_JOURS` |
+| Événements, commandes, chronologie | 400 jours | `RETENTION_JOURS` |
+| Suivi complet d'un socle | 400 jours | `SUIVI_JOURS` ; effacé si le suivi est retiré avec ses données |
+| Photo horaire de la flotte | 400 jours | `RETENTION_JOURS` |
+| Journal d'audit | 12 mois | chaîné |
+| Rapports de diagnostic | 1 an | effacés avec le compte |
+| Sessions | 30 jours sans usage | prolongées à l'usage |
+| Invitations de partage | 48 heures | |
+| Accès support | jusqu'à leur échéance | 7 jours au plus |
+| Coffre des secrets d'un socle | jusqu'à l'expédition chez un client | gardés pour un prototype si l'atelier le demande |
+| Dossier de fabrication | sans limite | traçabilité du produit |
+| Demandes au support, messages, notes | **sans limite** | durée à décider (une fois la demande résolue) |
+| Sauvegardes (machine) | état 14 jours, jours 400 jours | bucket : 30 et 400 jours (cycle de vie) |
 
 ## Tests
 

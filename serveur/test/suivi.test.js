@@ -269,6 +269,7 @@ test('suivi : enregistrement, statistiques du jour, relecture, bilan', async () 
   assert.equal(b.zones[0].energieWh, Math.round((30 + 10) / 60 * 20), 'énergie estimée : quarante minutes de chauffe d\'un tapis de 20 W');
   assert.equal(b.systeme.courantA.max, 1.62);
   assert.equal(b.seuils.bande1, 95, 'les seuils appliqués sont rendus avec le bilan');
+  assert.equal(b.alertesTotal, b.alertes.length, 'moins de 200 alertes : toutes rendues');
   assert.equal(b.zones[0].depassementMax, 1.8);
   assert.equal(b.zones[1].defauts.length, 1);
   assert.equal(b.redemarrages.length, 1);

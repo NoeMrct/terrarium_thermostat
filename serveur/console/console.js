@@ -513,7 +513,8 @@
     const socles = Object.entries(r.parSocle).sort((a, b) => b[1] - a[1]);
     remplir($('#resume-recherche'), r.total ? `${nombre(r.total)} ligne(s) dans ${nombre(socles.length)} socle(s)${r.total > r.resultats.length ? ` — les ${nombre(r.resultats.length)} plus récentes ci-dessous` : ''}.` : 'Rien trouvé.');
     remplir($('#resultats-recherche'), r.total ? [
-      h('p', { class: 'aide' }, socles.slice(0, 20).map(([id, n], i) => [i ? ' · ' : '', lienSocle(id), ` (${nombre(n)})`])),
+      h('p', { class: 'aide' }, socles.slice(0, 20).map(([id, n], i) => [i ? ' · ' : '', lienSocle(id), ` (${nombre(n)})`]),
+        socles.length > 20 ? ` · et ${nombre(socles.length - 20)} autre(s) socle(s)` : null),
       frise(r.resultats.map(e => ({ ...e, socleLie: e.socle })), true)] : []);
   }
 
@@ -1249,8 +1250,13 @@
     if (!b) { vider(el); return; }
     const ton = { bon: 'ok', 'à revoir': 'ko', incomplet: 'warn', 'aucune donnée': 'neutre' }[b.verdict] || 'neutre';
     const instant = t => date(new Date(t).toISOString());
-    const liste = (titre_, elements, rendre) => (elements && elements.length ? h('details', {}, h('summary', { texte: `${titre_} (${elements.length})` }),
-      h('ul', { class: 'liste-simple' }, elements.slice(-100).reverse().map(x => h('li', {}, rendre(x))))) : null);
+    // Les 100 plus récents de chaque liste, et combien il y en a en tout (le serveur peut en avoir gardé moins qu'il n'en a vu).
+    const liste = (titre_, elements, rendre, total = elements && elements.length) => {
+      if (!elements || !elements.length) return null;
+      const montres = Math.min(elements.length, 100);
+      return h('details', {}, h('summary', { texte: `${titre_} (${nombre(total)}${total > montres ? ` — les ${nombre(montres)} plus récents ci-dessous` : ''})` }),
+        h('ul', { class: 'liste-simple' }, elements.slice(-100).reverse().map(x => h('li', {}, rendre(x)))));
+    };
     remplir(el,
       h('p', {}, badge(`Verdict : ${b.verdict}`, ton), ' ',
         h('span', { class: 'discret', texte: b.jours ? `${b.jours} jour${b.jours > 1 ? 's' : ''} de données, du ${b.de} au ${b.a}${b.echecs ? ` · ${b.echecs} contrôle${b.echecs > 1 ? 's' : ''} hors seuil` : ''}` : 'rien sur cette période' })),
@@ -1266,7 +1272,7 @@
       liste('Redémarrages', b.redemarrages, x => [h('span', { texte: `${instant(x.t)} — ${x.raison || 'raison inconnue'}${x.version ? ` · ${x.version}` : ''}` }), h('span', { texte: `après ${duree(x.marcheS)}` })]),
       liste('Défauts de zone', (b.zones || []).flatMap(z => z.defauts.map(dz => ({ ...dz, zone: z.zone }))).sort((x, y) => x.t - y.t),
         x => [h('span', { texte: `${instant(x.t)} — zone ${x.zone} : ${x.libelle}` }), h('span', { texte: x.fin ? `${duree((x.fin - x.t) / 1000)}` : 'en cours' })]),
-      liste('Alertes du socle', b.alertes, x => [h('span', { texte: `${instant(x.t)} — ${x.texte || x.genre}` }), h('span', { texte: x.zone ? `zone ${x.zone}` : '' })]),
+      liste('Alertes du socle', b.alertes, x => [h('span', { texte: `${instant(x.t)} — ${x.texte || x.genre}` }), h('span', { texte: x.zone ? `zone ${x.zone}` : '' })], b.alertesTotal),
       liste('Mises à jour', b.maj, x => [h('span', { texte: `${instant(x.t)} — ${x.etape}${x.version ? ` · ${x.version}` : ''}` }), h('span', { texte: x.detail || '' })]),
       sv.jours.length ? h('details', { open: sv.jours.length <= 10 }, h('summary', { texte: `Jour par jour (${sv.jours.length})` }),
         defilant('Statistiques par jour', h('table', { class: 'table-console' },

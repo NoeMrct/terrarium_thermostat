@@ -92,6 +92,12 @@ test('recherche dans tout l\'historique : vide, source seule, plus de résultats
   assert.ok(c.requetes.some(r => r.cle === 'GET /api/admin/recherche' && /sources=/.test(r.url) && !/[?&]q=/.test(r.url)));
   assert.match(c.texte('#resume-recherche'), /5 ligne\(s\) dans 2 socle\(s\) — les 2 plus récentes ci-dessous/);
   assert.match(c.texte('#resultats-recherche'), /terraA1A1A1 \(3\) · terraB2B2B2 \(2\)/);
+  assert.ok(!/autre\(s\) socle/.test(c.texte('#resultats-recherche')));
+  // Plus de vingt socles : les vingt où l'on trouve le plus, et combien d'autres.
+  const parSocle = Object.fromEntries(Array.from({ length: 23 }, (_, i) => [`terra${String(i).padStart(6, '0')}`, 30 - i]));
+  reponse = { total: 600, parSocle, resultats };
+  await c.soumettre('#form-recherche', 120);
+  assert.match(c.texte('#resultats-recherche'), /terra000019 \(11\) · et 3 autre\(s\) socle\(s\)/);
   reponse = { total: 0, parSocle: {}, resultats: [] };
   c.$('#r-q').value = 'introuvable';
   await c.soumettre('#form-recherche', 120);
