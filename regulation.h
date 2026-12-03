@@ -192,8 +192,8 @@ private:
   uint32_t m_debutMs = 0;
   float m_cible = 0, m_debutPhase = 0, m_duree = 0, m_energie = 0;
   float m_baseA = 0, m_baseC = 0, m_repMax = 0, m_tRepMax = 0;
-  float m_t[NMAX], m_y[NMAX], m_u[NMAX], m_g[NMAX];
-  bool m_garde[NMAX];
+  float m_t[NMAX] = {}, m_y[NMAX] = {}, m_u[NMAX] = {}, m_g[NMAX] = {};
+  bool m_garde[NMAX] = {};
   bool m_saute = false;  // en SUIVI, buffer presque plein : une mesure sur deux
   bool m_aProvisoire = false;
   float m_provGain = 0, m_provRetard = 0;

@@ -451,7 +451,7 @@ private:
   // Pendant l'écoute d'une montée (SUIVI), la régulation chauffe avec un modèle
   // prudent (sonde supposée la plus lente) ; celui d'avant revient si rien
   // n'est appris.
-  ModelePlaque m_modeleAvant;
+  ModelePlaque m_modeleAvant = {};
   bool m_modelePrudent = false;
   bool m_soleilActif = false;
   uint16_t m_lever = 8 * 60, m_coucher = 20 * 60;
