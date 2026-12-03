@@ -18,3 +18,4 @@ page qui remplace l'ancienne.
 | [0009](0009-serveur-optionnel.md) | Un serveur auto-hébergé en option, jamais obligatoire |
 | [0010](0010-repartitionnement.md) | Repartitionnement : 1,69 Mo par image, 512 Ko de fichiers (remplace 0005) |
 | [0011](0011-mises-a-jour-automatiques.md) | Mises à jour automatiques signées, la nuit, en déploiement progressif (remplace en partie 0008) |
+| [0012](0012-regulation-par-modele.md) | Régulation par modèle de la plaque : 95 % du temps à ±0,5 °C, 1 °C de dépassement au plus, vérifiés par un banc |

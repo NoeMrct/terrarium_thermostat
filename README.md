@@ -224,16 +224,18 @@ corrige l'écart :
 offset 1 -0.4      si la sonde lit 0,4 °C de trop
 ```
 
-## Étape 9 — Calibrer la régulation (facultatif mais recommandé)
+## Étape 9 — La régulation apprend sa plaque (rien à faire)
 
-Une fois le terrarium en place et stabilisé :
+À la première montée en température, chaque zone apprend sa plaque toute seule :
+quelques impulsions de chauffe dosées (environ cinq minutes), dont elle tire la
+vitesse de chauffe du tapis et le retard de la sonde. Le résultat est gardé en
+mémoire ; `plaque 1` le montre. Après un changement de tapis ou de substrat :
 
 ```
-autotune 1
+apprendre 1
 ```
 
-La zone va volontairement osciller pendant une heure environ, puis le thermostat
-en déduit ses propres réglages de régulation. Voir la section 5 pour ce qui se
+(`autotune 1`, le nom d'avant, marche toujours.) Voir la section 5 pour ce qui se
 passe réellement.
 
 ---
@@ -247,8 +249,8 @@ monté et réglé :
 
 - **Vue** : températures en direct, état de chauffe, courbes sur 6 h à 14 jours,
   export CSV.
-- **Réglages** : consignes et horaires des zones, rampe, bande, coupure max,
-  calibration, autotune ; confort, rapport et prix du kWh, jour et nuit au
+- **Réglages** : consignes et horaires des zones, rampe, coupure max,
+  calibration, apprentissage de la plaque ; confort, rapport et prix du kWh, jour et nuit au
   soleil, priorité, cyclage saisonnier.
 - **Réseau** : Wi-Fi de la maison (et de secours), accès à la page, code
   d'appairage, mises à jour automatiques.
@@ -257,7 +259,7 @@ monté et réglé :
 
 `http://terraXXXXXX.local/#technique` — la page complète, pour l'équipe
 (atelier, service après-vente) : en plus, sondes et essais de chauffe,
-alimentation, seuils de surveillance et gain intégral, URL d'alertes, MQTT,
+alimentation, seuils de surveillance, URL d'alertes, MQTT,
 fuseau horaire et NTP, mots de passe OTA et du point d'accès, firmware par
 fichier ou depuis GitHub, sauvegarde de la configuration, détails de santé
 (mémoire, plantage) et l'onglet **Journal**. Ce n'est pas une barrière — le mot
@@ -413,7 +415,7 @@ redémarrages.
 - **Application web installable** (`app/`) qui parle directement au broker :
   liste des socles, températures en direct, réglages complets d'une zone,
   courbes, statistiques 24 h, alimentation et cyclage saisonnier, entretien,
-  autotune. Elle prévient par notification quand un défaut apparaît, tant
+  apprentissage de la plaque. Elle prévient par notification quand un défaut apparaît, tant
   qu'elle est ouverte. Aucun serveur intermédiaire à héberger.
 - **Prometheus** sur `/metrics` si tu préfères Grafana.
 
@@ -439,7 +441,7 @@ vérifiée si le socle l'exige, progression publiée sur MQTT.
 Et, quand le socle exige des images signées, **il s'installe seul** les
 nouvelles versions la nuit (mises à jour automatiques, activées d'origine,
 coupables et reportables) : manifeste lu chaque jour sur la dernière release,
-annonce avant, jamais pendant un défaut, un autotune, un essai, un entretien
+annonce avant, jamais pendant un défaut, un apprentissage de la plaque, un essai, un entretien
 ou un accès support, déploiement progressif sur quelques jours. Aucun chemin
 distant ne revient à une version plus ancienne (anti-retour), même signée.
 
@@ -449,13 +451,19 @@ suivant, le socle revient à la version précédente et le dit (journal, alerte,
 interface, application). Au premier flashage sans IDE : la page Atelier du
 site, par USB depuis Chrome.
 
-## Écran qui se met en veille
+## L'écran, le jour et la nuit
 
-Ces dalles marquent quand elles affichent la même image en permanence. L'écran
-s'éteint au bout de dix minutes (`ecran 10`, `ecran 0` pour ne jamais
-l'éteindre), et se rallume tout seul dès qu'un défaut apparaît ou qu'une
-commande est tapée. Il affiche aussi le temps restant avant la prochaine
-transition jour/nuit.
+Le jour, l'écran reste allumé. Ces dalles marquent quand la même image reste au
+même endroit à pleine luminosité : la luminosité baisse donc une minute après le
+dernier appui (pleine pendant une alerte), et tout le dessin glisse d'un pixel
+toutes les trois minutes. La nuit, c'est le réglage « Écran la nuit » qui
+décide (`ecran nuit attenue|normal|eteint`) : atténué par défaut, ou éteint une
+minute après le dernier appui — il se rallume seul au matin. Un défaut ou un
+appui sur BOOT le rallument toujours. Une veille de jour reste possible
+(`ecran 10` : dix minutes sans appui), mais elle est coupée d'origine
+(`ecran 0`) ; un socle mis à jour depuis une version plus ancienne la perd
+aussi. L'écran affiche aussi le temps restant avant la prochaine transition
+jour/nuit.
 
 ## Application installable
 
@@ -471,80 +479,71 @@ Cette section explique les mécanismes, sans jargon.
 ## Le thermostat n'est pas un simple « on/off »
 
 Un thermostat basique fait : trop froid → j'allume, trop chaud → j'éteins. Ça
-marche, mais la température oscille en permanence autour de la consigne, et le
-tapis passe son temps à démarrer et s'arrêter.
+marche, mais la température oscille en permanence autour de la consigne. Ici,
+l'exigence est chiffrée : **95 % du temps à ±0,5 °C de la consigne, et jamais
+plus de 1 °C au-dessus**. Le banc de précision (`make precision`, section 10)
+la vérifie sur des centaines de terrariums simulés à chaque modification.
 
-Ici chaque zone produit un **pourcentage de temps de chauffe** entre 0 et 100 %.
-C'est le principe du **régulateur PI**, qui additionne deux idées :
+La difficulté, c'est la **sonde en retard** : posée sous le substrat, elle ne
+voit la chaleur du tapis qu'avec trente secondes à trois minutes de décalage.
+Un régulateur qui ne regarde que la sonde chauffe encore alors que la plaque
+est déjà assez chaude, et dépasse. D'où une **régulation par modèle** :
 
-- **P comme proportionnel** : plus on est loin de la consigne, plus on demande.
-  À 2 °C sous la cible, on demande 100 %. À 1 °C, 50 %. À 0,2 °C, 10 %. Cette
-  largeur de 2 °C s'appelle la *bande proportionnelle*.
-- **I comme intégral** : le proportionnel seul se stabilise toujours un peu en
-  dessous de la cible, parce qu'il faut bien un petit écart pour demander la
-  chaleur qui compense les pertes. L'intégral corrige ça : il accumule
-  lentement l'écart restant et rattrape ce dernier demi-degré.
+- **Le modèle de la plaque** : à pleine puissance, la plaque gagne tant de
+  degrés par seconde (le *gain*), et la sonde la suit avec un *retard*. Ces deux
+  nombres sont appris sur chaque socle (voir plus bas).
+- **Un estimateur** (filtre de Kalman) tient à jour, à chaque mesure, la
+  température de la plaque *en avance sur la sonde*, et ce qui la refroidit en
+  ce moment (pièce, substrat, porte ouverte). Une lecture aberrante est écartée.
+- **Une trajectoire d'approche** : la plaque ne vise pas la consigne d'un coup,
+  elle suit une courbe qui ralentit à l'arrivée, aussi vite que le tapis le
+  permet. La rampe du matin et du soir devient une consigne qui avance doucement.
+- **La commande** : la chauffe qui tient la plaque sur sa trajectoire, compte
+  tenu des pertes estimées, plus une correction lente (l'intégrale) qui rattrape
+  le dernier dixième de degré. L'intégrale ne travaille qu'une fois la zone
+  arrivée, et s'arrête quand la chauffe ne peut plus suivre (tapis à fond, ou
+  alimentation partagée) : elle ne gonfle jamais pour rien.
+- **Un garde-fou** : dès que la plaque estimée passe de 0,4 °C au-dessus de la
+  consigne, le tapis est coupé.
 
-**Le piège de l'intégral**, évité ici : si la zone ne peut physiquement pas
-atteindre sa consigne (pièce trop froide), l'intégral gonflerait indéfiniment et
-mettrait des heures à redescendre ensuite. Le code arrête donc de l'accumuler
-dès que la demande est déjà saturée à 100 %.
+La chauffe est dosée par **périodes de deux secondes** : à 30 %, le tapis est
+alimenté 0,6 s par période. Chaque impulsion a son heure de fin, tenue par une
+minuterie : même si la boucle est retenue (réseau, écriture en flash), le tapis
+est coupé à l'heure.
 
-**Le point de fonctionnement appris** : le thermostat retient en permanence le
-pourcentage de chauffe dont il a besoin à l'équilibre. Après un défaut ou un
-changement de consigne, il repart directement à ce niveau au lieu de laisser
-l'intégral tout reconstruire de zéro.
+## Le partage de l'alimentation entre les zones
 
-## Le partage du temps entre les zones
+Avec la petite alimentation d'origine, un seul tapis peut chauffer à la fois.
+Quand les deux zones demandent plus que ce qui est disponible, chacune reçoit
+d'abord **ce qu'il lui faut pour tenir sa consigne** (la part de chauffe qui
+compense ses pertes) ; le reste va aux montées, de façon que les deux zones
+manquent de la même chose — en degrés, pas en pourcentage. Une zone prioritaire
+(`priorite 1`) compte double. Une zone qui apprend sa plaque garde ses
+impulsions telles quelles. Chaque zone a son tapis.
 
-Chaque zone demande un pourcentage. Il faut donc distribuer les créneaux de
-30 secondes en respectant ces proportions. Le mécanisme est un **système de
-crédits**, comme une monnaie :
+## L'apprentissage de la plaque
 
-1. À chaque créneau, chaque zone **gagne** `sa demande × 30 secondes` de crédit.
-   Une zone à 100 % gagne 30 s, une zone à 30 % en gagne 9.
-2. Le créneau va à la zone qui a **le plus gros crédit**, et elle le **paie**
-   30 s.
-3. Le crédit est plafonné, pour qu'une zone longtemps inactive n'accapare pas le
-   chauffage ensuite.
+Le gain et le retard dépendent du terrarium : la puissance du tapis, l'épaisseur
+du substrat, l'endroit exact de la sonde. Impossible à deviner à l'avance, alors
+chaque zone les mesure :
 
-Résultat : une zone à 30 % obtient environ un créneau sur trois, deux zones à
-100 % alternent, et personne n'est jamais oublié.
+1. Depuis une plaque au repos, avec au moins 2 °C de marge sous la consigne
+   (démarrage à froid, montée du matin), elle observe 30 secondes sans chauffer.
+2. Elle envoie des **impulsions de chauffe dosées**, assez fortes pour se voir
+   sur la sonde, jamais assez pour dépasser la consigne.
+3. Elle ajuste la réponse de la sonde sur un modèle (gain, retard), écarte les
+   lectures aberrantes, et ne garde le résultat que s'il est net : l'amplitude
+   vue doit dépasser largement le bruit de la sonde.
+4. Plaque lourde, impulsions invisibles : elle **écoute la montée** sous la
+   régulation ordinaire, avec un modèle prudent, et apprend dessus.
 
-**À l'intérieur d'une zone**, ses deux tapis se relaient en privilégiant celui
-qui a le plus longtemps reposé : la chaleur se répartit au lieu de se concentrer
-sur un seul point.
-
-## L'autotune : trouver les bons réglages tout seul
-
-La bande proportionnelle idéale dépend de ton terrarium : son volume, son
-isolation, la puissance du tapis, l'endroit exact où est la sonde. Impossible à
-deviner à l'avance.
-
-La méthode utilisée s'appelle **l'essai par relais** (Åström-Hägglund). L'idée
-est astucieuse : au lieu d'essayer de calculer, on **fait délibérément osciller**
-le système et on regarde comment il réagit.
-
-1. On chauffe à fond jusqu'à dépasser la consigne, puis on coupe jusqu'à passer
-   dessous, en boucle.
-2. On mesure deux choses : **de combien** ça oscille (l'amplitude) et **combien
-   de temps** dure un aller-retour (la période).
-3. Un système qui réagit fort et vite est nerveux : il lui faut une bande large.
-   Un système mou et lent supporte une bande étroite. Les formules classiques de
-   Ziegler-Nichols traduisent l'amplitude et la période en réglages.
-
-**Deux précautions** prises ici :
-
-- Le relais ne bascule qu'après un écart franc de 0,3 °C. Sans ça il
-  commuterait sur le bruit de mesure de la sonde (qui a une résolution de
-  0,0625 °C) et identifierait des réglages absurdes — c'est un piège dans lequel
-  la première version tombait, la simulation l'a révélé.
-- La zone en autotune passe **prioritaire** sur les créneaux de chauffe. Sinon
-  son « à fond » ne serait qu'un demi-régime et la mesure serait faussée.
-
-L'autotune est abandonné automatiquement s'il s'approche du seuil de sécurité,
-s'il dépasse deux heures, ou si l'oscillation obtenue est trop faible pour être
-exploitable.
+Le modèle appris est gardé en mémoire (il survit aux redémarrages et aux mises à
+jour). Tant qu'une plaque n'est pas apprise, la zone attend sans chauffer de
+pouvoir l'apprendre — 45 minutes au plus, puis elle se chauffe avec le modèle du
+prototype. Pendant l'apprentissage, les sondes des autres zones sont surveillées :
+si c'est l'autre zone qui monte, les sondes sont inversées, et les deux zones
+passent en défaut. `apprendre 1` relance un apprentissage (nouveau tapis,
+nouveau substrat), `plaque 1 oublier` efface la plaque apprise.
 
 ## Reconnaître une sonde en panne
 
@@ -742,7 +741,7 @@ sont dans des zones de mémoire que le téléversement ne touche pas.
 | `entretien-defaut <min>` | Durée d'entretien proposée par défaut |
 | `alim <A> [W] [V]` | Puissance disponible → zones simultanées |
 | `saison <°C> <jours> [plateau] [remontée]` | Cyclage saisonnier (`saison off`) |
-| `ecran <minutes>` | Veille de l'afficheur (0 = jamais) |
+| `ecran <minutes>` | Veille de l'afficheur sans appui, le jour aussi (0 = jamais, d'origine) |
 | `ecran nuit <attenue\|normal\|eteint>` | L'afficheur la nuit |
 | `led <on\|off>` | LED d'état de la carte |
 | `scan` | Relit le bus et liste les sondes, avec la zone de chacune |
@@ -761,15 +760,15 @@ sont dans des zones de mémoire que le téléversement ne touche pas.
 | `nuit 1 26` | Consigne de nuit |
 | `heures 1 08:00 20:00` | Début du jour, début de la nuit |
 | `rampe 1 45` | Durée de la transition, en minutes |
-| `bande 1 2.0` | Bande proportionnelle |
-| `ki 1 0.0006` | Gain intégral |
 | `max 1 40` | Seuil de coupure absolue |
 | `offset 1 -0.4` | Calibration de la sonde |
 | `derive 1 3 15` | Seuil d'alerte de dérive, et délai |
 | `sanseffet 1 20 0.3` | Alerte de chauffe sans effet : délai, hausse attendue |
 | `chute 1 2 300` | Chute brutale : seuil en °C et fenêtre d'observation en s |
-| `autotune 1` | Lancer la calibration automatique |
-| `stop-autotune 1` | L'interrompre |
+| `plaque 1` | La plaque apprise : vitesse de chauffe, retard de la sonde, chauffe qui tient la consigne |
+| `plaque 1 oublier` | L'effacer : elle sera réapprise à la prochaine montée en température |
+| `apprendre 1` | Réapprendre la plaque maintenant (`autotune 1` marche toujours) |
+| `apprendre 1 stop` | L'interrompre (`stop-autotune 1`) |
 | `lier 0 1` | Associer la sonde n°0 à la zone 1 |
 | `wifi SSID motdepasse` | Identifiants réseau — essayés tout de suite, enregistrés si le réseau répond ; `wifi off` les oublie (point d'accès de configuration au démarrage suivant) |
 | `wifi2 SSID [motdepasse]` | Réseau de secours, essayé en alternance (`wifi2 off`) |
@@ -799,10 +798,10 @@ sont dans des zones de mémoire que le téléversement ne touche pas.
 | `/api/journal` | GET / DELETE | Lire ou vider le journal |
 | `/api/sondes` | GET / POST | Lister ou associer les sondes |
 | `/api/config` | POST | Modifier une zone (tous les réglages, seuils de chute compris) |
-| `/api/globaux` | GET / POST | Alimentation, entretien, veille de l'écran, cyclage saisonnier |
+| `/api/globaux` | GET / POST | Alimentation, entretien, écran (veille de jour, nuit), cyclage saisonnier |
 | `/api/reseau` | GET / POST | Configuration réseau |
 | `/api/reset` | POST | Lever les défauts |
-| `/api/autotune?z=0` | POST / DELETE | Lancer ou interrompre un autotune |
+| `/api/autotune?z=0` | POST / DELETE | Lancer ou interrompre l'apprentissage de la plaque |
 | `/api/stats` | GET | Statistiques 24 h, énergie, compteurs de défauts |
 | `/api/maintenance?minutes=10` | POST | Coupure temporaire |
 | `/api/redemarrer` | POST | Redémarrer l'appareil |
@@ -862,7 +861,10 @@ les exerce :
 ```
 cd sim
 make test              tous les bancs d'essai
-make regulation        scénarios de régulation sur un modèle thermique
+make regulation        scénarios de régulation sur un modèle thermique, et le module seul
+make precision         l'exigence : 95 % du temps à ±0,5 °C, 1 °C de dépassement au plus,
+                       sur 100 terrariums tirés au hasard, puis 40 sous bruit, lectures
+                       parasites et boucle retenue (./banc-precision --mc 500 pour plus)
 make anneau            l'anneau d'historique, toutes combinaisons capacité × remplissage
 make format            échappement JSON et horaires, cas piégeux compris
 make qr                l'encodeur QR, relu par un décodeur indépendant
@@ -890,16 +892,30 @@ node test-application.js    l'application réelle, de bout en bout
 ```
 
 Scénarios de régulation : stabilisation, deux zones en demande simultanée,
-partage proportionnel, sonde débranchée, sonde figée, valeur 85 °C parasite,
+partage de l'alimentation, sonde débranchée, sonde figée, valeur 85 °C parasite,
 tapis grillé, tapis mort dès le départ, surchauffe externe, cycle jour/nuit,
-autotune, réglages corrompus, exclusion mutuelle, autotune en concurrence, repos
-du tapis après défaut, limite de puissance relevée, mode entretien, chute
-brutale, cyclage saisonnier.
+apprentissage de la plaque (légère, lourde, sonde lente ou bruitée, tapis mort,
+sondes inversées), réglages corrompus, exclusion mutuelle, repos du tapis après
+défaut, limite de puissance relevée, mode entretien, chute brutale, cyclage
+saisonnier.
+
+Le banc de précision (`sim/precision.cpp`, `sim/plante.h`) tire au hasard des
+terrariums — tapis de 14 à 28 W, plaques de 25 à 500 J/K, avec ou sans substrat,
+pertes de 0,03 à 0,4 W/K, sonde en retard de 6 à 120 s, pièce de 14 à 24 °C —
+et les fait vivre de six heures à deux jours : démarrage à froid, nuits et
+matins, changements de consigne, porte ouverte, animal sur la plaque, les deux
+zones sur une alimentation qui ne fait chauffer qu'un tapis à la fois. Les
+montées et les descentes de
+consigne ne comptent pas tant que la zone n'y est pas, ni le temps où la pièce
+chauffe à sa place ou où le tapis est à fond sans y suffire : ce sont les mêmes
+règles que le bilan du Suivi et le rodage de l'Atelier.
 
 **Ce banc a trouvé de vrais défauts** : le faux positif « sonde figée » sur une
 zone à l'équilibre, l'alerte de dérive qui arrivait après la coupure au lieu de
-la précéder, et l'autotune qui identifiait des réglages absurdes en commutant sur
-le bruit de la sonde.
+la précéder, l'ancien autotune par relais qui identifiait des réglages absurdes
+en commutant sur le bruit de la sonde, et, pour la régulation par modèle, une
+plaque légère qui dépassait quand l'animal la quittait (d'où le garde-fou de
+0,4 °C) et une intégrale qui gonflait quand l'alimentation était partagée.
 
 Il ne couvre en revanche **rien de ce qui touche au matériel** (sondes réelles,
 WiFi, écran, système de fichiers) : ces parties sont compilées, relues, mais
@@ -984,7 +1000,8 @@ l'écriture réelle en flash. Ces parties sont relues et compilées, pas exercé
 | « hote non autorise » à la mise à jour | Seules les releases du dépôt sont acceptées (`MAJ_ORIGINES_AUTORISEES`) ; un fork adapte `config.h` |
 | L'appareil redémarre tout seul | Consulter le journal : la cause du redémarrage y est écrite |
 | Les alertes n'arrivent pas | Vérifier l'URL ; le journal indique les abandons après 8 tentatives |
-| L'autotune échoue | Terrarium pas encore stabilisé, ou tapis trop faible pour faire osciller |
+| L'apprentissage de la plaque échoue | Sonde loin du tapis, ou qui bouge pendant les impulsions ; la zone garde son modèle et réessaie à la prochaine montée (`apprendre 1` pour le relancer) |
+| La zone ne chauffe pas tout de suite au premier démarrage | Plaque pas encore apprise et pas de marge sous la consigne : elle attend 45 min au plus de pouvoir l'apprendre (`plaque 1`) |
 
 ---
 
@@ -1036,7 +1053,8 @@ défaut.
 | Fichier | Rôle |
 |---|---|
 | `terrarium_thermostat.ino` | Assemble les modules, boucle principale, pilotage des sorties |
-| `controle.h` / `.cpp` | Le cerveau : régulation, ordonnanceur, diagnostics, autotune. Sans dépendance Arduino |
+| `controle.h` / `.cpp` | Le cerveau : zones, partage de l'alimentation, diagnostics, apprentissage de la plaque. Sans dépendance Arduino |
+| `regulation.h` / `.cpp` | La régulation par modèle : estimateur de la plaque, trajectoire d'approche, commande, apprentissage par impulsions. Sans dépendance Arduino |
 | `anneau.h` / `.cpp` | Index du journal circulaire d'historique. Sans dépendance Arduino, donc testable sur PC |
 | `format.h` / `.cpp` | Échappement JSON et horaires, partagés par le web, la console et MQTT. Idem |
 | `reglages.h` / `.cpp` | Les structures de réglages et leur validation, sans dépendance Arduino : décalages figés, relecture tolérante d'une version à l'autre |

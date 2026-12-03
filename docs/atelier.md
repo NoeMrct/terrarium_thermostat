@@ -23,7 +23,7 @@ Elle s'ouvre dans **Chrome ou Edge, sur un ordinateur** : il faut le port série
 | Liaison : **broker de l'atelier** | Le socle se rode sur votre broker (HiveMQ, Mosquitto…). À l'expédition, l'atelier peut lui faire oublier ce broker (`mqtt off`, identifiants compris) : l'acheteur réglera le sien. |
 | Liaison : **aucune** | Sans broker : les sondes, l'essai de chauffe et le rodage se font sur la page locale du socle en mode technique (`http://terraXXXXXX.local/#technique`, lien donné par l'atelier), et l'opérateur les valide dans l'atelier. |
 | Durée du rodage | 24 h par défaut, de 1 à 168 h. |
-| Seuils du rodage | Relié au serveur, le rodage se juge aussi sur les mesures qu'il garde à la minute : consigne tenue à **±1 °C au moins 90 %** du temps (une fois atteinte), **dépassement de 1,5 °C** au plus, consigne **atteinte en 90 min** au plus, mesures reçues sur **95 %** du rodage. Gardés dans la fiche au lancement du rodage. |
+| Seuils du rodage | Relié au serveur, le rodage se juge aussi sur les mesures qu'il garde à la minute : consigne tenue à **±0,5 °C au moins 95 %** du temps, **dépassement de 1 °C** au plus (l'exigence du banc de précision ; montées, descentes, plus chaude sans chauffer et tapis à fond mis à part, comme au banc), consigne **atteinte en 90 min** au plus, mesures reçues sur **95 %** du rodage. Gardés dans la fiche au lancement du rodage. Un poste qui gardait les anciens seuils par défaut (±1 °C, 90 %, 1,5 °C) passe à ceux-ci ; des seuils choisis autrement restent. |
 | Suivi rapproché pendant le rodage | Coché d'office (firmware 3.6) : un relevé complet toutes les 5 s, que le serveur garde (console, onglet Suivi) ; coupé au verdict. |
 | Étiquette | Marque et produit imprimés en tête, adresse d'aide courte, largeur du rouleau (62 mm par défaut) ou feuille A4, nombre d'exemplaires (deux : sous le socle et sur la boîte). La plaque signalétique (fabricant, adresse, alimentation, numéro de série) s'imprime en plus quand le fabricant et son adresse sont remplis. |
 | Essais de chauffe : pente minimale | 0 par défaut : le verdict du socle suffit. Au-dessus (en °C par minute), une zone qui chauffe moins vite échoue (firmware 3.6.0 et plus). |
@@ -142,7 +142,9 @@ direct ; à la fin, il compare la durée de marche du socle à celle du rodage (
 voit même sans avoir été vu passer), **juge les mesures qu'il a gardées à la minute** (seuils
 des réglages) et conclut. Pendant le rodage, la fiche montre **en direct** la courbe des deux
 zones et de leurs consignes, et le **rapport chiffré** : par zone, consigne atteinte en combien
-de minutes, part du temps à ±1 °C, dépassement et écart maximal sous la consigne, écart moyen,
+de minutes, part du temps à ±0,5 °C, dépassement et écart maximal sous la consigne, écart moyen,
+minutes au-dessus sans chauffer (tapis alimenté à tort, ou chauffée par la zone voisine) et sous la
+consigne tapis à fond (tapis faible ou mal posé), qui font échouer au-delà des seuils,
 températures, part du temps où le tapis était alimenté, minutes en alerte ; mesures reçues,
 redémarrages, absences, coupures, signal et mémoire. Le rapport reste dans la fiche après le
 verdict (« Rapport de rodage » de l'étape 4) ; un rodage qui ne tient pas les seuils échoue,

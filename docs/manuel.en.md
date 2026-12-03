@@ -175,12 +175,15 @@ the last tap. The **Temperatures**, **Schedule** and **Safety** sections hold ev
 | Day / night setpoint | Target temperature, at the hot spot | depends on the species |
 | Day / night start | Switch-over times | 08:00 / 20:00 |
 | Ramp | Gradual transition from one setpoint to the other, in minutes | 45 |
-| Band | Width of the modulation zone around the setpoint | 2 °C |
 | Max cut-off | Above it, the zone locks into a fault. Absolute safety. | 40 °C |
 | Calibration | Offset added to the reading, if the probe reads wrong | 0 |
 
-**Autotune** sets the band and the gain by itself: run it once the terrarium is in place and
-stable, it makes the zone oscillate for about an hour, then saves what it learned.
+The control **learns the plate** by itself at the first warm-up: a few measured heating pulses
+(about five minutes) from which it derives how fast the mat heats and how late the probe follows,
+kept in memory. It then holds the setpoint within ±0.5 °C at least 95 % of the time, never more than
+1 °C above. **Relearn the plate** does it again, after changing the mat or the substrate. Until a
+plate is learned, the zone may wait up to 45 minutes before heating, until it has enough margin
+below the setpoint to learn it.
 
 **Safety** section: each zone's max cut-off, and the power supply as the workshop set it (the
 block, and whether two mats can heat together or take turns); it only changes in **Service**, when
@@ -351,7 +354,7 @@ erased on their own.
   itself — and the app shows "rolled back".
 - **Automatic updates** (on out of the box): every day the base checks whether a version has been
   published. It lets you know (alert, server notification), then installs it **by itself at
-  night**, between 03:00 and 05:00 by default, never during a fault, an autotune, a test,
+  night**, between 03:00 and 05:00 by default, never during a fault, a plate learning, a test,
   maintenance or support access, and only one attempt per night. New versions arrive in waves over
   a few days: yours may come after a neighbour's. In the **Updates** section, **Automatic updates**
   card: turn them off, change the window, **postpone 7 days** or **check now** (also in the Network

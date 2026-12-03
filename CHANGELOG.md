@@ -11,6 +11,31 @@ Firmware 3.6.0 (`FW_VERSION`), protocole 4 inchangé : une application ou un
 serveur d'avant ignorent ce qu'il ajoute.
 
 ### Ajouté
+- **Firmware, régulation par modèle de la plaque** (3.6.0) : l'exigence est chiffrée, **95 % du
+  temps à ±0,5 °C de la consigne et 1 °C de dépassement au plus**, et vérifiée à chaque commit.
+  Un estimateur (filtre de Kalman) suit la température de la plaque en avance sur la sonde et les
+  pertes du moment ; la plaque suit une trajectoire d'approche qui ralentit à l'arrivée ; la
+  chauffe est dosée par périodes de 2 s, avec une intégrale lente qui ne gonfle jamais quand la
+  chauffe ne peut plus suivre, et un garde-fou qui coupe dès 0,4 °C d'avance sur la consigne.
+  Chaque impulsion est coupée à l'heure par une minuterie, même boucle retenue. Remplace le
+  régulateur PI, ses créneaux de 30 s et l'autotune par relais.
+- **Firmware, apprentissage de la plaque** (3.6.0) : à la première montée en température, chaque
+  zone mesure la vitesse de chauffe de son tapis et le retard de sa sonde par quelques impulsions
+  dosées (~5 min) ; plaque lourde, elle écoute la montée. Le modèle est gardé en mémoire (clé
+  `mp<zone>`) ; `apprendre <z>` le refait (`autotune <z>` aussi, même action « autotune » sur le
+  canal de commande), `plaque <z> [oublier]` le montre ou l'efface. Sondes inversées détectées
+  pendant les impulsions. État publié : `plaque` dans l'état de chaque zone.
+- **Banc de précision** (`make precision`, dans `make test`, la couverture et les sanitizers) :
+  des centaines de terrariums tirés au hasard (tapis, plaques, substrats, pertes, sondes, pièce),
+  démarrage, nuits et matins, échelons, porte ouverte, animal ; échoue si un seul tient moins de
+  95 % du temps à ±0,5 °C ou dépasse de plus de 1 °C. Pire cas relevé sur 5 000 zones : 96,7 %,
+  +0,75 °C.
+- **Serveur, Suivi et Atelier jugés comme le banc** : le bilan du Suivi exige 95 % du temps à
+  ±0,5 °C (±1 °C en détail) et 1 °C de dépassement au plus, et compte à part le temps « sous la
+  consigne, tapis à fond » (puissance qui manque, ≤ 1 %) ; le rapport de rodage met à part
+  montées, descentes, pièce plus chaude et tapis à fond, et échoue sur une zone chauffée sans
+  chauffer (tapis alimenté à tort, zone voisine) ou un tapis à fond qui ne tient pas. Seuils du
+  rodage par défaut : ±0,5 °C, 95 %, 1 °C (un poste resté sur les anciens défauts y passe).
 - **Serveur, plusieurs noms** : `installer.sh` accepte `--alias` (autres noms servis comme le
   domaine, en HTTPS et en MQTT 8883, sous un seul certificat), `--origines` (origines autorisées en
   plus de l'application), `--rp-id` (domaine des clés d'accès) et `--expediteur` (adresse
@@ -216,6 +241,16 @@ serveur d'avant ignorent ce qu'il ajoute.
   par un jeton entrent au journal d'audit (« Mesures exportées »), comme les autres exports.
 
 ### Modifié
+- **Écran allumé le jour** (3.6.0) : plus de veille au bout de dix minutes ; la nuit, le réglage
+  « Écran la nuit » décide (éteint : il se rallume seul au matin). Contre le marquage de la dalle,
+  luminosité réduite une minute après le dernier appui et image décalée d'un pixel toutes les
+  trois minutes. La veille de jour reste possible (`ecran <min>`) mais vaut « jamais » d'origine ;
+  un socle mis à jour la perd (révision des réglages globaux), une sauvegarde d'avant la 3.6 aussi.
+- **Bande et gain intégral** (3.6.0) : sans effet, retirés de la page locale et de l'application ;
+  encore acceptés par l'action `zone` et la console (qui le dit). « Autotune » devient
+  « Réapprendre la plaque » partout.
+- **Mises à jour automatiques** : seul un apprentissage en cours les retient (un apprentissage
+  fini ou abandonné les bloquait jusqu'au redémarrage suivant).
 - **Adresses définitives (exotic-world.fr)** : l'application et l'atelier sur
   https://app.exotic-world.fr (l'ancienne adresse Netlify y renvoie, les étiquettes déjà
   imprimées aussi), le serveur sur https://api.exotic-world.fr. Les socles déjà réglés sur

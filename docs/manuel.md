@@ -180,12 +180,15 @@ au socle une seconde après le dernier appui. Les rubriques **Températures**, *
 | Consigne jour / nuit | Température visée, au point chaud | selon l'espèce |
 | Début du jour / de la nuit | Heures de basculement | 08:00 / 20:00 |
 | Rampe | Passage progressif d'une consigne à l'autre, en minutes | 45 |
-| Bande | Largeur de la zone de modulation autour de la consigne | 2 °C |
 | Coupure max | Au-dessus, la zone se verrouille en défaut. Sécurité absolue. | 40 °C |
 | Calibration | Décalage ajouté à la mesure, si la sonde lit faux | 0 |
 
-L'**autotune** règle lui-même la bande et le gain : lance-le une fois le terrarium en place et stable,
-il fait osciller la zone pendant environ une heure, puis enregistre ce qu'il a appris.
+La régulation **apprend la plaque** toute seule à la première montée en température : quelques
+impulsions de chauffe dosées (environ cinq minutes), dont elle tire la vitesse de chauffe du tapis et
+le retard de la sonde, gardés en mémoire. Elle tient ensuite la consigne à ±0,5 °C au moins 95 % du
+temps, sans dépasser de plus de 1 °C. **Réapprendre la plaque** la refait, après un changement de
+tapis ou de substrat. Tant qu'une plaque n'est pas apprise, la zone peut attendre jusqu'à 45 minutes
+avant de chauffer, le temps d'avoir assez de marge sous la consigne pour l'apprendre.
 
 Rubrique **Sécurité** : la coupure max de chaque zone, et l'alimentation telle que l'atelier l'a
 réglée (le bloc, et si deux tapis peuvent chauffer ensemble ou à tour de rôle) ; elle ne se change
@@ -201,7 +204,9 @@ l'interface locale, c'est **Réglages → Réglages généraux** :
 - **Zone prioritaire** : quand l'alimentation ne suffit pas aux deux tapis à la fois, elle reçoit la
   plus grande part du temps de chauffe.
 - **Prix du kWh** : le coût de la chauffe apparaît dans les statistiques et le rapport.
-- **Écran la nuit** (atténué, normal ou éteint) et **LED de la carte**.
+- **Écran la nuit** (atténué, normal ou éteint) et **LED de la carte**. Le jour, l'écran reste
+  allumé ; sa luminosité baisse une minute après le dernier appui et l'image glisse d'un pixel de
+  temps en temps, pour que la dalle ne marque pas. Éteint la nuit, il se rallume seul au matin.
 - **Rapport quotidien** : un résumé de la journée, envoyé avec les alertes à l'heure choisie.
 
 ### Plages horaires, saisons, préchauffage et vacances
@@ -362,7 +367,7 @@ Le socle garde ses derniers événements ; les plus anciens s'effacent d'eux-mê
   lui-même à la version précédente — et l'application affiche « retour arrière ».
 - **Mises à jour automatiques** (activées d'origine) : chaque jour, le socle regarde si une version
   est publiée. Il te prévient (alerte, notification du serveur), puis l'installe **seul la nuit**,
-  entre 03:00 et 05:00 par défaut, jamais pendant un défaut, un autotune, un essai, un entretien ou
+  entre 03:00 et 05:00 par défaut, jamais pendant un défaut, un apprentissage de la plaque, un essai, un entretien ou
   un accès support, et une seule tentative par nuit. Les nouvelles versions arrivent par vagues sur
   quelques jours : la tienne peut venir après celle d'un voisin. Dans la rubrique **Mises à jour**,
   carte **Mises à jour automatiques** : les couper, changer la plage, **reporter de 7 jours** ou

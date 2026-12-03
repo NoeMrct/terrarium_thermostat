@@ -86,7 +86,11 @@ Les deux zones sont coupées.
 - **N'atteint pas la consigne** : alimentation déclarée trop faible (une seule
   zone à la fois), tapis sous-dimensionné, pièce froide. Regarder `demande` :
   100 % en permanence = manque de puissance.
-- **Oscille** : lancer l'autotune une fois stable ; sinon bande plus large.
+- **Oscille ou dépasse** : la plaque apprise ne correspond plus (tapis ou substrat changés, sonde
+  déplacée) : `apprendre <zone>`, ou **Réapprendre la plaque** dans l'application. `plaque <zone>`
+  montre ce qu'elle a appris.
+- **Ne chauffe pas au premier démarrage** : plaque pas encore apprise et trop près de la consigne ;
+  la zone attend 45 min au plus d'avoir de la marge, puis chauffe avec le modèle du prototype.
 - **Dérive signalée** : couvercle ouvert, pièce froide, tapis vieillissant.
 - **Chauffe sans effet** (alerte) : le tapis chauffe et rien ne monte. Fil de
   tapis coupé, bilame ouvert (plaque > 70 °C ?), fusible. Sur un socle neuf :

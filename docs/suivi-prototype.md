@@ -108,11 +108,12 @@ demande trois jours).
 | Redémarrages anormaux | 0 | chien de garde, panique, chute d'alimentation, cause inconnue ; une mise sous tension ou une mise à jour n'en sont pas |
 | Plantages relevés | 0 | un coredump signalé par la santé |
 | Défauts de zone | 0 | sonde, surchauffe, sonde figée, chauffe sans effet |
-| Temps à ±1 °C de la consigne, par zone | ≥ 95 % | la tenue, hors transitions |
-| Plus grand dépassement, par zone | ≤ 1,5 °C | au-dessus de la consigne après avoir chauffé |
+| Temps à ±0,5 °C de la consigne, par zone | ≥ 95 % | la tenue, hors transitions (exigence du banc de précision ; ±1 °C en détail) |
+| Plus grand dépassement, par zone | ≤ 1 °C | au-dessus de la consigne après avoir chauffé |
 | Montées non abouties en 90 min, par zone | 0 | le tapis n'atteint pas la consigne du jour |
 | Temps en dérive, par zone | ≤ 1 % | signalé par le socle |
 | Au-dessus de la consigne sans chauffer | information | pièce chaude, soleil, lampe : hors de portée d'un tapis |
+| Sous la consigne, tapis à fond, par zone | ≤ 1 % | à fond depuis cinq minutes sans tenir : pièce froide ou bac trop grand pour le tapis ; hors de la tenue |
 | Mémoire libre minimale | ≥ 30 000 octets | |
 | Mémoire : tendance par jour | ≥ −500 octets/jour | une fuite se voit à la moyenne qui descend |
 | Signal Wi-Fi moyen | ≥ −75 dBm | |
