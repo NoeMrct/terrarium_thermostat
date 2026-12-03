@@ -288,7 +288,8 @@ test('historique local (IndexedDB) : noté une fois par minute, purgé au démar
   h.historique = () => ({ points: serie(120, 3600) });
   await duree(h, 168);
   assert.equal(h.commandes('historique').at(-1).max, 200);
-  assert.match(legende(h), /^600 point/);
+  // La base locale se relit à son rythme (une réponse d'IndexedDB par tour) : on l'attend.
+  await h.jusqua(() => /^600 point/.test(legende(h)));
   // Effacer l'historique du socle efface aussi le sien ici.
   h.App.panneau('general');
   await h.avancer(20);
