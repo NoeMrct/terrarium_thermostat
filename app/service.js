@@ -216,17 +216,16 @@ export default function service(app) {
   // Une action : la réponse est gardée, le message du socle affiché, la carte
   // repeinte. Les erreurs du socle (refus) arrivent en clair.
   async function faire(id, action, params, cle) {
+    let r = null;
     try {
-      const r = await app.commander(id, action, params);
+      r = await app.commander(id, action, params);
       if (cle) m(id)[cle] = r[cle] !== undefined ? r[cle] : r;
       if (r.message) app.message(r.message);
-      return r;
     } catch (e) {
       app.message(e.message, true);
-      return null;
-    } finally {
-      peindreTout();
     }
+    peindreTout();
+    return r;
   }
 
   function relireEtat(id) {
@@ -403,7 +402,7 @@ export default function service(app) {
     if (sp.demandes.length) {
       h += `<h3 class="mt">${tx('demandes')}</h3>`;
       sp.demandes.forEach((d, i) => {
-        const statut = (tx('statuts') || {})[d.statut] || d.statut;
+        const statut = tx('statuts')[d.statut] || d.statut;      // un statut que ce module ne connaît pas encore : tel quel
         h += `<details class="demande-support"${i === 0 && d.statut !== 'résolue' ? ' open' : ''}><summary>${tx('demandeN', { n: d.n, s: esc(statut) })}</summary>
           <ol class="fil-support">${d.messages.map(x => `<li data-de="${x.de === 'client' ? 'client' : 'support'}"><span class="discret">${x.de === 'client' ? tx('vous') : tx('support')} · ${dateCourte(x.t)}</span><p>${esc(x.texte)}</p></li>`).join('')}</ol>
           <form data-form="sv-message" data-n="${d.n}" novalidate>

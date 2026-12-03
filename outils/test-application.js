@@ -14,6 +14,7 @@
 const fs = require('fs');
 const path = require('path');
 const { JSDOM } = require('jsdom');
+const { evaluerFichier, serviceEnScript, lire } = require('./evaluer');
 
 const arg = (n, d) => { const i = process.argv.indexOf('--' + n); return i >= 0 ? process.argv[i + 1] : d; };
 const BROKER = arg('broker', 'ws://localhost:9001/mqtt');
@@ -56,8 +57,8 @@ function creerApp(adressePage, avantChargement) {
   for (const s of w.document.querySelectorAll('script[src]')) s.remove();
   // Le client MQTT de l'application lui-même, sur le WebSocket de jsdom : c'est
   // lui qui est éprouvé ici, pas une bibliothèque de substitution.
-  // sourceURL : c8 (couverture V8) attribue alors le code évalué au fichier.
-  w.eval(fs.readFileSync(path.join(DOSSIER, 'mqtt.js'), 'utf8') + '\n//# sourceURL=file://' + path.join(DOSSIER, 'mqtt.js'));
+  // Évalué tel quel avec son adresse : c8 (couverture V8) le rend au fichier.
+  evaluerFichier(dom, path.join(DOSSIER, 'mqtt.js'));
   if (typeof w.mqtt !== 'object') throw new Error('app/mqtt.js ne définit pas window.mqtt');
   // L'application suit la langue du navigateur ; jsdom se déclare anglophone,
   // et ces tests lisent les textes français.
@@ -84,11 +85,9 @@ function creerApp(adressePage, avantChargement) {
   // même évaluation plutôt qu'en la relisant après coup.
   // L'onglet Service est un module importé à la demande ; jsdom n'importe pas
   // de module : il est fourni d'avance, comme dans la démonstration.
-  const service = fs.readFileSync(path.join(DOSSIER, 'service.js'), 'utf8')
-    .replace('export default function service(app) {', 'window.SERVICE = function service(app) {');
-  w.eval('(function () {\n' + service + '\n})();\n//# sourceURL=file://' + path.join(DOSSIER, 'service.js'));
-  const source = fs.readFileSync(path.join(DOSSIER, 'app.js'), 'utf8');
-  const App = w.eval(source + '\n;App\n//# sourceURL=file://' + path.join(DOSSIER, 'app.js'));
+  evaluerFichier(dom, path.join(DOSSIER, 'service.js'), serviceEnScript);
+  evaluerFichier(dom, path.join(DOSSIER, 'app.js'));
+  const App = lire(dom, 'App');
   w.dispatchEvent(new w.Event('load'));
   return { w, App, $: sel => w.document.querySelector(sel),
            texte: sel => (w.document.querySelector(sel) || {}).textContent || '' };

@@ -68,7 +68,8 @@ self.addEventListener('fetch', e => {
 // ou la page Atelier pour les alertes de l'atelier (page: 'atelier').
 self.addEventListener('push', e => {
   let d = { titre: 'Terrariums', corps: '' };
-  try { d = Object.assign(d, e.data ? e.data.json() : {}); } catch (err) { d.corps = e.data ? e.data.text() : ''; }
+  // Seul e.data.json() peut échouer (corps qui n'est pas du JSON) : e.data est alors là.
+  try { d = Object.assign(d, e.data ? e.data.json() : {}); } catch (err) { d.corps = e.data.text(); }
   e.waitUntil(sw.registration.showNotification(d.titre, /** @type {any} */ ({
     body: d.corps, tag: d.tag || 'terrariums', renotify: !!d.urgent, requireInteraction: !!d.urgent,
     icon: './icones/icone-192.png', badge: './icones/icone-192.png', data: { socle: d.socle || null, page: d.page === 'atelier' ? 'atelier' : null }

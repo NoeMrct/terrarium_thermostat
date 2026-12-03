@@ -14,12 +14,18 @@
      - le port est refermé à la fin (la console de l'atelier pourra le rouvrir) ;
      - rien n'est inséré dans la page, et aucune violation de la politique.
 
+   Puis les recoins : manifeste absent, moteur appelé sans suivi, suivi qui
+   lève, la réinitialisation de la fenêtre neutralisée après l'installation,
+   un port que le moteur ne referme pas (l'atelier le referme passé le délai),
+   et un moteur sans les fonctions dont l'atelier se sert : la fenêtre
+   d'ESP Web Tools, en secours, sur le même port.
+
    Une écriture réelle demande une carte : c'est le rôle de l'atelier lui-même.
 
      CHROMIUM=/chemin/vers/chrome node test-installation.js
    ============================================================================= */
 
-/* global window, document, ReadableStream, WritableStream, DOMException */
+/* global window, document, ReadableStream, WritableStream, DOMException, Event */
 const { servirApp } = require('./servir-app');
 let playwright;
 try { playwright = require('playwright'); }
@@ -84,6 +90,81 @@ const v = (q, c, d = '') => { console.log(`   ${c ? '[ OK ]' : '[ECHEC]'} ${q.pa
   v('aucune violation de la politique de sécurité (Trusted Types compris)', violations.length === 0, violations.join(' | '));
   v('aucune erreur dans la console', erreurs.length === 0, erreurs.join(' | '));
   console.log(`   (abandon de la carte muette en ${(r.duree / 1000).toFixed(1)} s)`);
+
+  // Les recoins (après le décompte des erreurs : le moteur journalise ses propres échecs).
+  const r2 = await page.evaluate(async () => {
+    const A = window.Atelier;
+    class PortMuet {
+      constructor() { this.readable = null; this.writable = null; this.ouvertures = 0; this.fermetures = 0; }
+      getInfo() { return { usbVendorId: 0x10c4, usbProductId: 0xea60 }; }
+      async open() {
+        if (this.readable) throw new DOMException('The port is already open.', 'InvalidStateError');
+        this.ouvertures++;
+        this.readable = new ReadableStream({ start() {} });
+        this.writable = new WritableStream({ write() {} });
+      }
+      async close() {
+        if (!this.readable) throw new DOMException('The port is already closed.', 'InvalidStateError');
+        this.fermetures++;
+        this.readable = null; this.writable = null;
+      }
+      async setSignals() {}
+    }
+    // Le dialogue créé par l'atelier, pour voir ce que le moteur en lit.
+    const creer = document.createElement.bind(document);
+    let dernier = null;
+    document.createElement = (n, ...x) => { const e = creer(n, ...x); if (String(n).toLowerCase() === 'ewt-install-dialog') dernier = e; return e; };
+    const res = {};
+    // Manifeste introuvable : l'erreur, sans toucher au port.
+    const f = window.fetch;
+    window.fetch = async (u, o) => (String(u).includes('manifest.json') ? new Response('', { status: 404 }) : f(u, o));
+    const p0 = new PortMuet();
+    res.manifeste = await A._installerPage(p0);
+    res.manifestePort = p0.ouvertures;
+    window.fetch = f;
+    // Sans suivi : l'erreur revient quand même.
+    res.sansSuivi = (await A._installerPage(new PortMuet())).state;
+    // Un suivi qui lève : l'installation va à son terme ; le moteur relit l'état qu'il a posé.
+    let appels = 0, relu = null;
+    res.suivreLeve = (await A._installerPage(new PortMuet(), { suivre: () => { appels++; relu = dernier._installState; throw new Error('affichage cassé'); } })).state;
+    res.appels = appels;
+    res.relu = relu && relu.state;
+    // La relecture de la carte par la fenêtre, après l'installation, est neutralisée.
+    dernier._client = 'client';
+    await dernier._initialize();
+    res.initialise = dernier._client;
+    // Un port que le moteur ne referme pas : l'atelier le referme passé le délai.
+    class PortCollant extends PortMuet { async close() { if (Date.now() < (this.tenir || 0)) return; return super.close(); } }
+    A._delais({ finInstallation: 400 });
+    const p4 = new PortCollant();
+    res.collant = (await A._installerPage(p4, { suivre: e => { if (e.state === 'error') p4.tenir = Date.now() + 250; } })).state;
+    res.collantOuvert = !!p4.readable;
+    res.collantFermetures = p4.fermetures;
+    document.createElement = creer;
+    // Un moteur sans les fonctions dont l'atelier se sert : la fenêtre, en secours, sur le même port.
+    const C = window.customElements.get('ewt-install-dialog');
+    const garde = C.prototype._confirmInstall;
+    C.prototype._confirmInstall = undefined;
+    const p5 = new PortMuet();
+    const promesse = A._installerPage(p5, { suivre() {} });
+    for (let i = 0; i < 100 && !document.querySelector('ewt-install-dialog'); i++) await new Promise(r => setTimeout(r, 50));
+    const d = document.querySelector('ewt-install-dialog');
+    res.fenetre = !!d;
+    res.fenetrePort = p5.ouvertures;
+    if (d) d.dispatchEvent(new Event('closed'));
+    res.fenetreFin = await promesse;
+    res.fenetreOuvert = !!p5.readable;
+    C.prototype._confirmInstall = garde;
+    if (d) d.remove();
+    return res;
+  });
+  v('manifeste introuvable : erreur rendue, port jamais ouvert', r2.manifeste && r2.manifeste.state === 'error' && /HTTP 404/.test(r2.manifeste.message) && r2.manifestePort === 0, JSON.stringify(r2.manifeste));
+  v('moteur appelé sans suivi : l\'erreur revient quand même', r2.sansSuivi === 'error', r2.sansSuivi);
+  v('un suivi qui lève n\'arrête pas l\'installation ; le moteur relit son état', r2.suivreLeve === 'error' && r2.appels >= 2 && !!r2.relu, `${r2.appels} appel(s), relu ${r2.relu}`);
+  v('après l\'installation, la fenêtre ne relit pas la carte', r2.initialise === null, String(r2.initialise));
+  v('port que le moteur ne referme pas : refermé par l\'atelier', r2.collant === 'error' && !r2.collantOuvert && r2.collantFermetures >= 1, `${r2.collantFermetures} fermeture(s)`);
+  v('moteur incomplet : la fenêtre d\'ESP Web Tools, sur le même port, refermé après', r2.fenetre && r2.fenetrePort >= 1 && r2.fenetreFin === null && !r2.fenetreOuvert,
+    `${r2.fenetrePort} ouverture(s)`);
 
   await nav.close();
   serveur.close();

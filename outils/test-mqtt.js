@@ -12,11 +12,11 @@
      node test-mqtt.js --broker ws://localhost:9001/mqtt --tcp mqtt://localhost:1883
    ============================================================================= */
 
-const fs = require('fs');
 const path = require('path');
 const http = require('http');
 const net = require('net');
 const { JSDOM } = require('jsdom');
+const { evaluerFichier } = require('./evaluer');
 const mqttNode = require('mqtt');
 const { Tunnels } = require('../serveur/lib/tunnel');
 
@@ -59,7 +59,7 @@ function fenetre(options = {}) {
       close() {}
     };
   }
-  w.eval(fs.readFileSync(SOURCE, 'utf8') + '\n//# sourceURL=file://' + SOURCE);
+  evaluerFichier(dom, SOURCE);
   return w;
 }
 

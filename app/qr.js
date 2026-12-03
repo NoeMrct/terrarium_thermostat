@@ -31,7 +31,9 @@
     x <<= 1; if (x & 0x100) x ^= 0x11D;
   }
   for (let i = 255; i < 512; i++) EXP[i] = EXP[i - 255];
-  const mul = (a, b) => (a && b ? EXP[LOG[a] + LOG[b]] : 0);
+  // Jamais appelée avec un zéro : les coefficients d'un polynôme générateur ne
+  // le sont pas (vérifié jusqu'à 40 codes), et correction() saute les zéros.
+  const mul = (a, b) => EXP[LOG[a] + LOG[b]];
 
   function generateur(n) {
     let g = [1];
@@ -73,8 +75,10 @@
     pousser(4, 4);
     pousser(octets.length, version < 10 ? 8 : 16);
     octets.forEach(o => pousser(o, 8));
-    for (let i = 0; i < 4 && bits.length < capacite * 8; i++) bits.push(0);
-    while (bits.length % 8) bits.push(0);
+    // Terminateur : quatre bits nuls. Ils ont toujours leur place (la version
+    // est choisie avec un octet d'avance, matrice()) et finissent la suite sur
+    // un octet entier : 4 (mode) + 8 ou 16 (longueur) + 8n (données) + 4.
+    pousser(0, 4);
     const sortie = [];
     for (let i = 0; i < bits.length; i += 8) sortie.push(bits.slice(i, i + 8).reduce((a, b) => (a << 1) | b, 0));
     for (let p = 0; sortie.length < capacite; p++) sortie.push(p % 2 ? 0x11 : 0xEC);
@@ -161,8 +165,8 @@
         const y = montee ? taille - 1 - n : n;
         for (const xx of [x, x - 1]) {
           if (fixe[y][xx]) continue;
-          const bit = k < bits.length ? bits[k++] === 1 : false;
-          m[y][xx] = bit !== MASQUES[masque](xx, y);
+          // Autant de bits que de modules libres : les codes, puis le reste (RESTE).
+          m[y][xx] = (bits[k++] === 1) !== MASQUES[masque](xx, y);
         }
       }
       montee = !montee;

@@ -142,7 +142,7 @@
       const avant = this.readyState;
       this.readyState = 3;
       this._file = [];
-      try { this._arret.abort(); } catch (e) { /* déjà interrompu */ }
+      this._arret.abort();                   // ne lève jamais, même déjà interrompu
       if (avant === 0 && this.onerror) this.onerror();
       setTimeout(() => { if (this.onclose) this.onclose({ code: 1006 }); }, 0);
     }
@@ -242,8 +242,9 @@
       this._attente = Math.min(this._attente * 2, 30000);
     }
 
+    // close() sans argument ne lève pas (WebSocket comme Tunnel), même déjà fermé.
     _fermer() {
-      if (this._ws) { try { this._ws.close(); } catch (e) { /* déjà fermé */ } }
+      if (this._ws) this._ws.close();
     }
 
     // ---- keepalive ---------------------------------------------------------

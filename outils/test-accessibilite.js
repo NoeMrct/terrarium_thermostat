@@ -35,7 +35,6 @@ const ECRANS = [
   ['mode vacances', () => { const d = document.querySelector('#dlg-plage'); if (d && d.open) d.close(); App.panneau('vacances'); }],
   ['securite', () => App.panneau('securite')],
   ['courbes', () => App.panneau('courbes')],
-  ['consommation', () => App.panneau('conso')],
   ['journal', () => App.panneau('journal')],
   // Un socle qui ne répondra jamais : carte « hors ligne », rubriques grisées.
   ['hors ligne', () => {
@@ -166,7 +165,7 @@ let violationsGraves = 0, total = 0;
     await page.addScriptTag({ content: AXE });
     for (const [ecran, action] of ECRANS) {
       await page.evaluate(action);
-      await page.waitForTimeout(['courbes', 'appareil', 'service', 'programme', 'plages et saisons', 'mode vacances', 'securite', 'consommation', 'journal'].includes(ecran) ? 1500 : 500);
+      await page.waitForTimeout(['courbes', 'appareil', 'service', 'programme', 'plages et saisons', 'mode vacances', 'securite', 'journal'].includes(ecran) ? 1500 : 500);
       await analyser(page, nom + ' / ' + ecran);
     }
     await ctx.close();

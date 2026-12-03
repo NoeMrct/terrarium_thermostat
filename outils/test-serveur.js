@@ -16,6 +16,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { JSDOM } = require('jsdom');
+const { evaluerFichier, serviceEnScript, lire } = require('./evaluer');
 const mqtt = require('mqtt');
 const { demarrerServeur } = require('../serveur/serveur');
 
@@ -38,7 +39,7 @@ function creerApp(adressePage) {
   // jsdom ne charge pas les scripts externes en mode « outside-only » : on
   // retire les balises et on injecte les scripts directement.
   for (const s of w.document.querySelectorAll('script[src]')) s.remove();
-  w.eval(fs.readFileSync(path.join(DOSSIER, 'mqtt.js'), 'utf8'));
+  evaluerFichier(dom, path.join(DOSSIER, 'mqtt.js'));
   w.localStorage.setItem('terrarium.langue', 'fr');
   w.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: (_, p) => (p === 'canvas' ? {} : () => {}) });
   // jsdom n'a pas fetch : celui de Node, en lui passant les URL absolues.
@@ -46,9 +47,9 @@ function creerApp(adressePage) {
   w.isSecureContext = true;
   // L'onglet Service est un module importé à la demande ; jsdom n'importe pas
   // de module : il est fourni d'avance, comme dans la démonstration.
-  w.eval('(function () {\n' + fs.readFileSync(path.join(DOSSIER, 'service.js'), 'utf8')
-    .replace('export default function service(app) {', 'window.SERVICE = function service(app) {') + '\n})();');
-  const App = w.eval(fs.readFileSync(path.join(DOSSIER, 'app.js'), 'utf8') + '\n;App');
+  evaluerFichier(dom, path.join(DOSSIER, 'service.js'), serviceEnScript);
+  evaluerFichier(dom, path.join(DOSSIER, 'app.js'));
+  const App = lire(dom, 'App');
   w.dispatchEvent(new w.Event('load'));
   return { w, App, $: s => w.document.querySelector(s), texte: s => (w.document.querySelector(s) || {}).textContent || '' };
 }

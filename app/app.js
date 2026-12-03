@@ -480,32 +480,35 @@ const App = (() => {
   }
   /** @param {string} cle @param {Record<string, string|number>=} p */
   function t(cle, p) {
-    const d = TEXTES[langue] || TEXTES.fr;
-    let s = d[cle] !== undefined ? d[cle] : (TEXTES.fr[cle] !== undefined ? TEXTES.fr[cle] : cle);
+    const d = TEXTES[langue];                     // chargée avant le démarrage (repli : { page: {} })
+    let s = d[cle] !== undefined ? d[cle] : TEXTES.fr[cle];     // toute clé existe en français : outils/recoins/textes.test.js
     if (p) Object.keys(p).forEach(k => { s = s.split('{' + k + '}').join(String(p[k])); });
     return s;
   }
   // Les textes statiques de la page portent data-i18n : on les traduit une fois.
+  // Une langue autre que le français a toujours sa table « page » (textes.<l>.js,
+  // ou { page: {} } si le module n'a pas pu se charger) ; les éléments sont
+  // choisis par leur attribut, qui est donc là.
   function traduirePage() {
     if (langue === 'fr') return;
+    const page = TEXTES[langue].page;
     document.querySelectorAll('[data-i18n]').forEach(el => {
-      const cle = el.getAttribute('data-i18n') || '';
-      const v = (TEXTES[langue].page || {})[cle];
+      const v = page[el.getAttribute('data-i18n')];
       if (v !== undefined) el.textContent = v;
     });
     document.querySelectorAll('[data-i18n-aria]').forEach(el => {
-      const v = (TEXTES[langue].page || {})[el.getAttribute('data-i18n-aria') || ''];
+      const v = page[el.getAttribute('data-i18n-aria')];
       if (v !== undefined) el.setAttribute('aria-label', v);
     });
     document.querySelectorAll('[data-i18n-ph]').forEach(el => {
-      const v = (TEXTES[langue].page || {})[el.getAttribute('data-i18n-ph') || ''];
+      const v = page[el.getAttribute('data-i18n-ph')];
       if (v !== undefined) el.setAttribute('placeholder', v);
     });
     // Les pages statiques existent en deux langues : aide.html / aide.en.html,
     // etc. Un hébergeur qui réécrit les liens en « jolies URL » (/aide) est
     // accepté aussi.
     document.querySelectorAll('a[href]').forEach(a => {
-      const m = /^\/?(aide|mentions-legales|confidentialite)(?:\.html)?(#.*)?$/.exec(a.getAttribute('href') || '');
+      const m = /^\/?(aide|mentions-legales|confidentialite)(?:\.html)?(#.*)?$/.exec(a.getAttribute('href'));
       if (m) a.setAttribute('href', m[1] + '.en.html' + (m[2] || ''));
     });
   }
@@ -551,7 +554,6 @@ const App = (() => {
   const majAutos = {};              // id -> détail des mises à jour automatiques (action « majauto »)
   const alertesVues = {};           // id -> [libellé|null, …] : dernier défaut notifié
   let versionApp = null;            // contenu de version.json, écrit à la publication
-  const erreurs = [];               // dernières erreurs (30), pour le débogage
   let evenementInstall = null;      // beforeinstallprompt, gardé pour le bouton Installer
 
   const doc = document;
@@ -660,12 +662,12 @@ const App = (() => {
   // reste en clair derrière le code.
   const sauvesA = {};               // id -> instant de la dernière écriture
   function garderDernierEtat(id, e) {
-    if (codeVerrouActif() || !socle(id) || !(e.zones || []).some(Boolean)) return;
+    if (codeVerrouActif() || !socle(id) || !e.zones.some(Boolean)) return;
     if (sauvesA[id] && Date.now() - sauvesA[id] < 60000) return;
     sauvesA[id] = Date.now();
     try {
       const tout = JSON.parse(localStorage.getItem(CLE_DERNIER) || '{}');
-      tout[id] = { t: e.derniereMaj || Date.now(), zones: e.zones };
+      tout[id] = { t: e.derniereMaj, zones: e.zones };       // daté juste avant chaque appel
       localStorage.setItem(CLE_DERNIER, JSON.stringify(tout));
     } catch (err) { /* stockage plein ou refusé */ }
   }
@@ -684,12 +686,6 @@ const App = (() => {
       const tout = JSON.parse(localStorage.getItem(CLE_DERNIER) || '{}');
       if (tout && tout[id]) { delete tout[id]; localStorage.setItem(CLE_DERNIER, JSON.stringify(tout)); }
     } catch (e) { /* stockage indisponible */ }
-  }
-
-  // --------------------------------------------------------- journal d'erreurs
-  function noterErreur(texte) {
-    erreurs.push({ quand: new Date().toISOString().slice(0, 19).replace('T', ' '), texte: String(texte).slice(0, 300) });
-    if (erreurs.length > 30) erreurs.shift();
   }
 
   // -------------------------------------------------------------------- MQTT
@@ -716,36 +712,44 @@ const App = (() => {
       const o = serveur.origine();
       if (!o || !config.serveur || !config.serveur.jeton) throw new Error(t('serveurAbsent'));
       const r = await fetch(o + chemin, { method: methode, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + config.serveur.jeton },
-                                          body: corps === undefined ? undefined : (typeof corps === 'string' ? corps : JSON.stringify(corps)) });
+                                          body: corps === undefined ? undefined : JSON.stringify(corps) });
       let d = null; try { d = await r.json(); } catch (e) { /* vide */ }
       if (r.status === 401 && await serveur.ouvrirSession()) return serveur.appel(methode, chemin, corps);
       if (!r.ok) throw Object.assign(new Error((d && d.erreur) || ('HTTP ' + r.status)), { statut: r.status });
       return d;
     },
     // Détecte le serveur et ouvre une session avec les identifiants du broker.
+    // Une réponse arrivée après un changement de broker (oublié, remplacé) ne
+    // vaut plus rien : elle ne doit pas ressusciter le serveur de l'ancien.
     async detecter() {
-      const o = serveur.origine();
-      if (!o || typeof fetch !== 'function') { config.serveur = null; return false; }
-      try {
-        const r = await fetch(o + '/api/infos');
-        const i = r.ok ? await r.json() : null;
-        if (!i || i.serveur !== 'terrariums') { config.serveur = null; return false; }
-        config.serveur = { push: !!i.push, carnet: !!(i.comptes && i.comptes.carnet), jeton: config.serveur && config.serveur.jeton || null };
-        return serveur.ouvrirSession();
-      } catch (e) { config.serveur = null; return false; }
-    },
-    async ouvrirSession() {
       const o = serveur.origine(), b = config.broker;
+      if (!o || typeof fetch !== 'function') { config.serveur = null; return false; }
+      let i = null;
+      try { const r = await fetch(o + '/api/infos'); i = r.ok ? await r.json() : null; } catch (e) { /* injoignable : pas de serveur */ }
+      if (config.broker !== b) return false;
+      if (!i || i.serveur !== 'terrariums') { config.serveur = null; return false; }
+      // Ce qui était connu reste (notifications du serveur activées sur ce
+      // téléphone, socles, droits) : remplacé tel quel, pushActif se perdait à
+      // chaque rechargement, et l'appli proposait de les activer à nouveau.
+      config.serveur = Object.assign({}, config.serveur, { push: !!i.push, carnet: !!(i.comptes && i.comptes.carnet), jeton: (config.serveur && config.serveur.jeton) || null });
+      return serveur.ouvrirSession();
+    },
+    // Toujours avec un serveur connu (detecter, ou appel refusé pour session
+    // expirée). Il a pu changer pendant la question — broker oublié ou remplacé,
+    // serveur redétecté — : la réponse, périmée, est alors laissée de côté.
+    async ouvrirSession() {
+      const o = serveur.origine(), b = config.broker, sv = config.serveur;
       if (!o || !b || !b.user) return false;
       // Compte ouvert par e-mail : le mot de passe du broker est le jeton de
       // session lui-même ; on vérifie seulement qu'il vaut encore.
       if (b.compte) {
         try {
           const r = await fetch(o + '/api/moi', { headers: { Authorization: 'Bearer ' + b.pass } });
+          const d = r.ok ? await r.json() : null;
+          if (config.serveur !== sv) return false;
           if (r.status === 401) { api.sessionExpiree(); return false; }
-          if (!r.ok) return false;
-          const d = await r.json();
-          config.serveur = Object.assign(config.serveur || {}, { jeton: b.pass, login: d.login, socles: d.socles || [] });
+          if (!d) return false;
+          Object.assign(sv, { jeton: b.pass, login: d.login, socles: d.socles || [] });
           noterPartages(d);
           sauver();
           traiterInvitation();
@@ -754,9 +758,9 @@ const App = (() => {
       }
       try {
         const r = await fetch(o + '/api/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ login: b.user, motDePasse: b.pass }) });
-        if (!r.ok) return false;
-        const d = await r.json();
-        config.serveur = Object.assign(config.serveur || {}, { jeton: d.jeton, login: d.login, socles: d.socles || [] });
+        const d = r.ok ? await r.json() : null;
+        if (!d || config.serveur !== sv) return false;
+        Object.assign(sv, { jeton: d.jeton, login: d.login, socles: d.socles || [] });
         sauver();
         serveur.appel('GET', '/api/moi').then(m => { noterPartages(m); sauver(); invalider(); }, () => {});
         traiterInvitation();
@@ -800,7 +804,7 @@ const App = (() => {
       sauver();
       // Une notification d'essai tout de suite : l'utilisateur voit que la
       // chaîne complète (serveur → service de push → téléphone) fonctionne.
-      try { await serveur.appel('POST', '/api/push/essai', {}); } catch (e) { noterErreur('push essai : ' + (e && e.message)); }
+      try { await serveur.appel('POST', '/api/push/essai', {}); } catch (e) { /* l'essai seul a échoué : le push, lui, est actif */ }
     }
   };
 
@@ -835,7 +839,7 @@ const App = (() => {
     invitationLue = null;
     try {
       const r = await serveur.appel('POST', '/api/invitations/accepter', { code: inv.code });
-      config.serveur.socles = r.socles || config.serveur.socles || [];
+      config.serveur.socles = r.socles || config.serveur.socles;        // une liste : ouvrirSession l'a posée
       let s = socle(r.socle);
       if (!s) { s = { id: r.socle, nom: r.socle, jeton: '' }; config.socles.push(s); }
       s.partage = { droit: r.droit, jusqua: r.jusqua || null };
@@ -884,16 +888,16 @@ const App = (() => {
   }
   async function infosServeur(origine) {
     // Une adresse qui ne répond pas ne doit pas figer l'écran de connexion.
-    const abandon = typeof AbortController === 'function' ? new AbortController() : null;
-    const minuteur = abandon ? setTimeout(() => abandon.abort(), 6000) : 0;
+    const abandon = new AbortController();
+    const minuteur = setTimeout(() => abandon.abort(), 6000);
     try {
-      const r = await fetch(origine + '/api/infos', { cache: 'no-store', signal: abandon ? abandon.signal : undefined });
+      const r = await fetch(origine + '/api/infos', { cache: 'no-store', signal: abandon.signal });
       const i = r.ok ? await r.json() : null;
       return i && i.serveur === 'terrariums' ? i : null;
     } finally { clearTimeout(minuteur); }
   }
   async function postServeur(origine, chemin, corps) {
-    const r = await fetch(origine + chemin, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps || {}) });
+    const r = await fetch(origine + chemin, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) });
     let d = null;
     try { d = await r.json(); } catch (e) { /* vide */ }
     if (!r.ok) throw Object.assign(new Error((d && d.erreur) || ('HTTP ' + r.status)), { statut: r.status });
@@ -925,7 +929,7 @@ const App = (() => {
     texte($('#compte-erreur'), '');
     $('#b-url').value = c.origine;
     $('#b-user').value = '';
-    if (client) { try { client.end(true); } catch (e) { /* déjà fermé */ } client = null; }
+    if (client) { client.end(true); client = null; }
     connecter();
     montrer('liste');
     if (etiquetteLue) { const lue = etiquetteLue; etiquetteLue = null; api.nouveauSocle(lue); }
@@ -943,17 +947,12 @@ const App = (() => {
       clientDataJSON: versB64u(r.clientDataJSON), attestationObject: versB64u(r.attestationObject) });
   }
 
+  // Toujours avec un broker réglé (lancerSession, enregistrerBroker, connecterCompte).
   function connecter() {
-    if (!config.broker || !config.broker.url) {
-      chercherServeurDefaut();
-      if (typeof location !== 'undefined' && location.hash === '#/technique') etapeAccueil = 'technique';
-      montrer('broker');
-      return;
-    }
     // Serveur déjà connu de cette configuration : session rouverte tout de
     // suite ; sinon, c'est son annonce MQTT qui déclenchera la détection.
     if (config.serveur) serveur.detecter().then(ok => { invalider(); if (ok) verifierDemandesSupport(); });
-    if (client) { try { client.end(true); } catch (e) { /* déjà fermé */ } }
+    if (client) client.end(true);
 
     lien(t('connexion'), 'attente');
     client = mqtt.connect(config.broker.url, optionsClient(config.broker));
@@ -972,7 +971,6 @@ const App = (() => {
     client.on('close',     () => lien(t('horsLigne'), 'ko'));
     client.on('error', e => {
       lien(t('erreurLien', { m: e.message }), 'ko');
-      noterErreur('broker : ' + e.message);
       // Un compte par e-mail refusé par le broker : sa session a expiré.
       if (config.broker && config.broker.compte && /identifiants incorrects|non autorisé/.test(e.message)) api.sessionExpiree();
     });
@@ -1061,7 +1059,7 @@ const App = (() => {
         if (enDirect && avant) { e.horsLigneDepuis = Date.now(); e.departVu = true; }
         else if (!e.horsLigneDepuis) e.horsLigneDepuis = e.derniereMaj || null;
       } else {
-        if (e.departVu && enDirect) message(t('socleRevenu', { nom: (socle(id) || {}).nom || id }));
+        if (e.departVu && enDirect) message(t('socleRevenu', { nom: socle(id).nom || id }));     // départ vu : un socle de la liste
         delete e.horsLigneDepuis; delete e.departVu;
       }
     } else if (sujet.endsWith('/sante')) {
@@ -1233,7 +1231,7 @@ const App = (() => {
   // sujet MQTT, lui, distingue la casse : « terraa1b2c3 » n'aurait jamais rien
   // reçu. Les identifiants d'une autre forme (socle simulé…) restent tels quels.
   function normaliserId(brut) {
-    const id = String(brut || '').replace(/\s+/g, '');
+    const id = brut.replace(/\s+/g, '');          // toujours une chaîne : un champ, ou l'étiquette décodée
     const m = /^(?:terrarium-config-|terra)?([0-9a-f]{6})$/i.exec(id);
     return m ? 'terra' + m[1].toUpperCase() : id;
   }
@@ -1258,8 +1256,10 @@ const App = (() => {
   // Retire un socle de l'appareil : abonnements (sans quoi le broker continuait
   // d'envoyer son état, qui réapparaissait dans les notifications), état, configuration.
   function oublierSocle(id) {
-    if (client && client.connected) { try { client.unsubscribe(sujets(id)); } catch (e) { /* déjà parti */ } }
-    [etats, courbes, stats, generaux, alertesVues].forEach(o => { delete o[id]; });
+    if (client && client.connected) client.unsubscribe(sujets(id));
+    // Rien de lui ne reste : réajouté plus tard, il repart de zéro (la copie de
+    // réglages comprise, qui ne prend une cible qu'avec son état).
+    [etats, courbes, stats, generaux, programmes, reseaux, alertesVues, tr.sauvegardes, tr.erreurs].forEach(o => { delete o[id]; });
     oublierDernierEtat(id);
     if (serviceMod) serviceMod.oublier(id);
     config.socles = config.socles.filter(x => x.id !== id);
@@ -1321,7 +1321,7 @@ const App = (() => {
   function notifier(titre, corps, id) {
     if (etatNotifications() !== 'granted') return;
     // Le socle voyage avec la notification : un appui l'ouvre (sw.js).
-    const o = { body: corps, tag: titre, icon: 'icone.svg', data: { socle: id || null } };
+    const o = { body: corps, tag: titre, icon: 'icone.svg', data: { socle: id } };
     const directe = () => { try { new Notification(titre, o); } catch (e) { /* refusée par ce navigateur */ } };
     const sw = /** @type {any} */ (navigator).serviceWorker;
     (sw && sw.getRegistration ? sw.getRegistration() : Promise.resolve())
@@ -1339,9 +1339,8 @@ const App = (() => {
 
   // Ne notifie qu'aux transitions : sans cela, chaque publication du socle
   // rejouerait l'alerte.
-  function surveillerAlertes(id) {
+  function surveillerAlertes(id) {                // appelée par recevoir(), qui a créé l'état
     const e = etats[id];
-    if (!e || !e.zones) return;
     const s = socle(id);
     const nom = (s && s.nom) || id;
     if (!alertesVues[id]) alertesVues[id] = [];
@@ -1369,15 +1368,15 @@ const App = (() => {
   }
 
   // ------------------------------------------------------------------- outils
-  const esc = s => String(s == null ? '' : s)
-    .replace(/[<>&"']/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', '\'': '&#39;' }[c] || c));
+  const ENTITES = { '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', '\'': '&#39;' };
+  const esc = s => String(s == null ? '' : s).replace(/[<>&"']/g, c => ENTITES[c]);
   const attr = v => (v === undefined || v === null) ? '' : esc(v);
   const icone = nom => `<svg class="ico" aria-hidden="true"><use href="#${nom}"/></svg>`;
 
-  // Les claviers français écrivent « 33,5 » : une virgule est un point.
+  // Les claviers français écrivent « 33,5 » : une virgule est un point. Toujours
+  // la valeur d'un champ (une chaîne) ; vide ne vaut pas zéro.
   function nombre(texte) {
-    if (texte === undefined || texte === null) return NaN;
-    const t_ = String(texte).trim().replace(',', '.');
+    const t_ = texte.trim().replace(',', '.');
     return t_ === '' ? NaN : Number(t_);
   }
   // Lit un champ numérique ; vide veut dire « inchangé », jamais zéro.
@@ -1392,8 +1391,8 @@ const App = (() => {
   // en heures : la conversion vit ici, comme dans le firmware.
   const enHHMM = m => (m === undefined || m === null || m === '') ? ''
     : String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
-  function depuisHHMM(t_) {
-    const m = /^\s*(\d{1,2})[:hH](\d{1,2})\s*$/.exec(t_ || '');
+  function depuisHHMM(t_) {                     // la valeur d'un champ
+    const m = /^\s*(\d{1,2})[:hH](\d{1,2})\s*$/.exec(t_);
     if (!m) return null;
     const h = +m[1], mn = +m[2];
     return (h > 23 || mn > 59) ? null : h * 60 + mn;
@@ -1414,7 +1413,7 @@ const App = (() => {
 
   const lireFichier = fichier => new Promise((res, rej) => {
     const r = new FileReader();
-    r.onload = () => res(String(r.result || ''));
+    r.onload = () => res(String(r.result));      // readAsText : toujours une chaîne
     r.onerror = () => rej(new Error('lecture impossible'));
     r.readAsText(fichier);
   });
@@ -1443,8 +1442,7 @@ const App = (() => {
 
   // Une seule mise à jour par image, quel que soit le nombre de messages reçus.
   let prevu = false;
-  const planifier = typeof requestAnimationFrame === 'function'
-    ? cb => requestAnimationFrame(cb) : cb => setTimeout(cb, 16);
+  const planifier = cb => requestAnimationFrame(cb);
   function invalider() {
     if (prevu) return;
     prevu = true;
@@ -1485,7 +1483,6 @@ const App = (() => {
     else dlg.setAttribute('open', '');
   }
   function fermerDialogue(dlg) {
-    if (!dlg) return;
     if (typeof dlg.close === 'function' && dlg.open) dlg.close();
     else dlg.removeAttribute('open');
   }
@@ -1504,14 +1501,14 @@ const App = (() => {
         doc.body.appendChild(dlg);
       }
       texte($('#dlg-titre'), o.titre);
-      texte($('#dlg-texte'), o.texte || '');
+      texte($('#dlg-texte'), o.texte);
       const non = dlg.querySelector('[data-dlg="non"]'), oui = dlg.querySelector('[data-dlg="oui"]');
       texte(non, t('cancel'));
-      texte(oui, o.ok || t('confirmer'));
+      texte(oui, o.ok);                             // chaque question nomme son geste
       oui.className = 'btn' + (o.danger ? ' btn-danger' : '');
       resolutionConfirmation = res;
       ouvrirDialogue(dlg);
-      try { oui.focus(); } catch (e) { /* hors écran */ }
+      oui.focus();
     });
   }
   // Saisie d'un nouveau code (deux fois) ; null si annulé.
@@ -1544,7 +1541,7 @@ const App = (() => {
       texte($('#code-erreur'), '');
       dlg._res = res;
       ouvrirDialogue(dlg);
-      try { $('#code-1').focus(); } catch (e) { /* hors écran */ }
+      $('#code-1').focus();
     });
   }
 
@@ -1670,7 +1667,7 @@ const App = (() => {
     // Une entrée déjà à nous (rechargement) a déjà ses parents dans l'historique.
     if (!EMPILER || !demarrage || !r || !(r.id || r.reglages) || (history.state && history.state.terrarium)) return;
     try {
-      const ici = adresseCourante() || '#/';
+      const ici = /** @type {string} */ (adresseCourante());     // liste, réglages ou socle : toujours une adresse
       history.replaceState({ terrarium: true, avant: null }, '', '#/');
       // Chaque parent, du socle jusqu'à l'écran ouvert (accueil, feuille, sous-feuille).
       const chaine = [];
@@ -1703,7 +1700,6 @@ const App = (() => {
   function peindreVersion() {
     if (versionApp && versionApp.firmware) invalider();   // la carte « Mise à jour » dépend de la version publiée
     const el = $('#version-app');
-    if (!el) return;
     const v = versionApp ? `v${versionApp.version}` + (versionApp.commit ? ` · ${String(versionApp.commit).slice(0, 7)}` : '') : t('versionDev');
     texte(el, 'Terrariums ' + v);
   }
@@ -1738,7 +1734,7 @@ const App = (() => {
 
   // La ligne d'état d'un socle : une pastille, une phrase.
   function ligneEtat(e) {
-    const zs = e.zones || [];
+    const zs = e.zones;
     const k = zs.findIndex(z => z && z.defaut);
     let c = 'ok', txt = t('toutVaBien');
     if (!e.enLigne) { c = 'eteint'; txt = e.horsLigneDepuis ? t('horsLigneDepuis', { h: heureOuJour(e.horsLigneDepuis) }) : t('horsLigne'); }
@@ -1758,7 +1754,7 @@ const App = (() => {
   // bleuit) selon qu'elle chauffe, une zone en défaut est cerclée de rouge.
   // Tout en SVG : pas d'image à télécharger, et les couleurs suivent le thème.
   function illustration(e, k, petite) {
-    const zs = e.zones || [];
+    const zs = e.zones;
     const force = i => {
       const z = zs[i];
       if (!z || z.defaut || !e.enLigne) return 0;
@@ -1790,7 +1786,7 @@ const App = (() => {
   // Vue de dessus, pour l'écran d'une zone : la zone choisie rougeoie d'autant
   // plus qu'elle demande de chauffe.
   function vueDessus(e, i) {
-    const z = (e.zones || [])[i] || {};
+    const z = e.zones[i];                         // patcherZone ne l'appelle que pour une zone connue
     const f = !e.enLigne || z.defaut ? 0 : Math.round((.2 + .8 * Math.min(1, (+z.demande || 0) / 100)) * 10) / 10;
     return `<svg class="ill" viewBox="0 0 342 214" aria-hidden="true">
       <defs><radialGradient id="gd" class="lz${i}"><stop offset="0" stop-opacity=".95"/><stop offset=".55" stop-opacity=".4"/><stop offset="1" stop-opacity="0"/></radialGradient>
@@ -1850,7 +1846,7 @@ const App = (() => {
     return d.toLocaleString(langue === 'en' ? 'en-GB' : 'fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   }
   function carteHorsLigne(s, e) {
-    const zs = (e.zones || []).filter(Boolean);
+    const zs = e.zones.filter(Boolean);
     const max = zs.length && zs.every(z => z.max !== undefined) ? deg(Math.min(...zs.map(z => +z.max))) + '°' : null;
     const essai = essaisSocle[s.id] || {};
     const etat = essai.enCours ? t('hlRecherche')
@@ -1866,7 +1862,8 @@ const App = (() => {
         <a class="btn btn-secondaire" href="${esc(adresse)}" target="_blank" rel="noopener noreferrer">${t('hlPageLocale')}</a></div>`;
   }
 
-  const minutesSilence = e => (e.enLigne && e.derniereMaj) ? Math.floor((Date.now() - e.derniereMaj) / 60000) : 0;
+  // Appelée pour un socle silencieux (silencieux(e) : en ligne, dernière nouvelle datée).
+  const minutesSilence = e => Math.floor((Date.now() - e.derniereMaj) / 60000);
   const silencieux = e => !!(e.enLigne && e.derniereMaj && Date.now() - e.derniereMaj > SILENCE_MS);
 
   // Compatibilité de protocole : un socle plus récent que l'application, ou
@@ -1898,7 +1895,7 @@ const App = (() => {
     // dont le broker a annoncé l'absence.
     const n = config.socles.filter(s => {
       const e = etats[s.id];
-      return e && ((e.statutRecu && !e.enLigne) || (e.zones || []).some(z => z && z.defaut));
+      return e && ((e.statutRecu && !e.enLigne) || e.zones.some(z => z && z.defaut));
     }).length;
     peindre($('#bandeau-liste'), n ? `<p class="bandeau-attention" role="status">${icone('i-alerte')}${t(n > 1 ? 'attentionN' : 'attention1', { n })}</p>` : '');
 
@@ -1932,7 +1929,7 @@ const App = (() => {
         cartes.set(s.id, carte);
       }
       const e = etats[s.id] || { enLigne: false, zones: [] };
-      const zones = e.zones || [];
+      const zones = e.zones;
       carte.classList.toggle('alerte', zones.some(z => z && z.defaut));
       carte.classList.toggle('compacte', compacte);
       peindre(carte, compacte ? ligneCompacte(s, e) : `<div class="socle-tete">${illustration(e, 'l' + i, true)}
@@ -1967,7 +1964,7 @@ const App = (() => {
   // Une ligne : pastille d'état, nom, et la température de chaque zone (un
   // point de couleur la désigne ; le chiffre reste dans la couleur du texte).
   function ligneCompacte(s, e) {
-    const zs = e.zones || [];
+    const zs = e.zones;                          // un état connu, ou { enLigne: false, zones: [] }
     const k = zs.findIndex(z => z && z.defaut);
     const etat = !e.enLigne ? ['eteint', t('horsLigne')] : k >= 0 ? ['ko', t('defautDans', { d: esc(zs[k].defaut), z: nomZone(zs[k], k) })]
       : silencieux(e) ? ['warn', t('silencieux', { m: minutesSilence(e) })] : ['ok', t('toutVaBien')];
@@ -1991,7 +1988,7 @@ const App = (() => {
     const th = themeChoisi(), racine = doc.documentElement;
     if (th === 'auto') delete racine.dataset.theme; else racine.dataset.theme = th;
     doc.querySelectorAll('meta[name="theme-color"]').forEach(m => {
-      const sombre = th === 'auto' ? /dark/.test(m.getAttribute('media') || '') : th === 'sombre';
+      const sombre = th === 'auto' ? /dark/.test(String(m.getAttribute('media'))) : th === 'sombre';
       m.setAttribute('content', sombre ? '#0d0e10' : '#ffffff');
     });
   }
@@ -2125,7 +2122,7 @@ const App = (() => {
     const d = pa.acces[pa.socle];
     if (!d) chargerPartage(pa.socle);
     const date = ms => new Date(ms).toLocaleDateString(langue === 'en' ? 'en-GB' : 'fr-FR', { day: '2-digit', month: '2-digit' });
-    const initiales = n => (String(n || '?').replace(/@.*/, '').split(/[^A-Za-zÀ-ÿ0-9]+/).filter(Boolean).slice(0, 2).map(x => x[0]).join('') || '?').toUpperCase();
+    const initiales = n => (String(n).replace(/@.*/, '').split(/[^A-Za-zÀ-ÿ0-9]+/).filter(Boolean).slice(0, 2).map(x => x[0]).join('') || '?').toUpperCase();
     peindre(r('pa-liste'), !d || d.chargement ? `<p class="aide" aria-busy="true">${t('chargementReglages')}</p>`
       : d.erreur ? `<p class="aide">${esc(d.erreur)}</p>`
       : (d.acces || []).map(a => `<div class="ligne-reglage ligne-acces"><span class="avatar${a.droit === 'titulaire' ? '' : ' invite'}" aria-hidden="true">${esc(initiales(a.email || a.login))}</span>
@@ -2138,8 +2135,8 @@ const App = (() => {
     const durees = r('pa-durees');
     if (durees) durees.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(+(/** @type {any} */ (b).dataset.j) === pa.jours)));
     doc.querySelectorAll('input[name="pa-droit"]').forEach((/** @type {any} */ el) => { el.checked = el.value === pa.droit; });
-    const s = socle(pa.socle);
-    peindre(r('pa-lien'), pa.lien ? `<div class="lien-pret"><strong>${t('paLienPret', { n: esc((s && s.nom) || pa.socle) })}</strong>
+    const s = socle(pa.socle);                   // un de mes socles (miens), choisi plus haut
+    peindre(r('pa-lien'), pa.lien ? `<div class="lien-pret"><strong>${t('paLienPret', { n: esc(s.nom || pa.socle) })}</strong>
         <small>${t('paLienAide')}</small>${pa.droit === 'reglage' ? `<small class="attention-texte">${t('paLienCode')}</small>` : ''}
         <input class="lien-invitation" readonly value="${attr(pa.lien)}" aria-label="${attr(t('paLienLib'))}">
         <div class="boutons deux"><button type="button" class="btn btn-secondaire" data-action="paCopier">${t('paCopier')}</button>
@@ -2160,9 +2157,9 @@ const App = (() => {
   }
   async function partagerLien(envoyer) {
     if (!pa.lien) return;
-    const s = socle(pa.socle || '');
+    const s = socle(pa.socle);                   // un lien n'existe que pour le socle choisi
     if (envoyer && navigator.share) {
-      try { await navigator.share({ title: t('paTitreEnvoi'), text: t('paTexteEnvoi', { n: (s && s.nom) || pa.socle }), url: pa.lien }); return; }
+      try { await navigator.share({ title: t('paTitreEnvoi'), text: t('paTexteEnvoi', { n: s.nom || pa.socle }), url: pa.lien }); return; }
       catch (e) { if (e && e.name === 'AbortError') return; }
     }
     try { await navigator.clipboard.writeText(pa.lien); message(t('paCopie')); }
@@ -2264,7 +2261,7 @@ const App = (() => {
       if (cmd === 'globaux' && rep_) generaux[id] = rep_;
       return !accepte || accepte(rep_);
     }, () => false)));
-    const ko = ids.filter((_, i) => !r[i]).map(id => (socle(id) && socle(id).nom) || id);
+    const ko = ids.filter((_, i) => !r[i]).map(id => socle(id).nom || id);
     orgResultat = !ko.length ? (ids.length === 1 ? t('orgConfirme1') : t('orgConfirmeN', { n: ids.length }))
       : t('orgPartiel', { k: ids.length - ko.length, n: ids.length, noms: ko.join(', ') });
     ids.forEach(id => commander(id, 'etat').catch(() => {}));
@@ -2299,13 +2296,13 @@ const App = (() => {
       dlg.addEventListener('close', () => fin(null), { once: true });
       dlg.querySelector('form').addEventListener('submit', ev => {
         ev.preventDefault(); ev.stopPropagation();
-        const mode = dlg.querySelector('input[name="dv-mode"]:checked');
-        const r = paramsVacances(dlg.querySelector('#dv-debut').value, dlg.querySelector('#dv-fin').value, mode ? +mode.value : 0, dlg.querySelector('#dv-alertes').checked);
+        const mode = dlg.querySelector('input[name="dv-mode"]:checked');      // l'un des deux est toujours coché
+        const r = paramsVacances(dlg.querySelector('#dv-debut').value, dlg.querySelector('#dv-fin').value, +mode.value, dlg.querySelector('#dv-alertes').checked);
         if (r.erreur) { texte($('#dv-erreur'), r.erreur); return; }
         fin(r.params);
       });
       ouvrirDialogue(dlg);
-      setTimeout(() => { try { dlg.querySelector('#dv-debut').focus(); } catch (e) { /* hors écran */ } }, 30);
+      setTimeout(() => { dlg.querySelector('#dv-debut').focus(); }, 30);
     });
   }
 
@@ -2345,17 +2342,19 @@ const App = (() => {
       case 'min': return v + ' min';
       case 's': return v + ' s';
       case 'oui': return t(v ? 'trOui' : 'trNon');
-      case 'minSigne': return (v > 0 ? '+' : '') + v + ' min';
-      default: return String(v);
+      default: return (v > 0 ? '+' : '') + v + ' min';      // minSigne : le dernier format de CHAMPS_TR
     }
   }
   const egalTr = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 1e-6 : a === b);
-  const nomSocleTr = id => (id === 'fichier' && tr.fichier ? t('trFichierDe', { f: tr.fichier.nom }) : ((socle(id) || {}).nom || id || ''));
+  // Toujours un socle de la liste, ou « fichier » une fois un fichier lu (patcherTransfert y veille).
+  const nomSocleTr = id => (id === 'fichier' ? t('trFichierDe', { f: tr.fichier.nom }) : (socle(id).nom || id));
   const sauvegardeTr = id => (id === 'fichier' ? (tr.fichier && tr.fichier.sauvegarde) : tr.sauvegardes[id]);
+  // Une lecture qui a échoué n'est pas relancée d'elle-même (chaque repeinture
+  // redemandait sinon la sauvegarde au socle, sans fin) : elle l'est quand on
+  // choisit de nouveau ce socle, ou qu'on rouvre la page.
   function chargerSauvegardeTr(id) {
-    if (!id || id === 'fichier' || tr.sauvegardes[id] || tr.chargement[id]) return;
+    if (!id || id === 'fichier' || tr.sauvegardes[id] || tr.chargement[id] || tr.erreurs[id]) return;
     tr.chargement[id] = true;
-    delete tr.erreurs[id];
     commander(id, 'sauvegarde')
       .then(r => { if (r && r.sauvegarde && Array.isArray(r.sauvegarde.zones)) tr.sauvegardes[id] = r.sauvegarde; else tr.erreurs[id] = t('importInvalide'); },
             e => { tr.erreurs[id] = e.message; })
@@ -2366,11 +2365,11 @@ const App = (() => {
   function calculerTransfert() {
     const src = sauvegardeTr(tr.de), dst = sauvegardeTr(tr.vers);
     if (!src || !dst) return null;
-    const ed = etats[tr.vers] || { zones: [] };
+    const ed = etats[tr.vers];
     /** @type {Array<{cle: string, lib: string, libSeul?: string, avant?: string, apres?: string, defaut?: boolean}>} */
     const lignes = [];
     const zones = [], notes = [];
-    const nz = Math.min((src.zones || []).length, (dst.zones || []).length, 2);
+    const nz = Math.min(src.zones.length, dst.zones.length, 2);       // des tableaux : vérifiés à la lecture (socle ou fichier)
     for (let z = 0; z < nz; z++) {
       const a = dst.zones[z] || {}, b = src.zones[z] || {};
       const nomZ = a.nom || t('zoneN', { n: z + 1 });
@@ -2527,7 +2526,7 @@ const App = (() => {
         fin(a);
       });
       ouvrirDialogue(dlg);
-      setTimeout(() => { try { dlg.querySelector('#mdp-1').focus(); } catch (e) { /* hors écran */ } }, 30);
+      setTimeout(() => { dlg.querySelector('#mdp-1').focus(); }, 30);
     });
   }
   async function chiffrerTexte(mdp, clair) {
@@ -2550,10 +2549,9 @@ const App = (() => {
     if (!mdp) return;
     const env = await chiffrerTexte(mdp, JSON.stringify(sauv));
     const nom = String(nomSocleTr(id)).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || id;
-    telecharger(`reglages-${nom}-${new Date().toISOString().slice(0, 10)}.json`,
+    if (telecharger(`reglages-${nom}-${new Date().toISOString().slice(0, 10)}.json`,
       JSON.stringify(Object.assign({ format: 'terrariums-reglages', version: 2, chiffre: true, socle: id, date: new Date().toISOString() }, env), null, 2) + '\n',
-      'application/json');
-    message(t('trExporte'));
+      'application/json')) message(t('trExporte'));
   }
   async function importerReglagesFichier(fichier) {
     let d;
@@ -2584,10 +2582,10 @@ const App = (() => {
     let depuis = 0, aujourdhui = null;
     for (let page = 0; page < 20; page++) {
       const r = await commander(id, 'jours', { n: 30, depuis });
-      const j = (r && r.jours) || {};
+      const j = r.jours || {};
       if (!page) aujourdhui = j.aujourdhui || null;
       const lot = Array.isArray(j.jours) ? j.jours : [];
-      jours.push(...lot);
+      jours.push(...lot.filter(x => x && typeof x.date === 'string'));     // un résumé illisible ne casse pas la suite
       if (!lot.length || j.depuis === undefined) break;
       depuis += lot.length;
       if ((j.total !== undefined && depuis >= j.total) || lot[lot.length - 1].date <= jusquAu) break;
@@ -2611,10 +2609,10 @@ const App = (() => {
     } else {
       const heures = Math.min(jours, 14) * 24;
       for (let decalage = 0; decalage < heures; decalage += 15) {
-        const r = await commander(id, 'historique', { heures: 15, max: 180, decalage });
-        noter(r && r.points);
+        const r = await commander(id, 'historique', { heures: 15, max: 180, decalage });     // une réponse acceptée : un objet
+        noter(r.points);
         progres((decalage + 15) / heures);
-        if (!r || r.decalage === undefined || !(r.points || []).length) break;
+        if (r.decalage === undefined || !(r.points || []).length) break;
       }
       if (hist.disponible()) noter(await hist.lire(id, depuis));
     }
@@ -2663,15 +2661,16 @@ const App = (() => {
       page() { ops = []; pages.push(ops); },
       nombrePages: () => pages.length,
       surPage(i) { ops = pages[i]; },
-      texte(x, y, chaine, o = {}) {
-        const taille = o.taille || 10, gras = !!o.gras;
+      // Chaque appel donne sa taille (et ses traits leur couleur) : pas de valeur par défaut.
+      texte(x, y, chaine, o) {
+        const taille = o.taille, gras = !!o.gras;
         const l = largeurPdf(chaine, taille, gras);
         const xx = o.align === 'droite' ? x - l : o.align === 'centre' ? x - l / 2 : x;
         ops.push(`BT /${gras ? 'F2' : 'F1'} ${n(taille)} Tf ${rvb(o.couleur || [18, 19, 21])} rg ${n(xx)} ${n(y_(y))} Td (${chainePdf(chaine)}) Tj ET`);
       },
       // Un paragraphe coupé aux espaces ; rend la hauteur occupée.
-      paragraphe(x, y, chaine, largeur, o = {}) {
-        const taille = o.taille || 10, gras = !!o.gras, interligne = taille * 1.35;
+      paragraphe(x, y, chaine, largeur, o) {
+        const taille = o.taille, gras = !!o.gras, interligne = taille * 1.35;
         let ligne = '', yy = y;
         String(chaine).split(' ').forEach(mot => {
           const essai = ligne ? ligne + ' ' + mot : mot;
@@ -2680,8 +2679,8 @@ const App = (() => {
         if (ligne) { this.texte(x, yy, ligne, o); yy += interligne; }
         return yy - y;
       },
-      trait(points, o = {}) {
-        ops.push(`${n(o.epaisseur || 1)} w ${rvb(o.couleur || [18, 19, 21])} RG ${o.tirets ? `[${o.tirets.join(' ')}] 0 d` : '[] 0 d'} `
+      trait(points, o) {
+        ops.push(`${n(o.epaisseur || 1)} w ${rvb(o.couleur)} RG ${o.tirets ? `[${o.tirets.join(' ')}] 0 d` : '[] 0 d'} `
           + points.map((p, i) => `${n(p[0])} ${n(y_(p[1]))} ${i ? 'l' : 'm'}`).join(' ') + ' S');
       },
       rect(x, y, l, h, couleur) { ops.push(`${rvb(couleur)} rg ${n(x)} ${n(y_(y + h))} ${n(l)} ${n(h)} re f`); },
@@ -2727,15 +2726,15 @@ const App = (() => {
   }
   const nombreFr = (v, dec) => (langue === 'en' ? Number(v).toFixed(dec) : Number(v).toFixed(dec).replace('.', ','));
   async function construireCarnet(id, decalageMois) {
-    const s = socle(id) || { nom: id }, e = etats[id] || { zones: [] };
+    const s = socle(id), e = etats[id] || { zones: [] };      // ex.id : un socle de la liste, peut-être jamais vu en ligne
     const debutMois = moisDe(decalageMois), cle = cleMois(debutMois);
     const enCours = decalageMois === 0;
     const dernierJour = enCours ? new Date().getDate() : new Date(debutMois.getFullYear(), debutMois.getMonth() + 1, 0).getDate();
     const { jours, aujourdhui } = await lireJours(id, cle + '-01');
-    const duMois = jours.filter(j => j && typeof j.date === 'string' && j.date.startsWith(cle)).sort((a, b) => (a.date < b.date ? -1 : 1));
+    const duMois = jours.filter(j => j.date.startsWith(cle)).sort((a, b) => (a.date < b.date ? -1 : 1));
     let journal = [];
-    try { journal = lireJournal((await commander(id, 'journal')).texte || '', e.zones || []); } catch (err) { /* journal illisible : la page le dit */ }
-    const zonesNoms = [0, 1].map(k => (e.zones && e.zones[k] && e.zones[k].nom) || t('zoneN', { n: k + 1 }));
+    try { journal = lireJournal((await commander(id, 'journal')).texte || '', e.zones); } catch (err) { /* journal illisible : la page le dit */ }
+    const zonesNoms = [0, 1].map(k => (e.zones[k] && e.zones[k].nom) || t('zoneN', { n: k + 1 }));
     const pdf = ecrivainPdf(), C = COULEURS_CN, G = 48, D = 547;
     const titreDoc = t('cnTitre', { m: deMois(debutMois, true) });
     const deg1 = v => (v === null || v === undefined || isNaN(v) ? '—' : nombreFr(v, 1) + '°');
@@ -2753,7 +2752,7 @@ const App = (() => {
     if (!duMois.length) { y += pdf.paragraphe(G, y, t('cnAucunResume'), D - G, { taille: 11, couleur: C.gris }) + 10; }
     let kwhTotal = 0;
     [0, 1].forEach(k => {
-      const z = (e.zones || [])[k] || {};
+      const z = e.zones[k] || {};
       const mins = duMois.map(j => j.zones[k] && j.zones[k].min).filter(v => typeof v === 'number');
       const maxs = duMois.map(j => j.zones[k] && j.zones[k].max).filter(v => typeof v === 'number');
       const moys = duMois.map(j => j.zones[k] && j.zones[k].moyenne).filter(v => typeof v === 'number');
@@ -2783,7 +2782,7 @@ const App = (() => {
     pdf.paragraphe(G, 94, t('cnCourbesAide'), D - G, { taille: 9, couleur: C.gris });
     [0, 1].forEach(k => {
       const haut = 140 + k * 330, bas = haut + 250, gauche = G + 34;
-      const z = (e.zones || [])[k] || {};
+      const z = e.zones[k] || {};
       const valeurs = duMois.flatMap(j => j.zones[k] ? [j.zones[k].min, j.zones[k].max] : []).concat([z.jour, z.nuit]).filter(v => typeof v === 'number');
       let mini = valeurs.length ? Math.floor(Math.min(...valeurs) - 1) : 15, maxi = valeurs.length ? Math.ceil(Math.max(...valeurs) + 1) : 35;
       if (maxi - mini < 4) { maxi += 2; mini -= 2; }
@@ -2910,8 +2909,8 @@ const App = (() => {
   }
 
   // --- La page Exports (F16, F17) ------------------------------------------
-  /** @type {{id: string|null, mois: string, periode: number, pdf: any, csv: any, travail: string|null, progres: number, erreur: string}} */
-  const ex = { id: null, mois: '0', periode: 30, pdf: null, csv: null, travail: null, progres: 0, erreur: '' };
+  /** @type {{id: string|null, mois: string, periode: number, pdf: any, csv: any, travail: string|null, progres: number, erreur: string, erreurDe: string}} */
+  const ex = { id: null, mois: '0', periode: 30, pdf: null, csv: null, travail: null, progres: 0, erreur: '', erreurDe: '' };
   const partagePossible = () => typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && typeof File === 'function';
   function structureExports() {
     const seg = (action, attribut, valeur, lib) => `<button type="button" data-action="${action}" data-${attribut}="${valeur}" aria-pressed="false">${lib}</button>`;
@@ -2944,13 +2943,15 @@ const App = (() => {
     texte(r('aide-csv'), serveur.actif() || ex.periode === 30 ? t('exMesuresFines') : t('exMesuresJour'));
     const pret = (quoi, lib) => `<div class="bandeau-fait"><span>${esc(lib)}</span><button type="button" class="btn btn-petit" data-action="exPartager" data-quoi="${quoi}">${partagePossible() ? t('exPartager') : t('exEnregistrer')}</button></div>`;
     const bouton = (action, lib, principal) => `<button type="button" class="btn btn-plein${principal ? '' : ' btn-secondaire'}" data-action="${action}"${ex.travail || !ex.id ? ' disabled' : ''}>${lib}</button>`;
-    const erreur = ex.erreur ? `<p class="aide">${esc(ex.erreur)}</p>` : '';
+    // L'erreur s'affiche sous l'export qui l'a eue : celle des mesures restait
+    // invisible quand un carnet était prêt.
+    const erreur = quoi => (ex.erreur && ex.erreurDe === quoi ? `<p class="aide">${esc(ex.erreur)}</p>` : '');
     peindre(r('pdf'), !ex.id ? `<p class="aide">${t('exAucunSocle')}</p>`
       : ex.pdf ? pret('pdf', t('exPdfPret', { m: ex.pdf.mois, n: ex.pdf.pages }))
-      : ex.travail === 'pdf' ? `<button type="button" class="btn btn-plein" disabled>${t('exCreation')}</button>` : bouton('exPdf', t('exCreerPdf'), true) + (ex.travail ? '' : erreur));
+      : ex.travail === 'pdf' ? `<button type="button" class="btn btn-plein" disabled>${t('exCreation')}</button>` : bouton('exPdf', t('exCreerPdf'), true) + erreur('pdf'));
     peindre(r('csv'), !ex.id ? ''
       : ex.csv ? pret('csv', t('exCsvPret', { n: ex.csv.lignes.toLocaleString(langue === 'en' ? 'en-GB' : 'fr-FR') }))
-      : ex.travail === 'csv' ? `<button type="button" class="btn btn-plein btn-secondaire" disabled>${t('exLecture', { p: Math.round(ex.progres * 100) })}</button>` : bouton('exCsv', t('exExporterCsv'), false));
+      : ex.travail === 'csv' ? `<button type="button" class="btn btn-plein btn-secondaire" disabled>${t('exLecture', { p: Math.round(ex.progres * 100) })}</button>` : bouton('exCsv', t('exExporterCsv'), false) + erreur('csv'));
     patcherCarnetMail(r);
   }
 
@@ -2981,8 +2982,7 @@ const App = (() => {
     invalider();
   }
   function patcherCarnetMail(r) {
-    const bloc = r('mail');
-    if (!bloc) return;
+    const bloc = r('mail');                      // la page Exports, qui seule l'appelle, l'a toujours
     bloc.hidden = !carnetMailPossible();
     if (bloc.hidden) return;
     chargerCarnetMail();
@@ -3012,7 +3012,7 @@ const App = (() => {
     if (!id || ex.travail) return;
     ex.travail = 'pdf'; ex.erreur = ''; invalider();
     try { ex.pdf = await construireCarnet(id, +ex.mois); }
-    catch (e) { ex.erreur = e && e.delai ? t('exMuet', { n: (socle(id) || {}).nom || id }) : t('exErreur', { m: e.message }); }
+    catch (e) { ex.erreur = e && e.delai ? t('exMuet', { n: socle(id).nom || id }) : t('exErreur', { m: e.message }); ex.erreurDe = 'pdf'; }
     ex.travail = null;
     invalider();
   }
@@ -3020,7 +3020,7 @@ const App = (() => {
     const id = ex.id;
     if (!id || ex.travail) return;
     ex.travail = 'csv'; ex.progres = 0; ex.erreur = ''; invalider();
-    const s = socle(id) || { nom: id };
+    const s = socle(id);                                // ex.id : toujours un socle de la liste (patcherExports)
     const nom = String(s.nom || id).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || id;
     try {
       const f = v => (v === null || v === undefined) ? '' : (v / 100).toFixed(2);
@@ -3044,7 +3044,7 @@ const App = (() => {
           }));
       }
       ex.csv = { nom: `mesures-${nom}-${ex.periode === 30 ? '30j' : '1an'}.csv`, octets: new TextEncoder().encode(lignes.join('\n') + '\n'), lignes: lignes.length - 1 };
-    } catch (e) { ex.erreur = e && e.delai ? t('exMuet', { n: s.nom || id }) : t('exErreur', { m: e.message }); }
+    } catch (e) { ex.erreur = e && e.delai ? t('exMuet', { n: s.nom || id }) : t('exErreur', { m: e.message }); ex.erreurDe = 'csv'; }
     ex.travail = null;
     invalider();
   }
@@ -3066,7 +3066,6 @@ const App = (() => {
 
   function dessinerReglages() {
     const racine = $('#reglages');
-    if (!racine) return;
     const cle = pageReglages + '|' + langue;
     if (racine.dataset.page !== cle) {
       racine.dataset.page = cle;
@@ -3086,17 +3085,17 @@ const App = (() => {
   // ------------------------------------------------------------------ détail
   function enteteSocle(s, e) {
     return `<h2 tabindex="-1">${esc(s.nom || s.id)}</h2>${ligneEtat(e)}
-      <div class="separe">${accesRetire(s) ? `<span class="badge warn">${t('accesRetire')}</span>` : lectureSeule(s) ? `<span class="badge neutre">${t('lectureSeuleCourt')}</span>` : s.partage ? `<span class="badge neutre">${t('partageReglage')}</span>` : ''}${(e.zones || []).some(z => z && z.vacances) ? `<span class="badge ok">${t('vacBadge')}</span>` : ''}${e.alertesEnAttente ? `<span class="badge warn">${t('alertesAttente', { n: e.alertesEnAttente })}</span>` : ''}${badgeProto(e)}</div>`;
+      <div class="separe">${accesRetire(s) ? `<span class="badge warn">${t('accesRetire')}</span>` : lectureSeule(s) ? `<span class="badge neutre">${t('lectureSeuleCourt')}</span>` : s.partage ? `<span class="badge neutre">${t('partageReglage')}</span>` : ''}${e.zones.some(z => z && z.vacances) ? `<span class="badge ok">${t('vacBadge')}</span>` : ''}${e.alertesEnAttente ? `<span class="badge warn">${t('alertesAttente', { n: e.alertesEnAttente })}</span>` : ''}${badgeProto(e)}</div>`;
   }
 
   // Sous-titre de chaque rubrique : l'essentiel, lisible sans l'ouvrir.
   function sousTitre(k, s, e) {
-    const zs = (e.zones || []).filter(Boolean), g = generaux[s.id];
+    const zs = e.zones.filter(Boolean), g = generaux[s.id];
     const deux = cle => zs.map(z => deg(z[cle]) + '°').join(' / ');
     switch (k) {
       case 'reglages': return zs.length && !(programmes[s.id] && programmes[s.id].actif) ? t('sousTemperatures', { j: deux('jour'), n: deux('nuit') }) : '';
       case 'programme': return g && vacancesProgrammees(g) && g.vacancesEnCours ? t('progVacancesEnCours', { b: jourCourt(g.vacancesFin - 1) })
-        : programmes[s.id] && programmes[s.id].actif ? t('progNPlages', { n: (programmes[s.id].semaine || []).length })
+        : programmes[s.id] && programmes[s.id].actif ? t('progNPlages', { n: programmes[s.id].semaine.length })
         : g && g.soleilActif ? t('sousSoleil')
         : zs[0] && zs[0].debutJour !== undefined ? t('sousProgrammation', { j: enHHMM(zs[0].debutJour), n: enHHMM(zs[0].debutNuit) }) : '';
       case 'courbes': return t('sousCourbes');
@@ -3171,7 +3170,7 @@ const App = (() => {
         : carteHorsLigne(s, e));
       detail.querySelector('[data-r="accueil"]').classList.toggle('eteint', !e.enLigne);
       peindre(detail.querySelector('[data-r="illus"]'), illustration(e, 'a'));
-      peindre(detail.querySelector('[data-r="zones"]'), [0, 1].map(k => zoneAccueil((e.zones || [])[k], k, e)).join(''));
+      peindre(detail.querySelector('[data-r="zones"]'), [0, 1].map(k => zoneAccueil(e.zones[k], k, e)).join(''));
       peindre(detail.querySelector('[data-r="commandes"]'), vivantCommandes(e));
       const lecture = lectureSeule(s);
       RUBRIQUES.forEach(([k]) => {
@@ -3187,13 +3186,13 @@ const App = (() => {
     const rub = RUBRIQUES.find(r => r[0] === panneauActif);
     texte(detail.querySelector('[data-r="titre"]'), panneauActif === 'zone'
       ? ((e.zones[zoneOuverte] && e.zones[zoneOuverte].nom) || t('zoneN', { n: zoneOuverte + 1 }))
-      : t(TITRES_SOUS_PANNEAUX[panneauActif] || (rub ? rub[1] : 'ongletAppareil')));
+      : t(TITRES_SOUS_PANNEAUX[panneauActif] || /** @type {any} */ (rub)[1]));
     const retourFeuille = detail.querySelector('.feuille-tete [data-action="remonter"]');
     if (retourFeuille) retourFeuille.setAttribute('aria-label', t(SOUS_PANNEAUX[panneauActif] ? 'retourProgrammation' : 'retourAccueil'));
     // Le contenu n'est reconstruit (et ses champs réinitialisés) que si sa
     // structure change : autre feuille, zones qui arrivent, réglages chargés.
     const conteneur = detail.querySelector('[data-r="panneau"]');
-    const zonesConnues = (e.zones || []).filter(Boolean).length;
+    const zonesConnues = e.zones.filter(Boolean).length;
     // estEquipe() : les blocs techniques arrivent quand le serveur confirme le rôle.
     let cle = `${panneauActif}|${zonesConnues}|${generaux[s.id] ? 1 : 0}|${estEquipe() ? 1 : 0}`;
     if (panneauActif === 'general') cle += `|${stats[s.id] ? 1 : 0}`;
@@ -3209,11 +3208,11 @@ const App = (() => {
       conteneur.dataset.cle = cle;
       html(conteneur, construirePanneau(s, e));
     }
-    patcherPanneau(s, e);
+    patcherPanneau(s, e, conteneur);
   }
 
   function construirePanneau(s, e) {
-    const zones = e.zones || [], g = generaux[s.id];
+    const zones = e.zones, g = generaux[s.id];
     switch (panneauActif) {
       case 'zone': return structureZone();
       case 'reglages': return structureZones(zones, 'temperatures');
@@ -3255,9 +3254,9 @@ const App = (() => {
       </section>`;
   }
   function patcherAlertes(s, e, r) {
-    const zs = (e.zones || []).filter(Boolean);
+    const zs = e.zones.filter(Boolean);
     const enCours = zs.filter(z => z.defaut || z.tropChaud || z.derive);
-    const res = reseaux[s.id], conf = socle(s.id) || {};
+    const res = reseaux[s.id], conf = s;
     const essai = essaisAlerte[s.id];
     peindre(r('al-etat'), `<span class="pastille-ok${enCours.length ? ' ko' : ''}" aria-hidden="true">${icone(enCours.length ? 'i-alerte' : 'i-ok')}</span>
       <h3 class="titre-leger">${enCours.length ? t(enCours.length === 1 ? 'alUneEnCours' : 'alNEnCours', { n: enCours.length }) : t('alAucune')}</h3>
@@ -3281,8 +3280,7 @@ const App = (() => {
     peindre(r('al-ntfy'), d);
   }
   async function alertesSocle(id, oui) {
-    const s = socle(id);
-    if (!s) return;
+    const s = socle(id);                         // le socle ouvert
     try {
       if (oui) {
         const res = reseaux[id];
@@ -3339,8 +3337,8 @@ const App = (() => {
   }
   // Les périodes d'une journée, triées : plages du jeu, ou jour et nuit des zones.
   function periodesJour(s, e, jeu, raccourci) {
-    const p = programmes[s.id], zs = e.zones || [];
-    if (p && p.actif && Array.isArray(p[jeu])) {
+    const p = programmes[s.id], zs = e.zones;
+    if (p && p.actif) {
       const l = p[jeu], nuit = nuitDe(l);
       return l.map((q, k) => ({ debut: debutHiver(l, k, raccourci), nom: q.nom, nuit: k === nuit, consignes: q.consignes }))
         .sort((a, b) => a.debut - b.debut);
@@ -3388,7 +3386,6 @@ const App = (() => {
       <div class="frise-heures" aria-hidden="true">${debutLibre ? '<span class="borne">00:00</span>' : ''}${heures.map(m => `<span data-pos="${pos(m)}">${enHHMM(m)}</span>`).join('')}${finLibre ? '<span class="borne fin">24:00</span>' : ''}</div></div>`;
   }
   function placerHeures(racine) {
-    if (!racine) return;
     racine.querySelectorAll('.frise [data-pos]').forEach((/** @type {any} */ el) => { el.style.left = el.dataset.pos + '%'; });
   }
   // L'heure du socle (à défaut, celle du téléphone) et son jour de semaine.
@@ -3405,7 +3402,7 @@ const App = (() => {
   // Les plages décident-elles des consignes ? Le programme lu, ou à défaut la
   // plage que le socle annonce dans son état.
   const plagesActives = id => (programmes[id] && !programmes[id].erreur ? !!programmes[id].actif
-    : ((etats[id] || {}).zones || []).some(z => z && z.plage));
+    : etats[id].zones.some(z => z && z.plage));
 
   // En tête de la Programmation : où en est la journée, et ses deux sous-feuilles.
   function structureProgrammation() {
@@ -3417,7 +3414,7 @@ const App = (() => {
       <p class="aide" data-r="prog-note" hidden>${t('progPlagesDecident')}</p>`;
   }
   function patcherProgrammation(s, e, r) {
-    const g = generaux[s.id], p = programmes[s.id], zs = e.zones || [], z0 = zs[0];
+    const g = generaux[s.id], p = programmes[s.id], zs = e.zones, z0 = zs[0];
     const h = heureSocle(e);
     const periodes = periodesJour(s, e, jeuDuJour(p, h.jour), g ? +g.raccourciActuel || 0 : 0);
     let tete = '';
@@ -3433,7 +3430,7 @@ const App = (() => {
     peindre(r('prog-maintenant'), tete + frise(periodes, z0 && e.enLigne ? h.minutes : null, true)
       + (z0 && +z0.rampe ? `<p class="aide">${t('progRampe', { m: +z0.rampe })}</p>` : ''));
     placerHeures(r('prog-maintenant'));
-    texte(r('prog-plages'), p && !p.erreur ? (p.actif ? t('progNPlages', { n: (p.semaine || []).length }) : t('progJourNuit')) : '');
+    texte(r('prog-plages'), p && !p.erreur ? (p.actif ? t('progNPlages', { n: p.semaine.length }) : t('progJourNuit')) : '');
     texte(r('prog-vacances'), !g ? '' : vacancesProgrammees(g)
       ? (g.vacancesEnCours ? t('progVacancesEnCours', { b: jourCourt(g.vacancesFin - 1) }) : t('progVacancesDu', { a: jourCourt(g.vacancesDebut), b: jourCourt(g.vacancesFin - 1) }))
       : t('progNon'));
@@ -3499,10 +3496,10 @@ const App = (() => {
       </section>`;
   }
   function patcherPlages(s, e, r) {
-    const p = programmes[s.id], g = generaux[s.id], zs = e.zones || [];
+    const p = programmes[s.id], g = generaux[s.id], zs = e.zones;
     if (!p || p.erreur) return;
     if (!p.weekend) vuePlages.jeu = 'semaine';
-    const l = p[vuePlages.jeu] || [];
+    const l = p[vuePlages.jeu];
     const periodes = p.actif ? plagesTriees(l) : periodesJour(s, e, 'semaine', 0);
     peindre(r('pl-apercu'), frise(periodes, null));
     placerHeures(r('pl-apercu'));
@@ -3527,7 +3524,7 @@ const App = (() => {
     if (sa) sa.checked = !!g.saisonsActives;
     if (pre) pre.checked = !!g.prechauffage;
     texte(r('pl-transition'), t('plSuivreAide', { n: g.saisonTransitionJ }));
-    texte(r('pl-hiver'), t('plHiver', { a: jourMoisTexte(g.hiverDebut || 1201), b: jourMoisTexte(g.hiverFin || 228) }));
+    texte(r('pl-hiver'), t('plHiver', { a: jourMoisTexte(g.hiverDebut), b: jourMoisTexte(g.hiverFin) }));     // lus avec le programme (3.5)
     const rac = +g.hiverRaccourciMin || 0;
     texte(r('pl-hiver-aide'), t('plHiverAide', { d: degCourt(g.hiverDecalage), r: rac % 60 === 0 && rac ? t(rac === 60 ? 'plUneHeure' : 'plHeures', { n: rac / 60 }) : t('plMinutes', { n: rac }) }));
     const detail = r('pl-saisons-detail');
@@ -3545,13 +3542,14 @@ const App = (() => {
     const quand = jourMoisTexte((milieu.getMonth() + 1) * 100 + milieu.getDate());
     const d = +g.hiverDecalage || 0, rac = +g.hiverRaccourciMin || 0;
     if (!d && !rac) return t('plRienEnHiver', { j: quand });
-    const l = p.actif ? (p.semaine || []) : null;
-    const periodes = l ? (() => { const n = nuitDe(l); return l.map((q, k) => ({ debut: debutHiver(l, k, rac), nuit: k === n, consignes: q.consignes, nom: q.nom })).sort((x, y) => x.debut - y.debut); })()
+    const l = p.actif ? p.semaine : null;
+    // Une plage sans nom garde celui de la liste : « Plage 2 » pour la deuxième.
+    const periodes = l ? (() => { const n = nuitDe(l); return l.map((q, k) => ({ debut: debutHiver(l, k, rac), nuit: k === n, consignes: q.consignes, nom: q.nom || t('plPlageN', { n: k + 1 }) })).sort((x, y) => x.debut - y.debut); })()
       : periodesJour(s, e, 'semaine', rac);
     const morceaux = [];
     if (d) {
-      const pic = periodes.slice().sort((x, y) => (+y.consignes[0] || 0) - (+x.consignes[0] || 0))[0];
-      if (pic) morceaux.push(t('plExPic', { p: l ? `« ${pic.nom || t('plPlageN', { n: 1 })} »` : t('progJour').toLowerCase(), c: deg(+pic.consignes[0] - d), c0: deg(+pic.consignes[0]) }));
+      const pic = periodes.slice().sort((x, y) => y.consignes[0] - x.consignes[0])[0];
+      if (pic) morceaux.push(t('plExPic', { p: l ? `« ${pic.nom} »` : t('progJour').toLowerCase(), c: deg(+pic.consignes[0] - d), c0: deg(+pic.consignes[0]) }));
     }
     const iNuit = periodes.findIndex(q => q.nuit);
     if (rac && iNuit >= 0) morceaux.push(t('plExJour', { a: enHHMM(periodes[(iNuit + 1) % periodes.length].debut), b: enHHMM(periodes[iNuit].debut) }));
@@ -3573,14 +3571,15 @@ const App = (() => {
   function editerPlage(k) {
     const id = socleOuvert, p = programmes[id];
     if (!id || !p || p.erreur) return;
-    const jeu = vuePlages.jeu, l = p[jeu] || [], zs = ((etats[id] || {}).zones || []);
+    const jeu = vuePlages.jeu, l = p[jeu], zs = etats[id].zones;
     let q = l[k];
     if (!q) {
-      // Au milieu du plus grand creux de la journée, arrondi au quart d'heure.
+      // Au milieu du plus grand creux de la journée, arrondi au quart d'heure
+      // (le socle tient toujours une plage au moins par jeu).
       const tri = l.slice().sort((x, y) => x.debut - y.debut);
       let ou = 0, creux = -1;
       tri.forEach((x, i) => { const e_ = ecartMin(x.debut, tri[(i + 1) % tri.length].debut) || 1440; if (e_ > creux) { creux = e_; ou = i; } });
-      q = { debut: tri.length ? (tri[ou].debut + Math.round(creux / 2 / 15) * 15) % 1440 : 480, nom: '', consignes: tri.length ? tri[ou].consignes.slice() : [28, 24] };
+      q = { debut: (tri[ou].debut + Math.round(creux / 2 / 15) * 15) % 1440, nom: '', consignes: tri[ou].consignes.slice() };
       k = -1;
     }
     let dlg = /** @type {any} */ ($('#dlg-plage'));
@@ -3618,7 +3617,7 @@ const App = (() => {
       envoyer(k < 0 ? l.concat([nouvelle]) : l.map((x, i) => (i === k ? nouvelle : x)));
     });
     ouvrirDialogue(dlg);
-    setTimeout(() => { try { dlg.querySelector('#dp-debut').focus(); } catch (e_) { /* hors écran */ } }, 30);
+    setTimeout(() => { dlg.querySelector('#dp-debut').focus(); }, 30);
   }
   const api2 = {
     plJeu(j) { if (vuePlages.jeu !== j) { vuePlages.jeu = j; invalider(); } },
@@ -3696,7 +3695,7 @@ const App = (() => {
     return { params: { vacancesDebut: Math.floor(a.getTime() / 1000), vacancesFin: Math.floor(fin.getTime() / 1000), vacancesDecalage: decalage, vacancesAlertes: !!alertes } };
   }
   function datesVacances() {
-    const a = jourDepuisIso((/** @type {any} */ ($('#vac-debut')) || {}).value), b = jourDepuisIso((/** @type {any} */ ($('#vac-fin')) || {}).value);
+    const a = jourDepuisIso(/** @type {any} */ ($('#vac-debut')).value), b = jourDepuisIso(/** @type {any} */ ($('#vac-fin')).value);
     return { a, b };
   }
   function patcherVacances(s, e, r) {
@@ -3725,8 +3724,7 @@ const App = (() => {
     else {
       const mode = /** @type {any} */ (doc.querySelector('input[name="vac-mode"]:checked'));
       const alertes = /** @type {any} */ ($('#vac-alertes'));
-      const r = paramsVacances((/** @type {any} */ ($('#vac-debut')) || {}).value, (/** @type {any} */ ($('#vac-fin')) || {}).value,
-        mode ? +mode.value : 0, !alertes || !!alertes.checked);
+      const r = paramsVacances(/** @type {any} */ ($('#vac-debut')).value, /** @type {any} */ ($('#vac-fin')).value, +mode.value, alertes.checked);
       if (r.erreur) { vac.erreur = r.erreur; invalider(); return; }
       params = r.params;
     }
@@ -3763,10 +3761,8 @@ const App = (() => {
       <span class="os os-1"></span><span class="os os-3"></span></div></section>`;
   }
 
-  function patcherPanneau(s, e) {
-    const zones = e.zones || [];
-    const c = $('#detail [data-r="panneau"]');
-    if (!c) return;
+  function patcherPanneau(s, e, c) {
+    const zones = e.zones;
     const r = n => c.querySelector(`[data-r="${n}"]`);
     switch (panneauActif) {
       case 'zone': patcherZone(e); break;
@@ -3934,7 +3930,7 @@ const App = (() => {
     journaux[id] = Object.assign({}, journaux[id], { chargement: true, erreur: false });
     invalider();
     commander(id, 'journal').then(r => {
-      const zones = (etats[id] && etats[id].zones) || [];
+      const zones = etats[id].zones;              // la réponse elle-même a créé l'état du socle
       journaux[id] = { entrees: lireJournal(r.texte, zones), chargement: false, erreur: false };
       invalider();
     }).catch(() => { journaux[id] = Object.assign({}, journaux[id], { chargement: false, erreur: true }); invalider(); });
@@ -3990,7 +3986,7 @@ const App = (() => {
   }
   function patcherZone(e) {
     const c = $('#detail .clim');
-    const i = zoneOuverte, z = (e.zones || [])[i];
+    const i = zoneOuverte, z = e.zones[i];
     if (!c || !z) return;
     const r = n => c.querySelector(`[data-r="${n}"]`);
     const per = periodeAffichee(z, e), p = periodeZone(z, e);
@@ -4001,7 +3997,7 @@ const App = (() => {
     // Plages horaires actives : ce sont elles qui fixent la consigne ; la zone
     // montre celle du moment et renvoie vers les plages.
     const parPlages = plagesActives(socleOuvert);
-    c.querySelectorAll('[data-action="cible"]').forEach(b => b.setAttribute('aria-disabled', String(parPlages || lectureSeule(socle(socleOuvert || '')))));
+    c.querySelectorAll('[data-action="cible"]').forEach(b => b.setAttribute('aria-disabled', String(parPlages || lectureSeule(socle(socleOuvert)))));
     const seg = r('zseg');
     if (seg) seg.classList.toggle('un', parPlages);
     if (parPlages) {
@@ -4108,7 +4104,7 @@ const App = (() => {
       });
     });
     const f = v => isFinite(v) ? v.toFixed(1) : '—';
-    const lignes = Array.from(jours.entries()).sort((a, b) => a[0] < b[0] ? 1 : -1).slice(0, 31);
+    const lignes = Array.from(jours.entries()).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 31);
     return `<h3 class="mt">${t('minMaxJour')}</h3><table class="minmax"><thead><tr><th>${t('date')}</th>
       <th class="z1">1 ${t('minC')}</th><th class="z1">1 ${t('maxC')}</th><th class="z2">2 ${t('minC')}</th><th class="z2">2 ${t('maxC')}</th></tr></thead><tbody>${
       lignes.map(([cle, j]) => `<tr><td>${cle.slice(8)}/${cle.slice(5, 7)}</td><td>${f(j.mini[0])}</td><td>${f(j.maxi[0])}</td><td>${f(j.mini[1])}</td><td>${f(j.maxi[1])}</td></tr>`).join('')}</tbody></table>`;
@@ -4219,7 +4215,7 @@ const App = (() => {
   function vivantMaj(e) {
     const h = `<h2>${icone('i-maj')}${t('majTitre')}</h2>`;
     const dispo = versionApp && versionApp.firmware && versionApp.firmware.version;
-    const actuelle = e.version || (e.sante && e.sante.version) || '';
+    const actuelle = e.version || '';               // copiée de la santé (noterSante)
     const enCours = e.majEnCours && e.majEnCours.etat === 'telechargement';
     if (enCours) {
       return h + `<p class="aide">${t('majTelechargement', { p: e.majEnCours.pct !== undefined ? e.majEnCours.pct : 0 })}</p>
@@ -4228,7 +4224,7 @@ const App = (() => {
     if (e.majEnCours && e.majEnCours.etat === 'redemarrage') return h + `<p class="aide">${t('majRedemarre')}</p>`;
     if (!dispo) return h + `<p class="aide">${t('majInconnue', { v: esc(actuelle || '?') })}</p>`;
     const plusRecente = compareVersions(dispo, actuelle) > 0;
-    if (!plusRecente) return h + `<p class="aide">${t('majAJour', { v: esc(actuelle || '?') })}</p>`;
+    if (!plusRecente) return h + `<p class="aide">${t('majAJour', { v: esc(actuelle) })}</p>`;     // connue : une version publiée la dépasse sinon
     const fw = versionApp.firmware;
     return h + `<p class="aide">${t('majDisponible', { v: esc(dispo), a: esc(actuelle || '?') })}</p>
       ${fw.notes ? `<p class="aide">${fw.securite ? `<span class="badge warn">${t('majAutoSecurite')}</span> ` : ''}${esc(fw.notes)}</p>` : ''}
@@ -4261,7 +4257,7 @@ const App = (() => {
     const de = enHHMM(d ? d.plageDebut : 180), jusqua = enHHMM(d ? d.plageFin : 300);
     let etat = a.disponible ? t('majAutoDispo', { v: esc(a.disponible) }) + (a.securite ? ' ' + t('majAutoSecurite') : '') + ' '
       : (d && d.publiee ? t('majAutoPubliee', { v: esc(d.publiee) }) + ' ' : '');
-    etat += t('majAutoAttente_' + String(a.attente || '').replace(/-/g, '_'), { de, a: jusqua });
+    etat += t('majAutoAttente_' + String(a.attente).replace(/-/g, '_'), { de, a: jusqua });     // le socle le dit toujours
     if (d && d.reporteeJusqua) etat += ' ' + t('majAutoReporteeJusqua', { d: dateCourte(d.reporteeJusqua) });
     return `<p class="aide">${etat}</p>${d && d.notes ? `<p class="aide">${esc(d.notes)}</p>` : ''}
       ${d && d.verifiee ? `<p class="discret">${t('majAutoVerifiee', { d: dateCourte(d.verifiee) })}${d.erreur ? ' ' + t('majAutoErreurVerif', { m: esc(d.erreur) }) : ''}</p>` : ''}`;
@@ -4325,7 +4321,7 @@ const App = (() => {
     if (z) return { debut: z.debut, fin: z.fin };
     if (!c) return null;
     const fin = Math.floor(Date.now() / 1000);
-    return { debut: fin - (c.heures || 24) * 3600, fin };
+    return { debut: fin - c.heures * 3600, fin };
   }
 
   function pointsVisibles(id) {
@@ -4337,8 +4333,7 @@ const App = (() => {
 
   function tracerCourbes(id, force) {
     const c = courbes[id];
-    const el = $('#courbe');
-    if (!el) return;
+    const el = /** @type {HTMLCanvasElement} */ ($('#courbe'));      // la feuille Courbes, seule à tracer, l'a toujours
     const points = pointsVisibles(id);
     const largeur = el.clientWidth || 720;
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
@@ -4365,7 +4360,7 @@ const App = (() => {
     // Graduations rondes (1, 2, 5 × 10ⁿ) avec un peu d'air au-dessus et en dessous.
     const brut = Math.max(0.1, (hi - lo) / 4.5);
     const mag = Math.pow(10, Math.floor(Math.log10(brut)));
-    const pas = [1, 2, 5, 10].map(m => m * mag).find(p => p >= brut) || mag;
+    const pas = [1, 2, 5, 10].map(m => m * mag).find(p => p >= brut);     // brut < 10 × mag : toujours trouvé
     lo = Math.floor((lo - pas * 0.3) / pas) * pas;
     hi = Math.ceil((hi + pas * 0.3) / pas) * pas;
     const decimales = pas < 1 ? 1 : 0;
@@ -4375,7 +4370,7 @@ const App = (() => {
     const defini = v => v !== null && v !== undefined;
     const avecChauffe = points.some(q => q.length > 8 && (defini(q[7]) || defini(q[8])));
     const G = { g: 36, d: 10, h: 12, b: avecChauffe ? 42 : 24 };
-    const t0 = z ? z.debut : points[0][0], t1 = z ? z.fin : (points[points.length - 1][0] || t0 + 1);
+    const t0 = z ? z.debut : points[0][0], t1 = z ? z.fin : points[points.length - 1][0];
     const X = t_ => G.g + (t_ - t0) / Math.max(1, t1 - t0) * (largeur - G.g - G.d);
     const Y = v => hauteur - G.b - (v - lo) / Math.max(0.1, hi - lo) * (hauteur - G.h - G.b);
 
@@ -4468,7 +4463,8 @@ const App = (() => {
 
   // Une phrase pour chaque événement (« Ce qui s'est passé »).
   function phraseEvenement(e) {
-    const zone = n => { const s = socle(socleOuvert); const z = s && s.zones && s.zones[n - 1]; return (z && z.nom) || t('zoneN', { n }); };
+    // Les noms des zones sont dans l'état du socle (la configuration n'en a pas).
+    const zone = n => { const e = etats[socleOuvert]; const z = e && e.zones[n - 1]; return (z && z.nom) || t('zoneN', { n }); };
     switch (e.type) {
       case 'en ligne': return t('evEnLigne');
       case 'hors ligne': return t('evHorsLigne');
@@ -4479,13 +4475,13 @@ const App = (() => {
       case 'trop_chaud': return t('evTropChaud', { z: zone(e.zone) });
       case 'derive': return t('evDerive', { z: zone(e.zone) });
       case 'retabli': return t('evRetabli', { z: zone(e.zone) });
-      case 'maj': return t('evMaj', { v: e.version || '?', e: (t('majEtapes') || {})[e.etape] || e.etape || '' });
+      case 'maj': return t('evMaj', { v: e.version || '?', e: t('majEtapes')[e.etape] || e.etape || '' });
       case 'maj disponible': return t('evMajDispo', { v: e.version || '?' });
       case 'notification': return t('evNotification', { c: e.corps || '' });
       case 'commande': {
         const qui = { vous: 'quiVous', 'autre compte': 'quiAutre', support: 'quiSupport', 'équipe': 'quiEquipe', serveur: 'quiServeur' }[e.qui] || 'quiServeur';
         const r = e.sansReponse ? t('cmdSilence') : e.ok === false ? t('cmdRefusee', { e: e.erreur || '?' }) : t('cmdAcceptee');
-        return t('evCommande', { a: (t('actionsCmd') || {})[e.action] || e.action, q: t(qui), r });
+        return t('evCommande', { a: t('actionsCmd')[e.action] || e.action, q: t(qui), r });
       }
       default: return e.type;
     }
@@ -4507,9 +4503,9 @@ const App = (() => {
     if (!el || el.dataset.gestes === '1' || typeof window.PointerEvent !== 'function') return;
     el.dataset.gestes = '1';
     const G = 36, D = 10;
-    const etendue = () => { const p = (courbes[id] && courbes[id].points) || []; return p.length ? [p[0][0], p[p.length - 1][0] || p[0][0] + 1] : null; };
+    const etendue = () => { const p = (courbes[id] && courbes[id].points) || []; return p.length ? [p[0][0], p[p.length - 1][0]] : null; };
     const fenetre = () => zooms[id] || (etendue() ? { debut: etendue()[0], fin: etendue()[1] } : null);
-    const epochDe = px => { const f = fenetre(); if (!f) return 0; return f.debut + (px - G) / Math.max(1, el.clientWidth - G - D) * (f.fin - f.debut); };
+    const epochDe = (f, px) => f.debut + (px - G) / Math.max(1, el.clientWidth - G - D) * (f.fin - f.debut);
     const appliquer = (debut, fin) => {
       const tout = etendue(); if (!tout) return;
       const largeurMin = 600;                                     // dix minutes au plus serré
@@ -4520,7 +4516,7 @@ const App = (() => {
     };
     const zoomer = (facteur, px) => {
       const f = fenetre(); if (!f) return;
-      const pivot = epochDe(px);
+      const pivot = epochDe(f, px);
       appliquer(pivot - (pivot - f.debut) * facteur, pivot + (f.fin - pivot) * facteur);
     };
     el.addEventListener('wheel', ev => { ev.preventDefault(); zoomer(ev.deltaY > 0 ? 1.25 : 0.8, ev.offsetX); }, { passive: false });
@@ -4599,8 +4595,8 @@ const App = (() => {
       derniers[id] = maintenant;
       const z = e.zones;
       const p = { id, e: maintenant,
-        t1: z[0] && !z[0].defaut ? centiemes(z[0].temp) : null, c1: z[0] ? centiemes(z[0].consigne) : null,
-        t2: z[1] && !z[1].defaut ? centiemes(z[1].temp) : null, c2: z[1] ? centiemes(z[1].consigne) : null };
+        t1: !z[0].defaut ? centiemes(z[0].temp) : null, c1: centiemes(z[0].consigne),      // les deux zones connues (plus haut)
+        t2: !z[1].defaut ? centiemes(z[1].temp) : null, c2: centiemes(z[1].consigne) };
       ouvrir().then(db => { if (!db) return; try { db.transaction('points', 'readwrite').objectStore('points').put(p); } catch (err) { /* quota */ } });
     }
     function lire(id, depuis) {
@@ -4720,11 +4716,11 @@ const App = (() => {
           if (pa.socle) serveur.appel('DELETE', `/api/socles/${encodeURIComponent(pa.socle)}/invitations/${encodeURIComponent(d.inv)}`)
             .then(() => chargerPartage(/** @type {string} */ (pa.socle)), e => message(e.message, true));
           break;
-        case 'panneau':           if (el.getAttribute('aria-disabled') === 'true') message(t(lectureSeule(socle(socleOuvert || '')) ? 'lectureSeuleErreur' : 'reglableAuRetour')); else api.panneau(d.nom); break;
+        case 'panneau':           if (el.getAttribute('aria-disabled') === 'true') message(t(lectureSeule(socle(socleOuvert)) ? 'lectureSeuleErreur' : 'reglableAuRetour')); else api.panneau(d.nom); break;
         case 'plEditer':          editerPlage(+d.k); break;
         case 'alEssai':           if (socleOuvert) alerteEssai(socleOuvert); break;
         case 'alCopierSujet': {
-          const s = socle(socleOuvert || '');
+          const s = socle(socleOuvert);
           if (s && s.ntfy && navigator.clipboard) navigator.clipboard.writeText(s.ntfy).then(() => message(t('alNtfyCopie')), err => message(err.message, true));
           break;
         }
@@ -4739,9 +4735,9 @@ const App = (() => {
         case 'courbes':           api.courbes(+d.heures); break;
         case 'zoomReinit':        zooms[socleOuvert] = null; patcherCourbes(socleOuvert); break;
         case 'exporterCsv':       api.exporterCsv(); break;
-        case 'exporterMinute':    api.exporterMinute().catch(e => message(e.message || String(e), true)); break;
-        case 'envoyerPeriode':    api.envoyerPeriode().catch(e => message(e.message || String(e), true)); break;
-        case 'cmd':               if (el.getAttribute('aria-disabled') === 'true') message(t(lectureSeule(socle(socleOuvert || '')) ? 'lectureSeuleErreur' : 'reglableAuRetour')); else api.action(d.cmd, d.params ? JSON.parse(d.params) : undefined); break;
+        case 'exporterMinute':    api.exporterMinute().catch(e => message(e.message, true)); break;
+        case 'envoyerPeriode':    api.envoyerPeriode().catch(e => message(e.message, true)); break;
+        case 'cmd':               if (el.getAttribute('aria-disabled') === 'true') message(t(lectureSeule(socle(socleOuvert)) ? 'lectureSeuleErreur' : 'reglableAuRetour')); else api.action(d.cmd, d.params ? JSON.parse(d.params) : undefined); break;
         case 'mettreAJour':       api.mettreAJour(d.version); break;
         case 'majAutoOp':         api.majAutoOp(d.op, d.jours !== undefined ? +d.jours : undefined); break;
         case 'scanner':           api.scanner(); break;
@@ -4777,16 +4773,10 @@ const App = (() => {
         case 'instVoir':          api.instVoir(); break;
       }
     });
-    // Les cartes de socle sont des boutons : clavier compris.
+    // Échap remonte d'un écran ; une boîte de dialogue ouverte se ferme d'abord.
+    // (Les cartes de socle sont de vrais boutons : Entrée et Espace vont de soi.)
     doc.addEventListener('keydown', ev => {
-      if (ev.key === 'Escape' && ((vueCourante === 'socle' && panneauActif !== 'etat') || vueCourante === 'reglages') && !doc.querySelector('dialog[open]')) {
-        remonter(); return;
-      }
-      if (ev.key !== 'Enter' && ev.key !== ' ') return;
-      const el = /** @type {any} */ (ev.target);
-      if (el && el.getAttribute && el.getAttribute('role') === 'button' && el.dataset.action) {
-        ev.preventDefault(); el.click();
-      }
+      if (ev.key === 'Escape' && ((vueCourante === 'socle' && panneauActif !== 'etat') || vueCourante === 'reglages') && !doc.querySelector('dialog[open]')) remonter();
     });
     doc.addEventListener('submit', ev => {
       const f = /** @type {any} */ (ev.target);
@@ -4812,7 +4802,6 @@ const App = (() => {
     });
     doc.addEventListener('change', ev => {
       const el = /** @type {any} */ (ev.target);
-      if (!el) return;
       if (el.classList && el.classList.contains('champ-nom')) { api.renommerSocle(el.dataset.id, el.value); return; }
       if (el.classList && el.classList.contains('champ-groupe')) { api.renommerGroupe(el.dataset.groupe, el.value); return; }
       if (el.dataset && el.dataset.orgCase) { if (el.checked) orgSelection.add(el.dataset.orgCase); else orgSelection.delete(el.dataset.orgCase); return; }
@@ -4820,6 +4809,7 @@ const App = (() => {
       if (el.id === 'ex-socle') { ex.id = el.value; ex.pdf = null; ex.csv = null; ex.erreur = ''; invalider(); return; }
       if (el.id === 'tr-de' || el.id === 'tr-vers') {
         if (el.id === 'tr-de') tr.de = el.value; else { tr.vers = el.value; tr.applique = null; }
+        delete tr.erreurs[el.value];                 // choisi de nouveau : sa lecture est retentée
         tr.message = ''; invalider(); return;
       }
       if (el.name === 'vac-mode') { invalider(); return; }
@@ -4847,13 +4837,6 @@ const App = (() => {
       if (codeVerrouActif() && !verrouille && minutes > 0 && cacheDepuis && Date.now() - cacheDepuis > minutes * 60000) verrouiller();
       if (client && client.connected)
         config.socles.forEach(s => commander(s.id, 'etat').catch(() => {}));
-    });
-    // Les erreurs imprévues sont notées pour le rapport de diagnostic : un bug
-    // qu'on ne voit pas ne se corrige pas.
-    window.addEventListener('error', ev => noterErreur((ev.message || 'erreur') + (ev.filename ? ` (${String(ev.filename).split('/').pop()}:${ev.lineno})` : '')));
-    window.addEventListener('unhandledrejection', ev => {
-      const r = /** @type {any} */ (ev).reason;
-      noterErreur('promesse : ' + (r && r.message ? r.message : String(r)));
     });
     // Installation : le navigateur ne propose la bannière qu'à ses conditions ;
     // on garde l'événement pour l'offrir derrière un bouton, au bon moment.
@@ -5000,7 +4983,7 @@ const App = (() => {
     sauverInstallation();
     if (vueCourante !== 'installation') montrer('installation'); else dessiner();
     const titre = doc.querySelector(`#vue-installation .inst-pas[data-pas="${pas}"] .titre-ecran`);
-    if (titre) { try { /** @type {any} */ (titre).focus({ preventScroll: true }); } catch (e) { /* hors écran */ } }
+    if (titre) /** @type {any} */ (titre).focus({ preventScroll: true });
   }
 
   // Ce que l'application a vu du socle depuis le début de l'attente.
@@ -5023,7 +5006,8 @@ const App = (() => {
     let enCours = false;
     peindre($('#inst-suivi'), suivi.lignes.map(([cle, lib, fait, detail]) => {
       // La première ligne non cochée tourne ; les suivantes attendent leur tour.
-      const etat = fait ? 'fait' : (!enCours && (enCours = true)) ? 'en-cours' : (cle === 'heure' && suivi.heureSans ? 'passe' : 'attente');
+      // L'heure qui tarde est passée (le socle continue sans) : elle ne tourne pas.
+      const etat = fait ? 'fait' : (cle === 'heure' && suivi.heureSans) ? 'passe' : (!enCours && (enCours = true)) ? 'en-cours' : 'attente';
       const ico = etat === 'fait' ? `<svg class="coche" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M7.5 12.5l3 3 6-6.5"/></svg>`
         : etat === 'en-cours' ? `<svg class="rouet" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M21 12a9 9 0 0 0-9-9"/></svg>`
           : `<svg class="anneau" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg>`;
@@ -5088,7 +5072,7 @@ const App = (() => {
         .then(fin, fin);
       return;
     }
-    const lireEtat = !inst.vu || (!e.heure && Date.now() - (inst.vuA || 0) < 60000);
+    const lireEtat = !inst.vu || (!e.heure && Date.now() - inst.vuA < 60000);     // vu : vuA noté avec
     (lireEtat ? commander(s.id, 'etat').then(vu) : Promise.resolve())
       .then(() => (inst.vu && !inst.verifie ? commander(s.id, 'globaux').then(r => { generaux[s.id] = r; inst.verifie = true; }, err => {
         if (err && err.jeton) codeRefuseInstallation(s);
@@ -5106,7 +5090,7 @@ const App = (() => {
     const inst = installation;
     if (!inst || inst.id !== id) return;
     const direct = !(paquet && paquet.retain);
-    const z = (etats[id] || {}).zones || [];
+    const z = etats[id].zones;                     // recevoir() l'a créé
     const maintenant = Math.floor(Date.now() / 1000);
     if (direct && z[0] && typeof z[0].temp === 'number' && !(inst.points && inst.points.length && maintenant - inst.points[inst.points.length - 1][0] < 10)) {
       const c = v => (typeof v === 'number' && !isNaN(v) ? Math.round(v * 100) : null);
@@ -5159,7 +5143,7 @@ const App = (() => {
   function couperOctets(texte_, n) {
     let r = '', total = 0;
     for (const c of texte_) {
-      const p = c.codePointAt(0) || 0;
+      const p = /** @type {number} */ (c.codePointAt(0));
       total += p < 0x80 ? 1 : p < 0x800 ? 2 : p < 0x10000 ? 3 : 4;
       if (total > n) break;
       r += c;
@@ -5167,10 +5151,10 @@ const App = (() => {
     return r;
   }
 
+  // L'étape n'existe qu'avec un socle de la configuration (instAller y veille).
   async function enregistrerReglagesInstallation() {
     const inst = installation;
     const s = socle(inst.id);
-    if (!s) return;
     const e = etats[s.id] || {}, g = generaux[s.id] || {};
     const commandes = [];
     (e.zones || []).forEach((z, i) => {
@@ -5227,7 +5211,6 @@ const App = (() => {
   function peindreFin() {
     const inst = installation;
     const s = socle(inst.id);
-    if (!s) return;
     const e = etats[s.id] || {}, g = generaux[s.id] || {};
     const zones = e.zones || [];
     const z = zones[0] || {};
@@ -5238,12 +5221,12 @@ const App = (() => {
     peindreNotifsInstallation();
   }
 
+  // Appelée à l'étape « fin » seulement (et son minuteur, arrêté en la quittant).
   async function chargerCourbeFin() {
     const inst = installation;
-    const s = inst && socle(inst.id);
-    if (!s) return;
+    const s = socle(inst.id);
     const depuis = Math.floor(Date.now() / 1000) - 1800;
-    let points = (await hist.lire(s.id, depuis).catch(() => [])).concat(inst.points || []);
+    let points = (await hist.lire(s.id, depuis)).concat(inst.points || []);     // lire() n'échoue jamais : [] au pire
     try { const r = await commander(s.id, 'historique', { heures: 1, max: 60 }); points = points.concat((r.points || []).filter(p => p[0] >= depuis)); } catch (err) { /* hors ligne : les points vus suffisent */ }
     if (installation !== inst || inst.pas !== 'fin') return;
     // Trois sources qui se recouvrent : un point par seconde au plus.
@@ -5253,13 +5236,12 @@ const App = (() => {
       dernier = p[0];
       return true;
     });
-    courbeFin = courbeInstallation(points, (etats[s.id] || {}).zones || []);
+    courbeFin = courbeInstallation(points, (etats[s.id] || { zones: [] }).zones);     // un compte : rattaché, peut-être jamais vu
     peindreFin();
   }
 
   function peindreNotifsInstallation() {
     const b = $('#inst-notifs-btn');
-    if (!b) return;
     const actif = (config.serveur && config.serveur.pushActif) || (notificationsPossibles() && Notification.permission === 'granted');
     b.setAttribute('aria-pressed', String(!!actif));
     b.classList.toggle('actif', !!actif);
@@ -5333,7 +5315,7 @@ const App = (() => {
         // Configuration chiffrée : rien ne démarre avant le code.
         lien(t('verrouillee'), 'ko');
         montrer('verrou');
-        setTimeout(() => { try { $('#code-verrou').focus(); } catch (e) { /* hors écran */ } }, 50);
+        setTimeout(() => { $('#code-verrou').focus(); }, 50);
         return;
       }
       api.lancerSession();
@@ -5343,7 +5325,7 @@ const App = (() => {
     lancerSession() {
       if (config.broker && config.broker.url) {
         // Le formulaire reste pré-rempli pour « Changer de broker ».
-        $('#b-url').value = config.broker.compte ? (origineServeur(config.broker.url) || config.broker.url) : config.broker.url;
+        $('#b-url').value = config.broker.compte ? origineServeur(config.broker.url) : config.broker.url;     // un compte : <serveur>/mqtt
         $('#b-user').value = config.broker.compte ? '' : (config.broker.user || '');
         $('#b-prefixe').value = config.broker.prefixe || 'terrarium';
         lireDerniersEtats();
@@ -5431,7 +5413,7 @@ const App = (() => {
       const terminer = (ok, m) => {
         if (fini) return;
         fini = true;
-        try { essai.end(); } catch (e) { /* déjà fermé */ }
+        essai.end();
         message(ok ? t('testOk', { ms: Date.now() - debut }) : t('testKo', { m }), !ok);
       };
       essai.on('connect', () => terminer(true));
@@ -5447,7 +5429,7 @@ const App = (() => {
       texte($('#compte-erreur'), '');
       etapeAccueil = 'compte';
       if (vueCourante !== 'broker') montrer('broker'); else dessiner();
-      try { $('#c-email').focus(); } catch (e) { /* hors écran */ }
+      $('#c-email').focus();
     },
 
     async compteSoumettre() {
@@ -5465,14 +5447,14 @@ const App = (() => {
           c.email = email;
           c.etape = 'code';
           dessinerCompte();
-          try { $('#c-code').focus(); } catch (e) { /* hors écran */ }
+          $('#c-code').focus();
         } else {
           const code = $('#c-code').value.replace(/\s/g, '');
           if (!/^\d{6}$/.test(code)) { texte(err, t('code6')); return; }
           connecterCompte(await postServeur(c.origine, '/api/compte/verifier', { email: c.email, code }));
         }
       } catch (e) {
-        texte(err, e.statut === 429 ? t('tropDeDemandes') : e.statut === 401 ? t('codeCompteRefuse') : e.statut === 503 ? t('serveurSansComptes') : (e.message || String(e)));
+        texte(err, e.statut === 429 ? t('tropDeDemandes') : e.statut === 401 ? t('codeCompteRefuse') : e.statut === 503 ? t('serveurSansComptes') : e.message);
       } finally { if (bouton) bouton.disabled = false; }
     },
 
@@ -5480,7 +5462,7 @@ const App = (() => {
       const c = compteEnCours;
       if (!c || !c.email) return;
       try { await postServeur(c.origine, '/api/compte/code', { email: c.email }); texte($('#compte-erreur'), ''); message(t('nouveauCodeEnvoye')); }
-      catch (e) { texte($('#compte-erreur'), e.statut === 429 ? t('tropDeDemandes') : (e.message || String(e))); }
+      catch (e) { texte($('#compte-erreur'), e.statut === 429 ? t('tropDeDemandes') : e.message); }
     },
 
     // Revenir au formulaire du broker : identifiant et mot de passe d'un compte
@@ -5504,13 +5486,13 @@ const App = (() => {
           clientDataJSON: versB64u(r.clientDataJSON), authenticatorData: versB64u(r.authenticatorData),
           signature: versB64u(r.signature), userHandle: r.userHandle ? versB64u(r.userHandle) : null }));
       } catch (e) {
-        texte($('#compte-erreur'), e && e.name === 'NotAllowedError' ? t('cleAccesAnnulee') : t('cleAccesRefusee', { m: e.message || String(e) }));
+        texte($('#compte-erreur'), e && e.name === 'NotAllowedError' ? t('cleAccesAnnulee') : t('cleAccesRefusee', { m: e.message }));
       }
     },
 
     async creerCle() {
       try { await creerCleAcces(); message(t('cleCreee')); if ($('#dlg-compte') && $('#dlg-compte').open) api.monCompte(); }
-      catch (e) { message(e && e.name === 'NotAllowedError' ? t('cleAccesAnnulee') : t('cleImpossible', { m: e.message || String(e) }), true); }
+      catch (e) { message(e && e.name === 'NotAllowedError' ? t('cleAccesAnnulee') : t('cleImpossible', { m: e.message }), true); }
     },
 
     // La session d'un compte par e-mail a expiré (30 jours sans usage) : on
@@ -5519,7 +5501,7 @@ const App = (() => {
       const b = config.broker;
       if (!b || !b.compte || vueCourante === 'broker') return;
       const origine = origineServeur(b.url), email = b.user;
-      if (client) { try { client.end(true); } catch (e) { /* déjà fermé */ } client = null; }
+      if (client) { client.end(true); client = null; }
       config.broker = null;
       config.serveur = null;
       sauver();
@@ -5527,7 +5509,7 @@ const App = (() => {
       let i;
       try { i = await infosServeur(origine); } catch (e) { i = null; }
       if (i && i.comptes && i.comptes.email) api.ouvrirCompte(origine, i, email);
-      else { $('#b-url').value = origine || ''; api.accueil('connexion'); }
+      else { $('#b-url').value = origine; api.accueil('connexion'); }      // le broker d'un compte est toujours <serveur>/mqtt
       message(t('sessionExpiree'), true);
     },
 
@@ -5548,8 +5530,7 @@ const App = (() => {
       let moi, cles;
       try { [moi, cles] = await Promise.all([serveur.appel('GET', '/api/moi'), serveur.appel('GET', '/api/cles').then(d => d.cles || [])]); }
       catch (e) { message(e.message, true); return; }
-      let h = '';
-      try { h = new URL(serveur.origine()).host; } catch (e) { /* adresse brute */ }
+      const h = new URL(/** @type {string} */ (serveur.origine())).host;     // le serveur, actif ici, a une origine
       const date = d => (d ? new Date(d).toLocaleDateString(langue === 'en' ? 'en-GB' : 'fr-FR') : '');
       html(dlg, `<h2 id="compte-titre-dlg">${t('monCompte')}</h2>
         <p class="aide">${esc(t('compteSans', { e: moi.email || moi.login, h }))}</p>
@@ -5592,12 +5573,12 @@ const App = (() => {
           fermerDialogue(dlg);
           api.finCompte(t('deconnecte'));
         }
-      } catch (e) { message(e.message || String(e), true); }
+      } catch (e) { message(e.message, true); }
     },
 
     // Après déconnexion ou suppression : retour à l'accueil, socles gardés.
     finCompte(texteMessage) {
-      if (client) { try { client.end(true); } catch (e) { /* déjà fermé */ } client = null; }
+      if (client) { client.end(true); client = null; }
       compteEnCours = null;
       chercherServeurDefaut();
       config.broker = null;
@@ -5613,7 +5594,7 @@ const App = (() => {
     // ---- code de verrouillage --------------------------------------------------
     async deverrouiller() {
       const champ = $('#code-verrou'), err = $('#verrou-erreur');
-      const code = (champ.value || '').trim();
+      const code = champ.value.trim();
       if (!code) return;
       if (!cryptoDispo()) { texte(err, t('cryptoIndispo')); return; }
       champ.disabled = true;
@@ -5621,8 +5602,7 @@ const App = (() => {
         const cle = await deriverCle(code, deB64(enveloppe.sel));
         const cfg = await dechiffrerConfig(cle, enveloppe);
         cleVerrou = cle;
-        config = cfg;
-        if (!Array.isArray(config.socles)) config.socles = [];
+        config = cfg;                               // chiffrée par l'application : socles compris
         verrouille = false;
         echecsCode = 0;
         champ.value = '';
@@ -5643,7 +5623,7 @@ const App = (() => {
         await new Promise(r => setTimeout(r, attente * 1000));
       }
       champ.disabled = false;
-      try { champ.focus(); } catch (e) { /* hors écran */ }
+      champ.focus();
     },
 
     async definirCode() {
@@ -5677,6 +5657,7 @@ const App = (() => {
       const avant = vueCourante === 'reglages' ? pageReglages : null;
       if (p === 'exports' && avant !== 'exports') { exMail.charge = false; exMail.erreur = ''; }
       if (p === 'partage' && avant !== 'partage') { pa.acces = {}; pa.lien = null; }
+      if (p === 'transfert' && avant !== 'transfert') tr.erreurs = {};     // page rouverte : les lectures ratées sont retentées
       pageReglages = p;
       montrer('reglages');
       // Retour au menu : le focus revient sur la ligne d'où l'on venait.
@@ -5694,10 +5675,9 @@ const App = (() => {
       try { if (oui) localStorage.setItem(CLE_COMPACTE, '1'); else localStorage.removeItem(CLE_COMPACTE); } catch (e) { /* stockage indisponible */ }
       dessiner();
     },
-    renommerSocle(id, nom) {
+    renommerSocle(id, nom) {                    // le champ du nom d'un socle de la liste
       const s = socle(id);
-      if (!s) return;
-      const v = String(nom || '').trim().slice(0, 40);
+      const v = nom.trim().slice(0, 40);
       if (v && v !== s.nom) { s.nom = v; sauver(); }
       dessiner();
     },
@@ -5723,7 +5703,7 @@ const App = (() => {
     },
     renommerGroupe(ancien, nom) {
       const gs = groupesConfig(), i = gs.indexOf(ancien);
-      const v = String(nom || '').trim().slice(0, 40);
+      const v = nom.trim().slice(0, 40);
       if (i < 0 || !v || v === ancien) { dessiner(); return; }
       if (gs.includes(v)) { message(t('orgGroupeExiste'), true); dessiner(); return; }
       gs[i] = v;
@@ -5858,6 +5838,7 @@ const App = (() => {
     // avant d'en avoir besoin : chaque requête traverse le broker, et un socle
     // hors ligne ne répondra de toute façon pas.
     panneau(nom) {
+      if (nom !== 'etat' && nom !== 'zone' && !PANNEAUX.includes(nom)) return;     // une rubrique qui n'existe plus (lien, banc d'essai)
       const avant = panneauActif;
       panneauActif = nom;
       dessiner();
@@ -5976,7 +5957,7 @@ const App = (() => {
       if (vueCourante !== 'broker') montrer('broker'); else dessiner();
       const cible = etapeAccueil === 'technique' || (etapeAccueil === 'connexion' && !serveurDefaut) ? $('#b-url')
         : etapeAccueil === 'connexion' ? $('#b-user') : doc.querySelector(etapeAccueil === 'chezMoi' ? '#chez-moi h2' : '#bienvenue h2');
-      if (cible) { try { cible.focus(); } catch (e) { /* hors écran */ } }
+      if (cible) cible.focus();
     },
 
     instPas(pas) {
@@ -6034,7 +6015,7 @@ const App = (() => {
         erreur = e.message;
       }
       if (!socleSeul) {
-        const locaux = await hist.lire(id, Math.floor(Date.now() / 1000) - heures * 3600).catch(() => []);
+        const locaux = await hist.lire(id, Math.floor(Date.now() / 1000) - heures * 3600);
         points = fusionner(points, locaux, 600);
         if (points.length) erreur = null;
       }
@@ -6060,7 +6041,7 @@ const App = (() => {
       const id = socleOuvert;
       const points = pointsVisibles(id);
       if (!id || !points.length) return;
-      const s = socle(id) || { nom: id };
+      const s = socle(id);                       // le socle ouvert
       const f = v => (v === null || v === undefined) ? '' : (v / 100).toFixed(2);
       const lignes = ['epoch,date,zone1_temp,zone1_consigne,zone2_temp,zone2_consigne'];
       points.forEach(q => {
@@ -6069,7 +6050,7 @@ const App = (() => {
           ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
         lignes.push([q[0], date, f(q[1]), f(q[2]), f(q[3]), f(q[4])].join(','));
       });
-      telecharger(`courbes-${String(s.nom || id).replace(/[^\w-]+/g, '_')}-${(courbes[id] || {}).heures || 24}h.csv`,
+      telecharger(`courbes-${String(s.nom || id).replace(/[^\w-]+/g, '_')}-${courbes[id].heures}h.csv`,
                   lignes.join('\n') + '\n', 'text/csv;charset=utf-8');
     },
 
@@ -6078,7 +6059,7 @@ const App = (() => {
       const id = socleOuvert;
       const f = fenetreCourbes(id);
       if (!id || !f) return;
-      const s = socle(id) || { nom: id };
+      const s = socle(id);                       // le socle ouvert
       const csv = await serveur.exporter(id, f.debut, f.fin);
       const jour = sec => new Date(sec * 1000).toISOString().slice(0, 10);
       telecharger(`historique-${String(s.nom || id).replace(/[^\w-]+/g, '_')}-${jour(f.debut)}-${jour(f.fin)}.csv`, csv, 'text/csv;charset=utf-8');
@@ -6091,10 +6072,12 @@ const App = (() => {
       const quand = sec => new Date(sec * 1000).toLocaleString(langue === 'en' ? 'en-GB' : 'fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
       if (!await confirmer({ titre: t('envoyerPeriodeTitre'), texte: t('envoyerPeriodeTexte', { de: quand(f.debut), a: quand(f.fin) }), ok: t('envoyerPeriode') })) return;
       const pts = pointsVisibles(id);
-      const s = socle(id);
+      // Les noms des zones sont dans l'état du socle (la configuration n'en a pas) :
+      // la demande disait toujours « Zone 1 », « Zone 2 ».
+      const zs = (etats[id] || { zones: [] }).zones;
       const zones = [0, 1].map(z => {
         const v = pts.map(q => q[1 + 2 * z]).filter(x => x !== null && x !== undefined);
-        const nom = (s && s.zones && s.zones[z] && s.zones[z].nom) || t('zoneN', { n: z + 1 });
+        const nom = (zs[z] && zs[z].nom) || t('zoneN', { n: z + 1 });
         return v.length ? t('periodeZone', { z: nom, min: decimal(Math.min(...v) / 100), max: decimal(Math.max(...v) / 100) }) : '';
       }).join('');
       await serveur.appel('POST', '/api/support/demandes', { socle: id, texte: t('periodeTexte', { de: quand(f.debut), a: quand(f.fin), z: zones }), periode: { de: f.debut, a: f.fin } });
@@ -6130,7 +6113,7 @@ const App = (() => {
       // C'est le firmware en place qui télécharge : avant la 3.5.0, il coupait
       // le chauffage pendant tout le flux.
       const vu = etats[socleOuvert] || {};
-      const actuelle = vu.version || (vu.sante && vu.sante.version) || '';
+      const actuelle = vu.version || '';
       const texte = t(compareVersions(actuelle, '3.5.0') >= 0 ? 'majTexte' : 'majTexteAncien');
       if (!await confirmer({ titre: t('majQ', { v: version }), texte, ok: t('majOk') })) return;
       const e = etats[socleOuvert] || (etats[socleOuvert] = { enLigne: false, zones: [] });
@@ -6146,10 +6129,11 @@ const App = (() => {
     async reglerMajAuto() {
       const id = socleOuvert;
       const el = n => /** @type {HTMLInputElement|null} */ (doc.getElementById(n));
-      const debut = el('mjD') ? depuisHHMM(el('mjD').value) : null, fin = el('mjF') ? depuisHHMM(el('mjF').value) : null;
+      // Le formulaire n'a de bouton Enregistrer qu'avec ses champs (le détail lu).
+      const debut = depuisHHMM(el('mjD').value), fin = depuisHHMM(el('mjF').value);
       if (debut === null || fin === null || debut === fin) { message(t('majPlageInvalide'), true); return; }
       try {
-        const g = await commander(id, 'globaux', { majAuto: !!(el('mjA') && el('mjA').checked), majPlageDebut: debut, majPlageFin: fin });
+        const g = await commander(id, 'globaux', { majAuto: el('mjA').checked, majPlageDebut: debut, majPlageFin: fin });
         generaux[id] = g;
         const r = await commander(id, 'majauto');
         majAutos[id] = r.majAuto;
