@@ -441,6 +441,42 @@ void sauverBiais(uint8_t z, float b) {
   prefs.end();
 }
 
+// --- modèle de la plaque ------------------------------------------------------
+// Écrit tel quel (ModelePlaque n'a que des champs ajoutés à la fin) : un
+// enregistrement plus court, d'un firmware plus ancien, se relit en gardant
+// les valeurs par défaut des champs qu'il n'avait pas.
+bool lireModele(uint8_t z, ModelePlaque &m) {
+  char cle[8];
+  snprintf(cle, sizeof cle, "mp%u", z);
+  ModelePlaque lu;
+  modeleParDefaut(lu);
+  prefs.begin("thermo", true);
+  const size_t n = prefs.getBytesLength(cle);
+  const bool present = n >= offsetof(ModelePlaque, appris) + 1 && n <= sizeof lu;
+  if (present) prefs.getBytes(cle, &lu, n);
+  prefs.end();
+  if (!present || !modeleValide(lu) || !lu.appris) return false;
+  m = lu;
+  return true;
+}
+
+void sauverModele(uint8_t z, const ModelePlaque &m) {
+  if (!modeleValide(m)) return;
+  char cle[8];
+  snprintf(cle, sizeof cle, "mp%u", z);
+  prefs.begin("thermo", false);
+  prefs.putBytes(cle, &m, sizeof m);
+  prefs.end();
+}
+
+void oublierModele(uint8_t z) {
+  char cle[8];
+  snprintf(cle, sizeof cle, "mp%u", z);
+  prefs.begin("thermo", false);
+  prefs.remove(cle);
+  prefs.end();
+}
+
 // --- horloge de secours ----------------------------------------------------
 uint32_t lireEpoch() {
   prefs.begin("thermo", true);

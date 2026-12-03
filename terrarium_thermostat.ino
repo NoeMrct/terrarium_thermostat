@@ -5,6 +5,7 @@
 
    ORGANISATION DU PROJET
      controle.h/.cpp   cœur de régulation, sans aucune dépendance Arduino
+     regulation.h/.cpp modèle de la plaque, son apprentissage et la commande — idem
      anneau.h/.cpp     index du journal circulaire d'historique — idem, testable sur PC
      format.h/.cpp     échappement JSON et horaires, partagés — idem
      stockage.h/.cpp   NVS (réglages, défauts) + LittleFS (historique, journal)
@@ -39,7 +40,9 @@
      3) `scan` puis `lier <index> <zone>` pour figer quelle sonde régule quoi.
         (Fait automatiquement au premier démarrage si le compte tombe juste.)
      4) Régler les consignes depuis l'interface web ou la console.
-     5) `autotune 1` une fois le terrarium en place et stabilisé.
+     5) Rien à faire pour la régulation : à la première chauffe, le socle
+        apprend sa plaque tout seul (quelques impulsions, ~5 min) et le garde.
+        `apprendre <zone>` la fait réapprendre (nouveau substrat, autre tapis).
 
    RAPPEL QUI NE RELÈVE PAS DU CODE
      La sonde va au point chaud, sous le substrat, contre le tapis — jamais dans
@@ -284,20 +287,67 @@ void lirePlantage() {
 // microsecondes des milliers de fois par seconde : avec 100 Ω et les ~3 nF du
 // IRLZ44N, le transistor repassait brièvement en zone linéaire à chaque fois,
 // ce qui l'échauffe pour rien et génère des parasites.
+//
+// Chaque impulsion a sa fin prévue (ctrl.finImpulsionMs) : une minuterie la
+// coupe à l'heure même si la boucle est retenue (échange réseau, écriture en
+// flash). Sans elle, une boucle retenue cinq secondes chaufferait cinq
+// secondes de trop : de quoi faire dépasser une plaque légère.
+static esp_timer_handle_t g_minuterie[NB_TAPIS] = {};
+static uint32_t g_finArmee[NB_TAPIS] = {};
+static volatile uint8_t g_coupesParMinuterie = 0;
+
+static void couperParMinuterie(void *arg) {
+  const uint8_t i = (uint8_t)(uintptr_t)arg;
+  digitalWrite(PIN_TAPIS[i], LOW);  // une écriture de registre : sûre depuis la tâche des minuteries
+  __atomic_fetch_or(&g_coupesParMinuterie, (uint8_t)(1u << i), __ATOMIC_RELEASE);
+}
+
+static void creerMinuteries() {
+  for (uint8_t i = 0; i < NB_TAPIS; i++) {
+    esp_timer_create_args_t a = {};
+    a.callback = couperParMinuterie;
+    a.arg = (void *)(uintptr_t)i;
+    a.dispatch_method = ESP_TIMER_TASK;
+    a.name = "fin_impulsion";
+    if (esp_timer_create(&a, &g_minuterie[i]) != ESP_OK) g_minuterie[i] = nullptr;
+  }
+}
+
+// Arme (ou réarme) la minuterie des tapis allumés sur la fin prévue de leur
+// impulsion, avec 3 ms de marge : d'ordinaire, c'est la boucle qui coupe.
+static void armerMinuteries(uint8_t masque) {
+  for (uint8_t i = 0; i < NB_TAPIS; i++) {
+    const uint32_t fin = (masque & (1u << i)) ? ctrl.finImpulsionMs(i) : 0;
+    if (fin == g_finArmee[i] || !g_minuterie[i]) continue;
+    esp_timer_stop(g_minuterie[i]);  // sans effet si elle ne tournait pas
+    g_finArmee[i] = fin;
+    if (fin == 0) continue;
+    const int32_t reste = (int32_t)(fin - millis());
+    esp_timer_start_once(g_minuterie[i], (uint64_t)(reste > 0 ? reste : 0) * 1000ULL + 3000ULL);
+  }
+}
+
 void appliquerSorties(uint8_t masque) {
   if (g_regimeMaj == REGIME_COUPE) masque = 0;
   for (uint8_t i = 0; i < NB_TAPIS; i++)  // ceinture et bretelles
     if (ctrl.zone[ZONE_DE_TAPIS[i]].defaut != DEF_AUCUN) masque &= (uint8_t) ~(1u << i);
 
-  if (masque == g_masqueAlimente) return;
+  // Tapis coupés par leur minuterie depuis le dernier tour : ils sont éteints.
+  const uint8_t coupes = __atomic_exchange_n(&g_coupesParMinuterie, (uint8_t)0, __ATOMIC_ACQ_REL);
+  g_masqueAlimente &= (uint8_t)~coupes;
+  for (uint8_t i = 0; i < NB_TAPIS; i++)
+    if (coupes & (1u << i)) g_finArmee[i] = 0;
 
-  // Toujours couper avant d'allumer : à aucun instant on ne dépasse le nombre
-  // de tapis que l'alimentation peut tenir.
-  for (uint8_t i = 0; i < NB_TAPIS; i++)
-    if ((g_masqueAlimente & (1u << i)) && !(masque & (1u << i))) digitalWrite(PIN_TAPIS[i], LOW);
-  for (uint8_t i = 0; i < NB_TAPIS; i++)
-    if (!(g_masqueAlimente & (1u << i)) && (masque & (1u << i))) digitalWrite(PIN_TAPIS[i], HIGH);
-  g_masqueAlimente = masque;
+  if (masque != g_masqueAlimente) {
+    // Toujours couper avant d'allumer : à aucun instant on ne dépasse le nombre
+    // de tapis que l'alimentation peut tenir.
+    for (uint8_t i = 0; i < NB_TAPIS; i++)
+      if ((g_masqueAlimente & (1u << i)) && !(masque & (1u << i))) digitalWrite(PIN_TAPIS[i], LOW);
+    for (uint8_t i = 0; i < NB_TAPIS; i++)
+      if (!(g_masqueAlimente & (1u << i)) && (masque & (1u << i))) digitalWrite(PIN_TAPIS[i], HIGH);
+    g_masqueAlimente = masque;
+  }
+  armerMinuteries(masque);
 }
 
 // Réaffirme périodiquement l'état attendu des broches de puissance. N'écrire que sur
@@ -382,14 +432,15 @@ void traiterNotifications() {
     Reseau::alerter(n.type, n.zone, String(n.texte));
   }
 
-  // L'autotune réécrit la bande et le gain intégral : sans cette sauvegarde,
-  // une heure d'oscillation serait perdue au premier redémarrage.
+  // Un modèle de plaque fraîchement appris est gardé en mémoire : sans cela,
+  // chaque redémarrage referait les impulsions de l'apprentissage.
   for (uint8_t z = 0; z < NB_ZONES; z++) {
-    if (!ctrl.zone[z].cfgModifie) continue;
-    ctrl.zone[z].cfgModifie = false;
-    Stockage::sauverZone(z, ctrl.cfg[z]);
-    journal("Gains de %s enregistres : bande %.2f C, ki %.5f", ctrl.cfg[z].nom, ctrl.cfg[z].bande,
-            ctrl.cfg[z].ki);
+    if (!ctrl.zone[z].modeleModifie) continue;
+    ctrl.zone[z].modeleModifie = false;
+    const ModelePlaque &m = ctrl.zone[z].regul.modele();
+    Stockage::sauverModele(z, m);
+    journal("Plaque de %s enregistree : %.1f C/min a pleine puissance, sonde en retard de %.0f s",
+            ctrl.cfg[z].nom, (double)(m.gain * 60.0f), (double)m.retard);
   }
 
   // Les défauts doivent survivre à un redémarrage : sans cela, un reset
@@ -568,8 +619,16 @@ void setup() {
   for (uint8_t z = 0; z < NB_ZONES; z++) {
     g_biaisPersistes[z] = Stockage::lireBiais(z);
     ctrl.zone[z].biais = g_biaisPersistes[z];
+    // Plaque déjà apprise : pas de nouvel apprentissage au démarrage.
+    ModelePlaque m;
+    if (Stockage::lireModele(z, m)) {
+      ctrl.zone[z].regul.modele(m);
+      journal("Plaque de %s : %.1f C/min a pleine puissance, sonde en retard de %.0f s", ctrl.cfg[z].nom,
+              (double)(m.gain * 60.0f), (double)m.retard);
+    }
   }
 
+  creerMinuteries();
   ctrl.demarrer(millis());
   ctrl.horloge(g_heureFiable, minutesDuJour(), jourDeSemaine());
 

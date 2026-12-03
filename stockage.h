@@ -4,9 +4,10 @@
 #define STOCKAGE_H
 
 #include "config.h"
-#include "reglages.h"   // structures de réglages et leurs règles, testables sur PC
-#include "protocole.h"  // session d'accès support (Protocole::SessionService)
-#include "majauto.h"    // état des mises à jour automatiques (MajAuto::Etat)
+#include "reglages.h"    // structures de réglages et leurs règles, testables sur PC
+#include "regulation.h"  // modèle de la plaque (ModelePlaque)
+#include "protocole.h"   // session d'accès support (Protocole::SessionService)
+#include "majauto.h"     // état des mises à jour automatiques (MajAuto::Etat)
 
 namespace Stockage {
 
@@ -30,6 +31,13 @@ void sauverDefauts(const uint8_t d[NB_ZONES]);
 // --- point de fonctionnement appris ---
 float lireBiais(uint8_t z);
 void sauverBiais(uint8_t z, float b);
+
+// --- modèle de la plaque appris (gain, retard de la sonde) ---
+// false si rien d'enregistré ou si l'enregistrement est invalide : la
+// régulation garde alors le modèle du prototype et apprendra la plaque.
+bool lireModele(uint8_t z, ModelePlaque &m);
+void sauverModele(uint8_t z, const ModelePlaque &m);
+void oublierModele(uint8_t z);
 
 // --- horloge de secours ---
 uint32_t lireEpoch();

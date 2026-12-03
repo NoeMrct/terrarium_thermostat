@@ -2021,7 +2021,9 @@ MajAuto::Contexte contexteMaj() {
   c.validation = otaEnAttenteValidation();
   for (uint8_t z = 0; z < NB_ZONES; z++) {
     if (ctrl.zone[z].defaut != DEF_AUCUN) c.defaut = true;
-    if (ctrl.zone[z].autotune != AT_INACTIF) c.autotune = true;
+    // un apprentissage fini ou abandonné garde son état pour l'affichage :
+    // seul celui qui tourne retient la mise à jour
+    if (ctrl.zone[z].autotune == AT_ATTENTE || ctrl.zone[z].autotune == AT_OSCILLE) c.autotune = true;
   }
   c.essai = Essai::zoneEnCours() >= 0 || Sondes::zoneEnIdentification() >= 0;
   c.entretien = ctrl.enMaintenance();

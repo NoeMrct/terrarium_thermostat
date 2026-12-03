@@ -251,7 +251,6 @@ struct ZoneEtat {
 
   uint8_t lecturesInvalides = 0;
   uint8_t sautsConsecutifs = 0;  // lectures écartées pour saut aberrant
-  bool cfgModifie = false;       // réglages réécrits par le socle lui-même : à sauvegarder
 
   // trop chaud sans chauffer (canicule, soleil, lampe) : alerte seulement
   uint32_t msTropChaud = 0;
