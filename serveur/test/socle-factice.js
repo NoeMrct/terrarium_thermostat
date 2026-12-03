@@ -60,6 +60,17 @@ async function socleFactice(port, id, motDePasse, code, { refuser = [] } = {}) {
       case 'zone': s.reglages.zones[d.z].jour = d.jour; return repondre(d.req, true);
       case 'sondes': return repondre(d.req, true, { sondes: { sondes: [{ rom: '28FF000011112222', temp: 30.4, zone: 0 }], liaisons: [] } });
       case 'journal': return repondre(d.req, true, { texte: s.journal.join('\n') });
+      case 'motdepasse-local': {   // s.mdpLocal : { refuser, illisible, utilisateur }
+        // Masqué comme le fait protocole.cpp, pour la clé qui a signé.
+        const o = s.mdpLocal || {};
+        if (o.refuser) return repondre(d.req, false, { erreur: 'refusé' });
+        s.mdpLocaux = (s.mdpLocaux || 0) + 1;
+        const sel = crypto.randomBytes(8).toString('hex');
+        const masque = crypto.createHmac('sha256', parSupport ? s.service.cle : s.code).update(`motdepasse-local|${sel}`).digest();
+        const chiffre = Buffer.from(Buffer.from(`nouveau-mdp-${s.mdpLocaux}`).map((x, i) => x ^ masque[i])).toString('hex');
+        return repondre(d.req, true, { ...(o.illisible ? { motDePasseChiffre: 'zz' } : { motDePasseChiffre: chiffre, sel }),
+          ...(o.utilisateur ? { utilisateur: o.utilisateur } : {}) });
+      }
       default: return repondre(d.req, false, { erreur: 'action inconnue' });
     }
   });

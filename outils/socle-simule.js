@@ -592,6 +592,19 @@ client.on('message', (sujet, charge) => {
       socle.historique.length = 0;
       return repondre(d.req, true, {});
 
+    // Mot de passe de la page locale remis à distance (3.6), masqué comme le fait
+    // protocole.cpp : HMAC-SHA256(clé qui a signé, "motdepasse-local|<sel>").
+    case 'motdepasse-local': {
+      if (!signee) return repondre(d.req, false, { erreur: 'motdepasse-local : commande signee exigee' });
+      const crypto = require('crypto');
+      const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
+      const motDePasse = Array.from(crypto.randomBytes(10), x => alphabet[x % alphabet.length]).join('');
+      const sel = crypto.randomBytes(8).toString('hex');
+      const masque = crypto.createHmac('sha256', parSupport ? socle.service.cle : JETON).update(`motdepasse-local|${sel}`).digest();
+      journal(parSupport ? 'Mot de passe de la page locale renouvele par le support' : 'Mot de passe de la page locale renouvele a distance');
+      return repondre(d.req, true, { motDePasseChiffre: Buffer.from(Buffer.from(motDePasse).map((x, i) => x ^ masque[i])).toString('hex'), sel, utilisateur: 'admin' });
+    }
+
     // Fin d'atelier (3.5.1) : Wi-Fi du banc oublié, historique vidé, broker
     // de l'atelier oublié avec "broker":false ; refusé au support.
     case 'expedier': {

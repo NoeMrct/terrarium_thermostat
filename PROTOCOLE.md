@@ -187,6 +187,40 @@ support n'est acceptée. La session survit à un redémarrage (NVS) ; échue, el
 est retirée d'elle-même. Le propriétaire la ferme aussi depuis la page locale
 (`DELETE /api/service`, protégé par son mot de passe).
 
+La clé de session part en clair dans une commande signée (signée n'est pas
+chiffrée) : le serveur Terrariums ne relaie donc jamais le sujet `cmd` aux
+comptes utilisateurs, même abonnés à `#` (voir « Sécurité »).
+
+### Mot de passe de la page locale (firmware 3.6)
+
+`{"action":"motdepasse-local"}`, **signée** : le socle tire un nouveau mot de
+passe pour sa page locale (10 caractères, sans caractères ambigus), n'en garde
+que l'empreinte, ferme les sessions ouvertes sur la page et note au journal qui
+l'a changé (`… renouvele a distance` ou `… renouvele par le support`). L'ancien
+ne vaut plus.
+
+La réponse passe par `reponse`, que lisent aussi les invités en lecture seule :
+le mot de passe n'y circule que **masqué** pour la clé qui a signé la commande
+(le code d'appairage, ou la clé de session du support) :
+
+```
+sel     = 8 octets tirés par le socle, en 16 chiffres hexadécimaux minuscules
+masque  = HMAC-SHA256(clé, "motdepasse-local|" + sel)          (32 octets)
+chiffre = octet i du mot de passe XOR octet i du masque, en hexadécimal
+```
+
+`{"req":"…","ok":true,"motDePasseChiffre":"<2 à 64 chiffres>","sel":"<16>","utilisateur":"admin"}`
+(`utilisateur` : celui de la page, `admin` s'il n'y en avait pas). Qui détient
+la clé refait le masque et retrouve le mot de passe ; les autres ne voient que du
+bruit. Une commande non signée (jeton en clair des applications d'avant le
+protocole 4) est refusée, `commande signee exigee` : son jeton circule, il
+démasquerait la réponse.
+
+Le serveur démasque pour l'équipe la réponse d'un accès support (console :
+« Nouveau mot de passe de la page locale », montré une fois) et le garde au
+coffre pour un prototype que l'atelier a marqué « garder » ; pour un socle de
+client, il ne le garde pas.
+
 ### Réponse
 
 ```json
@@ -227,6 +261,7 @@ est retirée d'elle-même. Le propriétaire la ferme aussi depuis la page locale
 | `restaurer` | **oui** | `sauvegarde` (objet) | Réapplique une sauvegarde, tout ou rien ; les adresses absentes gardent celles du socle ; `message` |
 | `reseau` | **oui** | aucun (lecture), ou `urlAlertes`, `urlHeartbeat` (`http(s)://`, 160 car.), `heartbeatMinutes` (1-1440), `formatAlertes` (0 JSON, 1 texte) ; depuis la 3.5, `essai` (`true` : une alerte de test, de type `ESSAI`, part par l'adresse enregistrée ; refusé sans adresse) | La surveillance seulement. Réponse : `ssid`, `ssid2`, `alertes` et `heartbeat` (**l'hôte seul** des adresses, vide si aucune), `heartbeatMinutes`, `formatAlertes`, et `essai: true` quand une alerte de test est partie. Tout identifiant Wi-Fi (`ssid`, `ssid2`, `wifiPass`, `wifiPass2`) est refusé : le Wi-Fi se règle sur la page locale |
 | `service` | **oui** | `op` (`ouvrir`, `prolonger`, `fermer`, `etat`), `cle`, `heures` | Accès support : voir « Accès support » ci-dessus |
+| `motdepasse-local` | **signée** (code d'appairage, ou clé de session pendant un accès support) | — (depuis la 3.6) | Mot de passe de la page locale remis à distance : voir « Mot de passe de la page locale » ci-dessous. Réponse `"motDePasseChiffre":"…","sel":"…","utilisateur":"…"` ; refus d'une commande non signée : `commande signee exigee` |
 | `expedier` | **oui** (propriétaire seulement, jamais le support) | `id` (l'identifiant du socle, redit), `broker` (`false` : oublier aussi le broker) — depuis la 3.5.1 | Fin d'atelier sans USB : le socle oublie le Wi-Fi du banc et le réseau de secours, vide son historique et, avec `broker: false`, oublie le broker (identifiants compris) ; puis il le montre jusqu'à son débranchement (écran « Pret a expedier » et sa référence, LED en triple éclair, `expedition: true` dans `sante`). Rien ne s'applique avant le prochain démarrage : le socle reste joignable le temps de coller l'étiquette. Réponse `"expedition":{"wifiOublie":true,"brokerOublie":…,"ecran":…}` ; refus : `identifiant de ce socle attendu (id)`, `reserve au proprietaire` |
 | `suivi` | **oui** | aucun (lecture), ou `periode` (1-300 s ; 0 coupe), `jours` (1-400, défaut 35) — depuis la 3.6 | Suivi rapproché d'un prototype ou d'un bêta-test : `"suivi":{"periode","jours","jusqua"}`. Voir « Suivi rapproché » ci-dessous |
 
@@ -463,7 +498,8 @@ et l'application doit le présenter comme tel plutôt que de rester bloquée.
 | Identifiants par appareil sur le broker | Un socle compromis ne donne pas accès aux autres |
 | Jeton exigé pour les actions modifiantes | Un broker mal cloisonné ne suffit pas à piloter un socle |
 | Commandes signées et horodatées (protocole 4) | Qui lit le broker ne vole pas le code d'appairage ; il ne peut ni forger une commande ni en rejouer une ancienne |
-| Aucun secret relu par le broker (protocole 4) | Ni mot de passe Wi-Fi (refusé dans `reseau`), ni adresse d'alerte ou de heartbeat (seul l'hôte revient, la sauvegarde les omet) : lire le broker ne donne pas de quoi entrer sur le réseau ni écrire dans tes notifications |
+| Aucun secret relu par le broker (protocole 4) | Ni mot de passe Wi-Fi (refusé dans `reseau`), ni adresse d'alerte ou de heartbeat (seul l'hôte revient, la sauvegarde les omet) : lire le broker ne donne pas de quoi entrer sur le réseau ni écrire dans tes notifications. Le mot de passe de la page locale remis à distance revient masqué pour la clé qui a signé (3.6) |
+| Canal de commande réservé (serveur Terrariums) | Le sujet `cmd` n'est relayé qu'au socle et au serveur, jamais à un compte utilisateur : un invité abonné à `#` ne lit pas la clé de session d'un accès support à son ouverture |
 | Validation dans le cœur de régulation | Aucune commande ne peut créer un réglage dangereux |
 | OTA réseau désactivée sans mot de passe | Personne sur le réseau local ne réécrit le firmware |
 | Images signées (ECDSA P-256) exigées par `/api/maj`, la mise à jour tirée et l'installation automatique quand une clé publique est compilée ; ArduinoOTA coupée dans ce cas | Même avec le mot de passe de l'interface, le jeton ou un accès au réseau local, pas de firmware étranger |

@@ -571,9 +571,10 @@
             "programme",
             "expedier",
             "suivi",
-            "plantages"
+            "plantages",
+            "motdepasse-local"
           ],
-          "description": "Les actions du protocole 4 qui suivent « maj » (sondes … reseau) font à distance ce que la page locale faisait seule. « service » ouvre, prolonge ou ferme l'accès support (V11). « majauto » lit l'état des mises à jour automatiques, demande une vérification ou les reporte (F15). « programme » lit ou écrit les plages horaires (F5). « expedier » (firmware 3.5.1) : fin d'atelier sans USB — Wi-Fi du banc oublié, historique vidé, socle montré prêt (écran, LED). « suivi » (firmware 3.6) lit, règle ou coupe le suivi rapproché : un relevé complet toutes les « periode » secondes pendant « jours » jours, pour un prototype ou un bêta-test."
+          "description": "Les actions du protocole 4 qui suivent « maj » (sondes … reseau) font à distance ce que la page locale faisait seule. « service » ouvre, prolonge ou ferme l'accès support (V11). « majauto » lit l'état des mises à jour automatiques, demande une vérification ou les reporte (F15). « programme » lit ou écrit les plages horaires (F5). « expedier » (firmware 3.5.1) : fin d'atelier sans USB — Wi-Fi du banc oublié, historique vidé, socle montré prêt (écran, LED). « suivi » (firmware 3.6) lit, règle ou coupe le suivi rapproché : un relevé complet toutes les « periode » secondes pendant « jours » jours, pour un prototype ou un bêta-test. « motdepasse-local » (firmware 3.6) : un nouveau mot de passe pour la page locale, tiré par le socle et rendu masqué à qui a signé la commande ; l'ancien ne vaut plus."
         },
         "op": {
           "enum": [
@@ -1189,6 +1190,20 @@
             }
           },
           "description": "Réponse à « suivi » : le réglage en vigueur."
+        },
+        "motDePasseChiffre": {
+          "type": "string",
+          "pattern": "^([0-9a-f]{2}){1,32}$",
+          "description": "Action « motdepasse-local » (3.6) : le nouveau mot de passe de la page locale, masqué octet par octet par HMAC-SHA256(clé qui a signé la commande, « motdepasse-local|<sel> ») et écrit en hexadécimal. La réponse passe par un sujet que lisent aussi les invités : seul qui détient la clé le lit."
+        },
+        "sel": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$",
+          "description": "Action « motdepasse-local » (3.6) : le sel tiré par le socle pour ce masque."
+        },
+        "utilisateur": {
+          "type": "string",
+          "description": "Action « motdepasse-local » (3.6) : l'utilisateur de la page locale (« admin » s'il n'y en avait pas)."
         },
         "plantages": {
           "type": "array",

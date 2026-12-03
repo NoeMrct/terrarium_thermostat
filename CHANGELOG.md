@@ -201,6 +201,13 @@ serveur d'avant ignorent ce qu'il ajoute.
 - **Serveur, `SMTP_CA`** : l'autorité d'un relais SMTP à certificat privé, acceptée en plus de
   celles du système ; **`FICHIER_ENV`** désigne un autre fichier de configuration que
   `serveur/.env`.
+- **Mot de passe de la page locale remis à distance** (firmware 3.6.0, action `motdepasse-local`,
+  signée) : le socle en tire un nouveau, ferme les sessions ouvertes sur sa page et note au
+  journal qui l'a changé. La réponse passe par un sujet que lisent aussi les invités : le mot de
+  passe n'y circule que masqué pour la clé qui a signé (HMAC-SHA256 et un sel tiré par le socle,
+  décrit dans `PROTOCOLE.md`). Console, accès support ouvert : « Nouveau mot de passe de la page
+  locale », montré une fois à l'équipe, et gardé au coffre pour un prototype marqué « garder »
+  (jamais pour un socle de client).
 
 ### Modifié
 - **Adresses définitives (exotic-world.fr)** : l'application et l'atelier sur
@@ -258,6 +265,10 @@ serveur d'avant ignorent ce qu'il ajoute.
 - **Serveur surveillé lui-même** : `GET /api/sante` donne le nom des problèmes du serveur (disque,
   sauvegarde), 503 si l'un est urgent ; le workflow « Surveillance du serveur » le vérifie toutes
   les 30 minutes et prévient par e-mail.
+- **Serveur, canal de commande réservé** : le broker ne relaie plus le sujet `cmd` aux comptes
+  utilisateurs, même abonnés à `#` (ni l'application ni l'atelier ne le lisaient). Il porte, à
+  l'ouverture d'un accès support, la clé de session en clair : un invité en lecture seule pouvait
+  la lire (sans pouvoir s'en servir pour commander, le broker refusant ses commandes signées).
 - Firmware : le code défensif que la couverture a montré inatteignable est retiré (attente entre
   deux tapis jamais lue, gardes redondantes) ou remplacé par une vérification à la compilation
   (deux zones, un tapis par zone).

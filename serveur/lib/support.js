@@ -15,6 +15,7 @@
 
    Données : donnees/support/acces.json (clés, 0600) et demandes.json. */
 
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { refCompte } = require('./audit');
@@ -198,7 +199,34 @@ class RoutesSupport {
       throw Object.assign(new Error('le socle ne répond pas'), { statut: 504 });
     }
     this.noter(qui, 'support.commande', id, { action, valeurs: valeursPourJournal(params), ok: !!r.ok, ...(r.ok ? {} : { erreur: String(r.erreur || '').slice(0, 120) }) });
+    if (action === 'motdepasse-local' && r.ok) this.motDePasseLocal(id, a.cle, r, qui);
     return r;
+  }
+
+  // Mot de passe de la page locale remis à distance (HX3). Il revient masqué pour
+  // la clé de session — HMAC-SHA256(clé, "motdepasse-local|<sel>"), octet par
+  // octet : la réponse passe par un sujet que lisent aussi les invités. Démasqué
+  // ici pour l'équipe, il est gardé au coffre pour un prototype que l'atelier a
+  // marqué « garder » ; jamais pour un socle de client. Le coffre qui refuse
+  // (disque plein…) ne le perd pas : il est rendu quand même, « coffre: false ».
+  motDePasseLocal(id, cle, r, qui) {
+    const chiffre = r.motDePasseChiffre, sel = r.sel;
+    delete r.motDePasseChiffre;
+    delete r.sel;
+    if (!/^(?:[0-9a-f]{2}){1,32}$/.test(chiffre) || !/^[0-9a-f]{16}$/.test(sel)) {
+      Object.assign(r, { ok: false, erreur: 'réponse du socle illisible : le mot de passe a pu changer, recommencer' });
+      return;
+    }
+    const masque = crypto.createHmac('sha256', cle).update(`motdepasse-local|${sel}`).digest();
+    r.motDePasse = Buffer.from(Buffer.from(chiffre, 'hex').map((x, i) => x ^ masque[i])).toString('utf8');
+    r.utilisateur = String(r.utilisateur || 'admin');
+    const coffre = this.api.atelier && this.api.atelier.coffre;
+    const garde = coffre && coffre.resume(id);
+    if (!garde || !garde.garder) return;
+    try {
+      coffre.ecrire(id, { web: { utilisateur: r.utilisateur, motDePasse: r.motDePasse } }, qui);
+      r.coffre = true;
+    } catch (e) { r.coffre = false; }
   }
 
   async copier(id, qui) {

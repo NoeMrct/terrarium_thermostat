@@ -1006,6 +1006,44 @@ void traiterCommande(Socle &socle, const char *charge, size_t taille) {
     return;
   }
 
+  // Mot de passe de la page locale remis à distance (HX3) : le socle en tire un
+  // nouveau et le rend à qui l'a demandé — le propriétaire, ou le support
+  // pendant un accès ouvert (le serveur le garde au coffre pour un prototype).
+  // L'ancien ne vaut plus ; le journal du socle dit qui l'a changé.
+  // Mot de passe de la page locale remis à distance (HX3). La réponse passe par
+  // un sujet que lisent aussi les invités en lecture seule (et un pont amont) :
+  // le mot de passe n'y circule que masqué, octet par octet, par
+  // HMAC-SHA256(clé qui a signé la commande, "motdepasse-local|<sel>"), le sel
+  // tiré ici. Seul qui détient cette clé le lit : le serveur pour un accès
+  // support (clé de session), l'application pour le code d'appairage. D'où le
+  // refus d'une commande non signée : son jeton circule en clair.
+  if (strcmp(action, "motdepasse-local") == 0) {
+    if (!signee) {
+      erreur(socle, req, "motdepasse-local : commande signee exigee");
+      return;
+    }
+    char mdp[24], util[20], eutil[50], sel[17], message[40], chiffre[2 * sizeof mdp];
+    uint8_t alea[8], masque[32];
+    socle.renouvelerMotDePasseLocal(mdp, sizeof mdp, util, sizeof util);
+    socle.journal(parSupport ? "Mot de passe de la page locale renouvele par le support"
+                             : "Mot de passe de la page locale renouvele a distance");
+    socle.aleatoire(alea, sizeof alea);
+    for (size_t i = 0; i < sizeof alea; i++) snprintf(sel + 2 * i, 3, "%02x", alea[i]);
+    const int lm = snprintf(message, sizeof message, "motdepasse-local|%s", sel);
+    const char *cle = parSupport ? socle.service().cle : socle.jeton();
+    Signature::hmacSha256(reinterpret_cast<const uint8_t *>(cle), strlen(cle),
+                          reinterpret_cast<const uint8_t *>(message), (size_t)lm, masque);
+    const size_t n = strlen(mdp);  // 23 au plus : le masque en a 32
+    for (size_t i = 0; i < n; i++)
+      snprintf(chiffre + 2 * i, 3, "%02x", (uint8_t)((uint8_t)mdp[i] ^ masque[i]));
+    chiffre[2 * n] = '\0';
+    formatEchapperJson(util, eutil, sizeof eutil);
+    snprintf(g_corps, sizeof g_corps, "\"motDePasseChiffre\":\"%s\",\"sel\":\"%s\",\"utilisateur\":\"%s\"",
+             chiffre, sel, eutil);
+    repondre(socle, req, true, g_corps);
+    return;
+  }
+
   // Fin d'atelier : le support, même avec un accès ouvert, ne la demande pas
   // (elle couperait le socle de son réseau au prochain démarrage).
   if (strcmp(action, "expedier") == 0) {

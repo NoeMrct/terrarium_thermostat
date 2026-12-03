@@ -7,6 +7,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -88,6 +89,15 @@ test('RoutesSupport : une notification qui échoue reste sans suite ; un socle m
 
   // Sans service de notifications (serveur sans clés VAPID) : rien n'est tenté.
   new RoutesSupport({ support, comptes: {} }).notifier('terraA1B2C3', { titre: 'x' });
+
+  // Mot de passe de la page locale (HX3), serveur sans atelier : démasqué pour
+  // l'équipe avec la clé de session, sans coffre où le garder.
+  const sel = '0123456789abcdef', clair = 'k7m2p9x4qa';
+  const masque = crypto.createHmac('sha256', 'ab'.repeat(32)).update(`motdepasse-local|${sel}`).digest();
+  const motDePasseChiffre = Buffer.from(Buffer.from(clair).map((x, i) => x ^ masque[i])).toString('hex');
+  const sansAtelier = new RoutesSupport({ support, comptes: {}, audit: { noter: () => {} },
+    broker: { commander: async () => ({ ok: true, motDePasseChiffre, sel, utilisateur: 'admin' }) } });
+  assert.deepEqual(await sansAtelier.commande('terraA1B2C3', 'motdepasse-local', {}, 'agent'), { ok: true, utilisateur: 'admin', motDePasse: clair });
 });
 
 test('support : routes inconnues, accès ouverts, copie, fermeture, transferts de secours', async t => {
@@ -192,5 +202,51 @@ test('support : routes inconnues, accès ouverts, copie, fermeture, transferts d
     assert.equal((await appel(P, 'GET', '/api/admin/support/acces', undefined, ADMIN)).donnees.acces.some(x => x.id === 'terraNEU002'), false);
     const trace = s.audit.lire({ limite: 50 }).find(x => x.action === 'support.acces.fermer' && x.cible === 'terraNEU002');
     assert.deepEqual(trace && trace.details, { raison: 'fermé par le support' });
+  });
+
+  await t.test('mot de passe de la page locale (HX3) : démasqué pour l\'équipe, gardé au coffre pour un prototype « garder » seulement', async () => {
+    const id = 'terraREF003', coffre = s.atelier.coffre;
+    const remettre = () => appel(P, 'POST', `/api/admin/support/acces/${id}/commande`, { action: 'motdepasse-local' }, ADMIN);
+    // Rien au coffre (un socle de client) : rendu à l'équipe, rien de gardé.
+    let r = await remettre();
+    assert.deepEqual(r, { status: 200, donnees: { req: r.donnees.req, ok: true, motDePasse: 'nouveau-mdp-1', utilisateur: 'admin' } });
+    assert.equal(coffre.resume(id), null);
+    // Au coffre, mais pas marqué « garder » : toujours rien.
+    coffre.ecrire(id, { code: refus.code }, 'test');
+    r = await remettre();
+    assert.equal(r.donnees.motDePasse, 'nouveau-mdp-2');
+    assert.equal(r.donnees.coffre, undefined);
+    assert.equal(coffre.resume(id).web, false);
+    // Un prototype gardé : le nouveau remplace l'ancien au coffre ; l'utilisateur
+    // vient du socle (« admin » s'il n'en dit rien).
+    coffre.ecrire(id, { garder: true, web: { utilisateur: 'admin', motDePasse: 'ancien-mdp' } }, 'test');
+    r = await remettre();
+    assert.equal(r.donnees.coffre, true);
+    assert.deepEqual(coffre.lire(id, 'test').web, { utilisateur: 'admin', motDePasse: 'nouveau-mdp-3' });
+    refus.mdpLocal = { utilisateur: 'atelier' };
+    r = await remettre();
+    assert.equal(r.donnees.utilisateur, 'atelier');
+    assert.deepEqual(coffre.lire(id, 'test').web, { utilisateur: 'atelier', motDePasse: 'nouveau-mdp-4' });
+    // Le coffre refuse d'écrire (disque plein) : le mot de passe revient quand même.
+    const ecrire = coffre.ecrire;
+    coffre.ecrire = () => { throw new Error('disque plein'); };
+    try { r = await remettre(); } finally { coffre.ecrire = ecrire; }
+    assert.equal(r.donnees.motDePasse, 'nouveau-mdp-5');
+    assert.equal(r.donnees.coffre, false);
+    // Refus du socle, réponse illisible : rien au coffre ne bouge.
+    refus.mdpLocal = { refuser: true };
+    r = await remettre();
+    assert.deepEqual([r.donnees.ok, r.donnees.motDePasse, r.donnees.coffre], [false, undefined, undefined]);
+    refus.mdpLocal = { illisible: true };
+    r = await remettre();
+    assert.equal(r.donnees.ok, false);
+    assert.match(r.donnees.erreur, /illisible/);
+    assert.equal(coffre.lire(id, 'test').web.motDePasse, 'nouveau-mdp-4');
+    // Une autre commande ne touche jamais au coffre ; aucun mot de passe au journal d'audit.
+    r = await appel(P, 'POST', `/api/admin/support/acces/${id}/commande`, { action: 'journal' }, ADMIN);
+    assert.deepEqual([r.donnees.ok, r.donnees.coffre], [true, undefined]);
+    assert.equal(JSON.stringify(s.audit.lire({ limite: 500 })).includes('nouveau-mdp'), false);
+    refus.mdpLocal = null;
+    coffre.effacer(id, 'test');
   });
 });

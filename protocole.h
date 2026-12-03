@@ -133,6 +133,13 @@ public:
   // LED) jusqu'à son débranchement. Vrai si un écran l'affiche.
   virtual const char *identifiant() = 0;
   virtual bool montrerExpedition() = 0;
+  // Mot de passe de la page locale remis à distance (HX3) : un nouveau, tiré au
+  // hasard et enregistré (son empreinte seulement) ; l'ancien ne vaut plus, les
+  // sessions ouvertes sur la page locale non plus. Rend le mot de passe et
+  // l'utilisateur (« admin » s'il n'y en avait pas).
+  virtual void renouvelerMotDePasseLocal(char *mdp, size_t taille, char *utilisateur, size_t tailleU) = 0;
+  // Octets tirés au hasard par le matériel (le sel qui masque ce mot de passe).
+  virtual void aleatoire(uint8_t *sortie, size_t taille) = 0;
 };
 
 // Une session d'accès support est ouverte et n'a pas expiré (heure fiable).

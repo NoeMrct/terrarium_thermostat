@@ -26,6 +26,29 @@ static bool contient(const std::string &s, const char *m) { return s.find(m) != 
 
 static void cmd(SocleFactice &s, const char *json) { Protocole::traiterCommande(s, json, strlen(json)); }
 
+// La valeur texte d'un champ d'une réponse (sans échappement : des chiffres hexadécimaux).
+static std::string champ(const std::string &json, const char *nom) {
+  const std::string m = std::string("\"") + nom + "\":\"";
+  const size_t i = json.find(m);
+  if (i == std::string::npos) return "";
+  const size_t debut = i + m.size();
+  return json.substr(debut, json.find('"', debut) - debut);
+}
+
+// Le mot de passe de la page locale que masque une réponse « motdepasse-local »,
+// relu avec la clé qui a signé la commande : ce que font le serveur et l'application.
+static std::string demasquer(const std::string &reponse, const char *cle) {
+  const std::string chiffre = champ(reponse, "motDePasseChiffre"),
+                    message = "motdepasse-local|" + champ(reponse, "sel");
+  uint8_t masque[32];
+  Signature::hmacSha256((const uint8_t *)cle, strlen(cle), (const uint8_t *)message.data(), message.size(),
+                        masque);
+  std::string clair;
+  for (size_t i = 0; i + 1 < chiffre.size(); i += 2)
+    clair += (char)(strtol(chiffre.substr(i, 2).c_str(), nullptr, 16) ^ masque[i / 2]);
+  return clair;
+}
+
 // Enveloppe signée du protocole 4, telle que l'application la construit.
 static std::string signe(const std::string &commande, const char *cle = "SIMULATIONTESTJETON00001") {
   uint8_t mac[32];
@@ -768,6 +791,48 @@ int main() {
         "\"SIMULATIONTESTJETON00001\"}");
     VERIFIE(contient(s.derniere(), "\"suivi\":{\"periode\":10,\"jours\":30,\"jusqua\":0}"),
             "suivi : activé sans heure, fin non datée");
+  }
+
+  // --- Mot de passe de la page locale remis à distance (HX3) --------------------
+  {
+    printf("\n== Mot de passe de la page locale\n");
+    SocleFactice s;
+    Protocole::oublierReponses();
+    cmd(s, "{\"req\":\"m1\",\"action\":\"motdepasse-local\"}");
+    VERIFIE(contient(s.derniere(), "jeton invalide") && s.motsDePasseLocaux == 0,
+            "motdepasse-local : exige le code d'appairage");
+    cmd(s, "{\"req\":\"m1b\",\"action\":\"motdepasse-local\",\"jeton\":\"SIMULATIONTESTJETON00001\"}");
+    VERIFIE(
+        contient(s.derniere(), "commande signee exigee") && s.motsDePasseLocaux == 0,
+        "motdepasse-local : le code en clair ne suffit pas (qui lit la commande démasquerait la réponse)");
+    cmd(s, signe("{\"req\":\"m2\",\"action\":\"motdepasse-local\",\"ts\":1760000000}").c_str());
+    const std::string r2 = s.derniere();
+    VERIFIE(contient(r2, "\"ok\":true") && contient(r2, "\"sel\":\"a0a1a2a3a4a5a6a7\"") &&
+                contient(r2, "\"utilisateur\":\"admin\"") &&
+                champ(r2, "motDePasseChiffre").size() == 2 * strlen("nouveau1\"pas") &&
+                !contient(r2, "nouveau") && s.motsDePasseLocaux == 1,
+            "motdepasse-local : un nouveau, masqué, avec son sel et l'utilisateur");
+    VERIFIE(demasquer(r2, "SIMULATIONTESTJETON00001") == "nouveau1\"pas",
+            "motdepasse-local : le code d'appairage le démasque");
+    VERIFIE(demasquer(r2, "AUTRECODEAUTRECODEAUTRE0") != "nouveau1\"pas",
+            "motdepasse-local : une autre clé, non");
+    VERIFIE(s.actions.back() == "journal Mot de passe de la page locale renouvele a distance",
+            "motdepasse-local : noté au journal du socle");
+    const char *CLE = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+    cmd(s, signe(std::string("{\"req\":\"m3\",\"action\":\"service\",\"op\":\"ouvrir\",\"cle\":\"") + CLE +
+                 "\",\"ts\":1760000000}")
+               .c_str());
+    s.webUtilisateur = "lucas";
+    cmd(s, signe("{\"req\":\"m4\",\"action\":\"motdepasse-local\",\"ts\":1760000000}", CLE).c_str());
+    const std::string r4 = s.derniere();
+    VERIFIE(demasquer(r4, CLE) == "nouveau2\"pas" &&
+                demasquer(r4, "SIMULATIONTESTJETON00001") != "nouveau2\"pas" &&
+                contient(r4, "\"sel\":\"a8a9aaabacadaeaf\"") && contient(r4, "\"utilisateur\":\"lucas\"") &&
+                s.actions.back() == "journal Mot de passe de la page locale renouvele par le support",
+            "motdepasse-local : par le support, masqué pour la clé de session, dit au journal");
+    cmd(s, signe("{\"req\":\"m4\",\"action\":\"motdepasse-local\",\"ts\":1760000000}", CLE).c_str());
+    VERIFIE(s.motsDePasseLocaux == 2 && s.derniere() == r4,
+            "motdepasse-local : un doublon du broker reçoit la même réponse, sans nouveau tirage");
   }
 
   // --- Recoins : chaque refus, chaque borne, chaque repli ----------------------

@@ -210,6 +210,18 @@ struct SocleFactice : public Protocole::Socle {
     actions.push_back("montrerExpedition");
     return ecran;
   }
+  std::string webUtilisateur;
+  int motsDePasseLocaux = 0;
+  void renouvelerMotDePasseLocal(char *mdp, size_t taille, char *utilisateur, size_t tailleU) override {
+    if (webUtilisateur.empty()) webUtilisateur = "admin";
+    snprintf(mdp, taille, "nouveau%d\"pas", ++motsDePasseLocaux);  // un guillemet : la réponse l'échappe
+    snprintf(utilisateur, tailleU, "%s", webUtilisateur.c_str());
+    actions.push_back("motDePasseLocal");
+  }
+  uint8_t prochainAlea = 0xa0;  // des octets prévisibles : le banc refait le masque
+  void aleatoire(uint8_t *sortie, size_t taille) override {
+    for (size_t i = 0; i < taille; i++) sortie[i] = prochainAlea++;
+  }
 };
 
 #endif

@@ -201,6 +201,30 @@ test('fiche d\'une demande : riche (échanges, période, notes, relance due, acc
   assert.ok(await jusqua(() => /Dernier résultat : Tout remettre/.test(fiche(c)) && /Réglages remis\./.test(fiche(c)), 2000));
   await c.bouton('prolonger', { 'data-socle': 'terraX1X1X1' }, 150);
   assert.ok(await jusqua(() => /Accès prolongé/.test(c.texte('#message')), 2000));
+  // Mot de passe de la page locale : renoncé ; refusé par le socle (avec ou sans raison) ;
+  // montré une fois, gardé au coffre ou non.
+  const mdp = async (attendu, garde) => {
+    const m = c.bouton('mdp-local', { 'data-socle': 'terraX1X1X1' }, 0);
+    await c.confirmer(attendu !== null);
+    if (garde !== undefined) {
+      assert.ok(await jusqua(() => c.$('#secret').open, 2000));
+      assert.equal(c.texte('#secret-valeur'), `${attendu}\n\nUtilisateur de la page locale : admin`);
+      assert.match(c.texte('#secret-aide'), garde ? /Gardé aussi au coffre/ : /Le serveur ne le garde pas/);
+      await c.bouton('fermer-secret');
+    }
+    await m;
+  };
+  await mdp(null);
+  commande = { ok: false, erreur: 'action inconnue' };
+  await mdp('');
+  assert.ok(await jusqua(() => /Mot de passe de la page locale : action inconnue/.test(c.texte('#message')), 2000));
+  commande = { ok: false };
+  await mdp('');
+  assert.ok(await jusqua(() => /Mot de passe de la page locale : refusé/.test(c.texte('#message')), 2000));
+  commande = { ok: true, motDePasse: 'k7m2p9x4qa', utilisateur: 'admin', coffre: true };
+  await mdp('k7m2p9x4qa', true);
+  commande = { ok: true, motDePasse: 'h3n8r2w6tb', utilisateur: 'admin' };
+  await mdp('h3n8r2w6tb', false);
   const fa = c.bouton('fermer-acces', { 'data-socle': 'terraX1X1X1' }, 0);
   await c.confirmer(false);
   await fa;

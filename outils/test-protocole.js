@@ -285,6 +285,14 @@ client.on('connect', async () => {
     verifier('expedier : un autre identifiant est refusé', autreSocle.ok === false && /identifiant/.test(autreSocle.erreur || ''), autreSocle.erreur || '');
     const sansJetonExp = await commander('expedier', { id: ID }, false);
     verifier('expedier exige le jeton', sansJetonExp.ok === false);
+    // Mot de passe de la page locale remis à distance (3.6) : masqué pour la clé
+    // qui a signé ; une commande non signée est refusée (son jeton circule).
+    const mdp = await signee('motdepasse-local', {}, JETON, Math.floor(Date.now() / 1000));
+    const masque = require('crypto').createHmac('sha256', JETON).update(`motdepasse-local|${mdp.sel}`).digest();
+    const clair = mdp.ok === true ? Buffer.from(Buffer.from(mdp.motDePasseChiffre, 'hex').map((x, i) => x ^ masque[i])).toString() : '';
+    verifier('motdepasse-local : un nouveau, masqué, et l\'utilisateur', /^[a-hj-km-np-z2-9]{10}$/.test(clair) && !('motDePasse' in mdp) && mdp.utilisateur === 'admin', mdp.erreur || clair);
+    const enClair = await commander('motdepasse-local');
+    verifier('motdepasse-local : le jeton en clair ne suffit pas', enClair.ok === false && /signee/.test(enClair.erreur || ''), enClair.erreur || '');
     const sansJeton = await commander('globaux', { amperes: 4 }, false);
     verifier('les réglages généraux exigent le jeton', sansJeton.ok === false, sansJeton.erreur || '');
     const inconnue = await commander('nimportequoi');

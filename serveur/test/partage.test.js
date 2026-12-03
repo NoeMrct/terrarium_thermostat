@@ -139,10 +139,19 @@ test('partage d\'un socle (F12)', async t => {
     const inv = await appel(s.port, 'POST', '/api/socles/terraA1B2C3/invitations', { droit: 'reglage', jours: 0 }, jT);
     assert.equal(inv.donnees.jusqua, null, 'sans fin');
     assert.equal((await appel(s.port, 'POST', '/api/invitations/accepter', { code: inv.donnees.code }, jM)).status, 200);
+    // Léa (lecture) suit tout le socle : elle voit la réponse, jamais la commande.
+    const lea = await connexion(s.portMqtt, 'lea', jL);
+    const vus = [];
+    lea.on('message', sujet => vus.push(sujet));
+    await new Promise(res => lea.subscribe('terrarium/terraA1B2C3/#', res));
     const c = await connexion(s.portMqtt, 'max', jM);
     const cmd = JSON.stringify({ c: JSON.stringify({ req: 'm1', action: 'zone', z: 0, jour: 30, ts: 1 }), sig: 'x' });
     assert.equal(await publier(c, 'terrarium/terraA1B2C3/cmd', cmd), true, 'Max commande (le socle vérifie la signature)');
     c.end(true);
+    await attendre(150);
+    assert.ok(vus.includes('terrarium/terraA1B2C3/reponse'), 'Léa voit la réponse du socle');
+    assert.ok(!vus.includes('terrarium/terraA1B2C3/cmd'), 'pas la commande : elle porterait la clé d\'un accès support à son ouverture');
+    lea.end(true);
     const p = await appel(s.port, 'GET', '/api/socles/terraA1B2C3/partages', undefined, jT);
     assert.deepEqual(p.donnees.acces.map(a => [a.login, a.droit]), [['titulaire', 'titulaire'], ['lea', 'lecture'], ['max', 'reglage']]);
     assert.equal((await appel(s.port, 'DELETE', '/api/socles/terraA1B2C3/partages/titulaire', undefined, jT)).donnees.retire, false, 'un titulaire ne se retire pas ainsi');

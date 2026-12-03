@@ -2523,6 +2523,16 @@ public:
     g_santeAPublier = true;  // « expedition » dans la santé, tout de suite
     return Affichage::present();
   }
+  void renouvelerMotDePasseLocal(char *mdp, size_t taille, char *utilisateur, size_t tailleU) override {
+    ReglagesReseau &r = Stockage::reseau();
+    if (!r.webUtilisateur[0]) snprintf(r.webUtilisateur, sizeof r.webUtilisateur, "admin");
+    Stockage::genererMotDePasseAp(mdp, taille, esp_random);
+    snprintf(r.webHachage, sizeof r.webHachage, "%s", hacher(String(r.webUtilisateur) + ":" + mdp).c_str());
+    Stockage::sauverReseau();
+    for (Session &se : g_sessions) se.jeton[0] = '\0';  // l'ancien mot de passe ne laisse rien d'ouvert
+    snprintf(utilisateur, tailleU, "%s", r.webUtilisateur);
+  }
+  void aleatoire(uint8_t *sortie, size_t taille) override { esp_fill_random(sortie, taille); }
 };
 SocleReel g_socle;
 

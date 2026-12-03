@@ -527,12 +527,15 @@ dix clés au plus par compte.
 | Compte | Publie | Lit |
 |---|---|---|
 | socle `terraXXXXXX` | `terrarium/terraXXXXXX/#`, `homeassistant/#` | `terrarium/terraXXXXXX/cmd`, `…/set` |
-| utilisateur | `terrarium/<id>/cmd` de ses socles | `terrarium/<id>/…` de ses socles, jamais de joker sur le parc |
+| utilisateur | `terrarium/<id>/cmd` de ses socles | `terrarium/<id>/…` de ses socles sauf `cmd`, jamais de joker sur le parc |
 | rôle atelier | en plus, `terrarium/<id>/cmd` des socles en montage | en plus, `terrarium/<id>/…` des socles en montage (au registre, pas expédiés, sans propriétaire) |
 | `admin` (jeton) | tout | tout |
 
 Une publication interdite déconnecte le client ; un abonnement interdit est
-refusé dans le SUBACK (code 128) sans couper la connexion.
+refusé dans le SUBACK (code 128) sans couper la connexion. Le sujet `cmd` n'est
+relayé qu'au socle et au serveur : un compte utilisateur abonné à `#` ne le
+reçoit pas (il porte, à l'ouverture d'un accès support, la clé de session en
+clair).
 
 ## Carnet du mois par e-mail
 

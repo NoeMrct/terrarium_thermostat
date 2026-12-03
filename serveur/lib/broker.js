@@ -90,7 +90,8 @@ class Broker extends EventEmitter {
       id: 'terrarium-serveur',
       authenticate: (client, username, password, cb) => this.authentifier(client, username, password, cb),
       authorizePublish: (client, packet, cb) => this.autoriserPublication(client, packet, cb),
-      authorizeSubscribe: (client, sub, cb) => this.autoriserAbonnement(client, sub, cb)
+      authorizeSubscribe: (client, sub, cb) => this.autoriserAbonnement(client, sub, cb),
+      authorizeForward: (client, packet) => this.autoriserRelais(client, packet)
     });
     this.aedes.on('publish', (packet, client) => this.surPublication(packet, client));
     this.aedes.on('clientDisconnect', client => {
@@ -208,6 +209,16 @@ class Broker extends EventEmitter {
       return cb(null, null);
     }
     cb(null, null);
+  }
+
+  // Le canal de commande ne se relit pas depuis un compte utilisateur : il porte,
+  // à l'ouverture d'un accès support, la clé de session en clair (signée par le
+  // code, pas chiffrée), et qui la tiendrait démasquerait le mot de passe de la
+  // page locale remis par le support (HX3). Un abonnement à « # » reste accordé,
+  // sans ces messages ; ni l'application ni l'atelier ne les lisent.
+  autoriserRelais(client, packet) {
+    const s = client.role === 'utilisateur' && this.decomposer(packet.topic);
+    return s && s.reste === 'cmd' ? null : packet;
   }
 
   // --- ce qui passe ------------------------------------------------------------------

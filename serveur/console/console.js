@@ -2082,6 +2082,7 @@
           h('h4', { texte: 'Accès' }),
           h('div', { class: 'boutons' },
             h('button', { type: 'button', class: 'btn btn-secondaire btn-petit', 'data-action': 'prolonger', 'data-socle': d.socle, texte: 'Prolonger de 24 h' }),
+            h('button', { type: 'button', class: 'btn btn-secondaire btn-petit', 'data-action': 'mdp-local', 'data-socle': d.socle, texte: 'Nouveau mot de passe de la page locale' }),
             h('button', { type: 'button', class: 'btn btn-danger btn-petit', 'data-action': 'fermer-acces', 'data-socle': d.socle, texte: 'Fermer l\'accès' })),
           sortie ? h('div', {}, h('h4', { texte: `Dernier résultat : ${sortie.libelle} (${date(sortie.t)})` }),
             h('pre', { class: 'bloc-texte sortie-support', tabindex: '0', texte: sortie.texte })) : null)
@@ -2369,6 +2370,19 @@
       const r = await admin('POST', `/api/admin/support/acces/${el.dataset.socle}/prolonger`, { heures: 24 });
       message(`Accès prolongé jusqu'au ${date(r.jusqua)} ; le propriétaire est prévenu.`);
       await actualiser();
+    },
+    // Le propriétaire a perdu le mot de passe de sa page locale (HX3) : le socle
+    // en tire un nouveau, rendu masqué au serveur, montré ici une fois.
+    async 'mdp-local'(el) {
+      const id = el.dataset.socle;
+      if (!await confirmer({ titre: 'Nouveau mot de passe pour la page locale ?', texte: 'Le socle en tire un nouveau : l\'ancien ne vaut plus, les sessions ouvertes sur la page locale se ferment, et son journal le dit. Il faudra le transmettre au propriétaire. Firmware 3.6 au moins.', bouton: 'Changer le mot de passe' })) return;
+      const r = await admin('POST', `/api/admin/support/acces/${id}/commande`, { action: 'motdepasse-local' });
+      if (!r.ok) {
+        message(`Mot de passe de la page locale : ${r.erreur || 'refusé'}`, true);
+        return;
+      }
+      await montrerSecret({ titre: `Page locale de ${id}`, aide: `${r.coffre ? 'Gardé aussi au coffre (prototype marqué « garder »).' : 'Le serveur ne le garde pas.'} À transmettre au propriétaire par un canal sûr ; il ne sera plus affiché.`,
+        valeur: `${r.motDePasse}\n\nUtilisateur de la page locale : ${r.utilisateur}` });
     },
     async 'fermer-acces'(el) {
       if (!await confirmer({ titre: 'Fermer l\'accès au socle ?', texte: 'La clé de session est effacée ; il faudra que le propriétaire rouvre l\'accès pour toute autre intervention.', bouton: 'Fermer l\'accès' })) return;
