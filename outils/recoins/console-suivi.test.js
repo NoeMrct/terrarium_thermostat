@@ -164,6 +164,13 @@ test('suivi : la liste, la page riche (tête, conseil, valeurs, courbes et survo
   flux.pousser(bloc({ t: Date.now(), type: 'serveur', evenement: 'silence' }));
   assert.ok(await jusqua(() => /le socle ne répond plus/.test(fil()), 2000));
   assert.ok(await jusqua(() => !/jusqu'au/.test(c.texte('#sv-conseil')) && /toutes les 5 s\./.test(c.texte('#sv-conseil')), 2000));
+  // Deux relevés à moins d'une seconde : la courbe ne se redessine qu'une fois par seconde
+  // (le second attend son tour), quel que soit le rythme de la machine qui fait tourner le test.
+  const releve = temp => bloc({ t: Date.now(), type: 'socle', sujet: 'suivi', v: { zones: [{ temp, consigne: 31, chauffe: 1, demande: 40 }], rssi: -55, heap: 150000 } });
+  flux.pousser(releve(30.1));
+  await attendre(60);
+  flux.pousser(releve(30.2));
+  await attendre(1100);
   await c.bouton('suivi-pause', {}, 60);
   flux.pousser(bloc({ t: Date.now(), type: 'socle', sujet: 'journal', v: { m: 'pendant la pause' } }));
   await attendre(150);

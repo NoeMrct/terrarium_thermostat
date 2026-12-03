@@ -62,6 +62,20 @@ test('zone : le jour en cours (heure du socle), la nuit ensuite sans rampe ; cib
   assert.equal(r(h, 'zcible'), '26,0°');              // la cible revient à celle du socle
 });
 
+// La nuit selon l'heure du socle, pas celle de la machine qui fait tourner le test :
+// le jour en cours n'est pas seul couvert le matin, ni la nuit seule le soir.
+test('zone : la nuit en cours (heure du socle), le jour ensuite ; la cible de la nuit enregistrée', async () => {
+  const h = await ecran({ heure: '2026-11-20 22:00' });
+  assert.equal(r(h, 'zlib'), 'Cible de nuit · pas de 0,5°');
+  assert.equal(r(h, 'zensuite'), 'Ensuite : jour à 08:00, rampe de 0 min vers 32,0°');
+  await chevron(h, '-0.5');
+  h.etatRefuse = true;
+  await h.avancer(1100);
+  assert.deepEqual(h.commandes('zone').map(c => [c.z, c.jour, c.nuit]), [[0, undefined, 25.5]]);
+  assert.ok(h.aDit('Réglages enregistrés.'));
+  assert.equal(r(h, 'zcible'), '25,5°');
+});
+
 test('zone : les plages horaires décident (sans nom, puis « Matin » jusqu\'à midi), les chevrons le disent', async () => {
   const h = await ecran({ programme: { actif: true, weekend: false, semaine: [{ debut: 480, nom: 'Matin', consignes: [30, 26] }, { debut: 1200, nom: 'Nuit', consignes: [25, 22] }], weekEnd: [{ debut: 480, nom: 'Matin', consignes: [30, 26] }] } });
   assert.equal(r(h, 'zlib'), 'Consigne des plages horaires');
