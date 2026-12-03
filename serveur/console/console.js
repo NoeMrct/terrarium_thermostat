@@ -1032,7 +1032,8 @@
           h('label', { class: 'case' }, h('input', { type: 'checkbox', id: 'sv-ex-leger' }), ' sans les relevés rapprochés (plus léger)')),
         h('div', { class: 'boutons' },
           h('button', { type: 'button', class: 'btn btn-petit', 'data-action': 'suivi-exporter', texte: 'Télécharger' }),
-          h('button', { type: 'button', class: 'btn btn-secondaire btn-petit', 'data-action': 'suivi-bilan-json', texte: 'Le bilan seul (JSON)' }))),
+          h('button', { type: 'button', class: 'btn btn-secondaire btn-petit', 'data-action': 'suivi-bilan-json', texte: 'Le bilan seul (JSON)' }),
+          h('button', { type: 'button', class: 'btn btn-fantome btn-petit', 'data-action': 'imprimer-suivi', texte: 'Imprimer le suivi (ou PDF)' }))),
       h('section', { class: 'carte', 'aria-labelledby': 'sv-t-gestion' },
         h('h4', { id: 'sv-t-gestion', texte: 'Ce suivi' }),
         h('div', { id: 'sv-gestion' })));
@@ -1400,7 +1401,8 @@
     'support.relance.abandonnee': 'Relance abandonnée',
     'suivi.debut': 'Suivi complet lancé', 'suivi.fin': 'Suivi complet arrêté', 'suivi.export': 'Suivi exporté (JSON)', 'suivi.effacement': 'Suivi effacé',
     'coffre.lire': 'Mots de passe du coffre affichés', 'coffre.ecrire': 'Mots de passe mis au coffre', 'coffre.effacer': 'Mots de passe effacés du coffre',
-    'historique.rapatrier': 'Historique redemandé au socle', 'socle.chronologie.export': 'Chronologie exportée', 'socle.export': 'Tout exporté (NDJSON)'
+    'historique.rapatrier': 'Historique redemandé au socle', 'socle.chronologie.export': 'Chronologie exportée', 'socle.export': 'Tout exporté (NDJSON)',
+    'socle.historique.export': 'Mesures exportées (CSV ou NDJSON)', 'jeton.cree': 'Jeton d\'API créé', 'jeton.revoque': 'Jeton d\'API retiré'
   };
   // Ce que le serveur a vu du socle lui-même (frise).
   const EVENEMENTS = { 'en ligne': 'Revenu en ligne', 'hors ligne': 'Hors ligne', redemarrage: 'Redémarrage', defaut: 'Défaut',
@@ -2170,6 +2172,21 @@
     });
   }
 
+  // Une partie de la console seule, telle qu'affichée (courbes, chronologie lue,
+  // sections ouvertes le temps de l'impression) : le navigateur en fait un PDF.
+  function imprimer(classe, racine) {
+    document.body.classList.add(classe);
+    const details = $$(`${racine} details:not(.json-ligne)`);
+    for (const d of details) { d.dataset.avantImpression = String(d.open); d.open = true; }
+    const fin = () => {
+      document.body.classList.remove(classe);
+      for (const d of details) { if (d.dataset.avantImpression === 'false') d.open = false; delete d.dataset.avantImpression; }
+      window.removeEventListener('afterprint', fin);
+    };
+    window.addEventListener('afterprint', fin);
+    window.print();
+  }
+
   function commandeAppareil(r) {
     const tcp = (etat.infos && etat.infos.mqtt && etat.infos.mqtt.tcp) || 1883;
     return `mqtt ${location.hostname} ${tcp} ${r.id} ${r.motDePasse}`;
@@ -2457,18 +2474,9 @@
         if (g.boite && g.boite.isConnected) dessinerGraphe(g);
       } else dire(`Rapatriement : ${t ? t.erreur || t.etat : 'sans réponse'}.`);
     },
-    // La fiche seule, telle qu'affichée (courbes, chronologie lue, sections ouvertes).
-    async 'imprimer-fiche'() {
-      document.body.classList.add('impression');
-      for (const d of $$('#fiche details:not(.json-ligne)')) { d.dataset.avantImpression = String(d.open); d.open = true; }
-      const fin = () => {
-        document.body.classList.remove('impression');
-        for (const d of $$('#fiche details:not(.json-ligne)')) { if (d.dataset.avantImpression === 'false') d.open = false; delete d.dataset.avantImpression; }
-        window.removeEventListener('afterprint', fin);
-      };
-      window.addEventListener('afterprint', fin);
-      window.print();
-    },
+    async 'imprimer-fiche'() { imprimer('impression', '#fiche'); },
+    // Le rapport d'un suivi (HE6) : courbes, bilan et compte du jour tels qu'affichés.
+    async 'imprimer-suivi'() { imprimer('impression-suivi', '#suivi-detail'); },
     async 'periode-voir'(el) {
       const g = etatGraphe(el.dataset.socle);
       Object.assign(g, { periode: 'dates', deChoisi: Number(el.dataset.de), aChoisi: Number(el.dataset.a), donnees: null, cle: null });

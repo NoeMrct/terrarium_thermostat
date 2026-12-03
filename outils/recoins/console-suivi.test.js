@@ -210,6 +210,13 @@ test('suivi : la liste, la page riche (tête, conseil, valeurs, courbes et survo
   assert.ok(await jusqua(() => (c.telechargements.noms || []).includes('suivi-terraS1S1S1.ndjson'), 2000));
   await c.bouton('suivi-bilan-json', {}, 150);
   assert.ok(await jusqua(() => (c.telechargements.noms || []).some(n => /^bilan-terraS1S1S1-/.test(n)), 2000));
+  // Le rapport imprimé (ou PDF) : le suivi seul, le temps de l'impression.
+  const avant = c.w.impressions || 0;
+  await c.bouton('imprimer-suivi');
+  assert.equal(c.w.impressions, avant + 1);
+  assert.ok(c.w.document.body.classList.contains('impression-suivi'));
+  c.w.dispatchEvent(new c.w.Event('afterprint'));
+  assert.ok(!c.w.document.body.classList.contains('impression-suivi'));
   // La fiche du socle depuis le suivi ; puis « Ouvrir le suivi » depuis cette fiche ; fermer le suivi.
   await c.bouton('suivi-fiche', { 'data-id': 'terraS1S1S1' }, 200);
   assert.ok(await jusqua(() => c.$('#fiche').open, 2000));

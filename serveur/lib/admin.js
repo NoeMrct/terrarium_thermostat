@@ -538,7 +538,13 @@ class Admin {
           historique: { octets: a.historique.octets(id), jours: a.historique.jours(id).length },
           demandes: a.support ? [...a.support.demandes.values()].filter(d => d.socle === id).map(d => ({ n: d.n, statut: d.statut, gravite: d.gravite, cree: d.cree })) : [] });
       }
-      if (mS[2] === '/historique' && methode === 'GET') return a.repondreHistorique(res, id, url);
+      if (mS[2] === '/historique' && methode === 'GET') {
+        // Les mesures qui sortent en fichier (CSV, NDJSON) entrent au journal
+        // d'audit, comme les autres exports (HX4) ; la courbe affichée, non.
+        const format = url.searchParams.get('format');
+        if (format === 'csv' || format === 'ndjson') this.noter(qui, 'socle.historique.export', id, { format });
+        return a.repondreHistorique(res, id, url);
+      }
       // Les plantages que le socle garde (firmware 3.6) : lus à la demande, sans code.
       if (mS[2] === '/plantages' && methode === 'GET') {
         let r;

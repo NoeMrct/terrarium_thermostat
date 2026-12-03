@@ -208,6 +208,12 @@ serveur d'avant ignorent ce qu'il ajoute.
   décrit dans `PROTOCOLE.md`). Console, accès support ouvert : « Nouveau mot de passe de la page
   locale », montré une fois à l'équipe, et gardé au coffre pour un prototype marqué « garder »
   (jamais pour un socle de client).
+- **Console, suivi imprimable** : « Imprimer le suivi (ou PDF) » sous le bilan d'un socle suivi
+  (courbes, compte du jour et bilan tels qu'affichés), comme la fiche d'un socle.
+- **Serveur, droits par rôle sur les écrans de l'historique** réunis dans un seul test
+  (`test/droits-ecrans.test.js`) : administration, support, atelier, jeton en lecture seule,
+  client et anonyme, route par route. Les mesures exportées en CSV ou en NDJSON par l'équipe ou
+  par un jeton entrent au journal d'audit (« Mesures exportées »), comme les autres exports.
 
 ### Modifié
 - **Adresses définitives (exotic-world.fr)** : l'application et l'atelier sur

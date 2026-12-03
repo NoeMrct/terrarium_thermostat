@@ -198,6 +198,11 @@ label.case input { width: 18px; height: 18px; min-height: 0; margin: 0; }
 .entete-impression { display: none; }
 @media print {
   body.impression > *:not(#fiche) { display: none !important; }
+  body.impression-suivi > *:not(main), body.impression-suivi main > *:not(#v-suivi), body.impression-suivi #v-suivi > *:not(#suivi-detail) { display: none !important; }
+  body.impression-suivi #suivi-detail button, body.impression-suivi #suivi-detail form, body.impression-suivi #suivi-detail select,
+  body.impression-suivi #suivi-detail .ligne-export, body.impression-suivi #suivi-detail [data-action] { display: none !important; }
+  body.impression-suivi #suivi-detail details > *:not(summary) { display: block; }
+  body.impression-suivi #suivi-detail .carte { break-inside: avoid; background: #fff; color: #000; }
   body.impression #fiche { position: static; display: block; max-width: none; max-height: none; width: auto; margin: 0; padding: 0; border: 0; box-shadow: none; overflow: visible; background: #fff; color: #000; }
   body.impression #fiche::backdrop { display: none; }
   body.impression #fiche .boutons, body.impression #fiche button, body.impression #fiche form, body.impression #fiche .filtres, body.impression #fiche [data-action] { display: none !important; }
