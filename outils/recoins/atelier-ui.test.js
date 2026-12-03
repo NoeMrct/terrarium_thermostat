@@ -162,6 +162,15 @@ test('rodage vu du serveur : rapport chiffré, alertes, courbe longue à trous ;
   await jusqua(() => /Banc non relié|ne répond pas/.test(a.texte('#message')), 3000);
 });
 
+test('réglages : les anciens seuils de rodage par défaut passent à ceux du banc de précision, des seuils choisis restent', async () => {
+  // Gardés tels quels à l'enregistrement d'autres réglages : ±1 °C, 90 %, 1,5 °C.
+  let { a } = await atelier([], { rodageSeuils: { tolerance: 1, dansTolerance: 90, depassement: 1.5, couverture: 90, miseEnTemperatureMin: 60 } });
+  const seuils = () => JSON.parse(JSON.stringify(a.A.registre().reglages.rodageSeuils));      // objet de la page : comparé en JSON
+  assert.deepEqual(seuils(), { tolerance: 0.5, dansTolerance: 95, depassement: 1, couverture: 90, miseEnTemperatureMin: 60 });
+  ({ a } = await atelier([], { rodageSeuils: { tolerance: 0.8 } }));
+  assert.deepEqual(seuils(), { tolerance: 0.8, dansTolerance: 95, depassement: 1, couverture: 95, miseEnTemperatureMin: 90 });
+});
+
 test('réglages : liaison inconnue, valeurs par défaut, validations ; compte : erreurs, rôle absent ou perdu, session expirée ou injoignable ; alertes', async () => {
   // Une liaison inconnue (registre d'ailleurs) : enregistrée « aucune » ; champs vides : valeurs par défaut.
   const { a } = await atelier([], { liaison: 'inconnue' });
@@ -169,7 +178,7 @@ test('réglages : liaison inconnue, valeurs par défaut, validations ; compte : 
   for (const [id, v] of [['#r-url', ''], ['#r-rodage', 'beaucoup'], ['#r-s-port', ''], ['#r-b-port', ''], ['#r-tolerance', 'x'], ['#r-ssid', '']]) a.$(id).value = v;
   await a.soumettre(a.$('#form-reglages'));
   const r = a.A.registre().reglages;
-  assert.deepEqual([r.liaison, r.rodageH, r.serveur.port, r.broker.port, r.rodageSeuils.tolerance], ['aucune', 24, 8883, 8883, 1]);
+  assert.deepEqual([r.liaison, r.rodageH, r.serveur.port, r.broker.port, r.rodageSeuils.tolerance], ['aucune', 24, 8883, 8883, 0.5]);
   assert.match(r.urlApp, /^https:\/\/atelier\.exemple\.fr\//);
   // Validations : adresse de l'application, serveur, broker, e-mail du fabricant.
   for (const [prep, motif] of [

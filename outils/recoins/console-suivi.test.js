@@ -37,7 +37,7 @@ const DIRECT = {
   releve: { zones: [{ temp: 31.2, consigne: 32, defaut: '', chauffe: 1, demande: 60, charge: 55, brute: 31.25, integrale: 0.5, biais: 0.01 },
     { temp: 25, consigne: 26, defaut: 'SONDE', chauffe: 0, demande: 0, charge: 0, brute: 0, integrale: 0, biais: 0 }], rssi: -58, heap: 151000, blocMax: 91000, boucleMs: 30, courantA: 1.5, tensionV: 12.1, up: 7300 },
   etats: [{ nom: 'Point chaud', temp: 31, consigne: 32, derive: true, trop_chaud: 1, jour: 32, nuit: 26, demande: 60, charge: 55 }],
-  aujourdhui: { zones: [{ temp: { n: 10, min: 29.5, max: 32.4, somme: 310 }, bande05Ms: 3600000, bande1Ms: 7000000, stableMs: 7200000, depassementMax: 0.4, manqueMax: 0.6, ambianteMs: 5400000, ambianteMax: 1.2,
+  aujourdhui: { zones: [{ temp: { n: 10, min: 29.5, max: 32.4, somme: 310 }, bande05Ms: 3600000, bande1Ms: 7000000, stableMs: 7200000, depassementMax: 0.4, manqueMax: 0.6, ambianteMs: 5400000, ambianteMax: 1.2, puissanceMs: 600000, puissanceMax: 0.8,
     chauffeMs: 3600000, dureeMs: 7200000, defauts: [{ t: ms(100) }] }, { temp: { n: 0 }, defauts: [] }],
   enLigneMs: 7000000, horsLigneMs: 200000, deconnexions: 1, redemarrages: [{}], compteurs: { wifiReco: 1, mqttReco: 2, lecturesInvalides: [0, 3] }, boucleMaxMs: 42, heapMin: 120000,
   alertes: [{}], commandes: { total: 4, refusees: 2 }, messages: { zone1: 10, suivi: 5 }, octets: 4096 } };
@@ -53,7 +53,7 @@ const BILAN = { verdict: 'à revoir', jours: 3, de: '2026-11-30', a: '2026-12-02
   zones: [{ zone: 1, defauts: [{ t: ms(900), libelle: 'SONDE', fin: ms(600) }, { t: ms(300), libelle: 'SONDE' }] }, { zone: 2, defauts: [] }],
   alertes: [{ t: ms(200), texte: 'zone trop chaude', zone: 1 }, { t: ms(100), genre: 'derive' }],
   maj: [{ t: ms(50), etape: 'validée', version: '3.6.0', detail: 'ok' }, { t: ms(40), etape: 'echec' }] };
-const JOURS = [{ jour: '2026-12-01', enLigneMs: 80000000, horsLigneMs: 6400000, zones: [{ bande1Ms: 1, stableMs: 2, chauffeMs: 1, dureeMs: 4, defauts: [{}] }, { bande1Ms: 0, stableMs: 0, chauffeMs: 0, dureeMs: 0 }],
+const JOURS = [{ jour: '2026-12-01', enLigneMs: 80000000, horsLigneMs: 6400000, zones: [{ bande05Ms: 1, stableMs: 2, chauffeMs: 1, dureeMs: 4, defauts: [{}] }, { bande05Ms: 0, stableMs: 0, chauffeMs: 0, dureeMs: 0 }],
   redemarrages: [{}], alertes: [{}], messages: { a: 3 } }, { jour: '2026-12-02', zones: [] }];
 const ENTREES = [
   { t: ms(10), type: 'commande', de: 'chef', signee: true, v: { req: 'r1', ts: 1, action: 'zone', z: 0, consigne: 'x'.repeat(200) } },
@@ -113,7 +113,7 @@ test('suivi : la liste, la page riche (tête, conseil, valeurs, courbes et survo
   for (const t of ['Le socle envoie un relevé complet toutes les 5 s', 'Lancé le', 'par le socle lui-même', '— prototype n°1', 'Point chaud', 'dérive', 'trop chaud', 'SONDE', '31,20 °C',
     '(−0,80)', 'mesure brute', 'biais appris', 'jour / nuit', '1,50 A · 12,1 V', '30 ms', '3.6.0 · p4', '1 · 2', '0 · 3', 'plantage relevé', 'Tenue de la consigne']) assert.ok(d().includes(t), t);
   // Aujourd'hui, bilan, jours, fil.
-  for (const t of ['29,5°', '+0,40°', '−0,60°', '1,5 h (+1,20°)', '20 Wh', '4 (2 refusées)', 'Verdict : à revoir', '3 jours de données', '2 contrôles hors seuil', 'pour information', 'hors seuil',
+  for (const t of ['29,5°', '+0,40°', '−0,60°', '1,5 h (+1,20°)', '10 min (−0,80°)', 'Tapis à fond', 'Zone 1 à ±0,5 °C', '20 Wh', '4 (2 refusées)', 'Verdict : à revoir', '3 jours de données', '2 contrôles hors seuil', 'pour information', 'hors seuil',
     'pas assez de données', 'Redémarrages (2)', 'raison inconnue', 'Défauts de zone (2)', 'en cours', 'Alertes du socle (2)', 'derive', 'Mises à jour (2)', 'Jour par jour (2)']) assert.ok(d().includes(t), t);
   const fil = () => c.texte('#sv-fil');
   for (const t of ['commande de ch… (signée) : zone', '…', 'commande de serveur : ?', 'notification au propriétaire : Zone en défaut (aucun téléphone atteint)', 'notification au propriétaire : ',

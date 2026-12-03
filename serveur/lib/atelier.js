@@ -356,11 +356,13 @@ class Atelier {
   }
 
   // --- rapport de rodage, sur les mesures que le serveur a gardées ------------------------
-  // Seuils : ceux que la page a mis dans la fiche au lancement, sinon ceux-ci.
+  // Seuils : ceux que la page a mis dans la fiche au lancement, sinon ceux-ci —
+  // l'exigence du banc de précision : 95 % du temps à ±0,5 °C, 1 °C de
+  // dépassement au plus.
   static seuilsRodage(s) {
     const x = (s && s.rodage && s.rodage.seuils) || {};
     const n = (v, d, min, max) => (Number.isFinite(Number(v)) && Number(v) >= min && Number(v) <= max ? Number(v) : d);
-    return { tolerance: n(x.tolerance, 1, 0.2, 5), dansTolerance: n(x.dansTolerance, 90, 0, 100), depassement: n(x.depassement, 1.5, 0.2, 10),
+    return { tolerance: n(x.tolerance, 0.5, 0.2, 5), dansTolerance: n(x.dansTolerance, 95, 0, 100), depassement: n(x.depassement, 1, 0.2, 10),
       couverture: n(x.couverture, 95, 0, 100), miseEnTemperatureMin: n(x.miseEnTemperatureMin, 90, 5, 600) };
   }
   rapportRodage(s, finMs = null) {
@@ -380,10 +382,9 @@ class Atelier {
       const ti = 1 + 2 * z, ci = 2 + 2 * z;
       const mesures = pts.filter(p => p[ti] !== null && p[ti] !== undefined && p[ci] !== null && p[ci] !== undefined);
       if (!mesures.length) return { zone: z + 1, points: 0 };
-      // Mise en température : la première minute à la tolérance près ; ce qui
-      // précède ne compte pas dans la tenue de la consigne.
+      // Mise en température : la première minute à la tolérance près.
       const atteinte = mesures.findIndex(p => Math.abs(p[ti] - p[ci]) / 100 <= seuils.tolerance);
-      const tenue = atteinte >= 0 ? mesures.slice(atteinte) : [];
+      const { tenue, ambiante, aFond } = tenueConsigne(mesures, z, seuils.tolerance);
       const ecarts = tenue.map(p => (p[ti] - p[ci]) / 100);
       const temps = mesures.map(p => p[ti] / 100);
       const alertes = { defaut: 0, tropChaud: 0, derive: 0 };
@@ -399,6 +400,10 @@ class Atelier {
         ecartMoyen: ecarts.length ? arrondi(moyenne(ecarts.map(Math.abs))) : null,
         min: arrondi(Math.min(...temps)), max: arrondi(Math.max(...temps)), moyenne: arrondi(moyenne(temps)),
         chauffeMoyenne: chauffe.length ? arrondi(moyenne(chauffe), 1) : null, demandeMoyenne: demande.length ? arrondi(moyenne(demande), 1) : null,
+        // Hors tenue : plus chaude que sa consigne sans avoir chauffé depuis un
+        // quart d'heure, ou en dessous tapis à fond depuis cinq minutes.
+        sansChauffeMin: ambiante.length, sansChauffeMax: ambiante.length ? arrondi(Math.max(...ambiante.map(p => (p[ti] - p[ci]) / 100))) : null,
+        aFondMin: aFond.length, aFondManqueMax: aFond.length ? arrondi(Math.max(...aFond.map(p => (p[ci] - p[ti]) / 100))) : null,
         alertesMin: alertes
       };
     });
@@ -415,15 +420,21 @@ class Atelier {
       rssi: rssi.length ? { min: Math.min(...rssi), moyenne: arrondi(moyenne(rssi), 0) } : null,
       memoireMin: memoire.length ? Math.min(...memoire) : null
     };
-    // Ce qui ne passe pas, en mots : le verdict s'appuie dessus.
+    // Ce qui ne passe pas, en mots (virgule décimale) : le verdict s'appuie dessus.
+    const fr = x => String(x).replace('.', ',');
     const ko = [];
-    if (pts.length && r.couverture < seuils.couverture) ko.push(`mesures sur ${r.couverture} % du rodage seulement (${duree(sansDonneesS * 1000)} sans données)`);
+    if (pts.length && r.couverture < seuils.couverture) ko.push(`mesures sur ${fr(r.couverture)} % du rodage seulement (${duree(sansDonneesS * 1000)} sans données)`);
     for (const z of zones) {
       if (!z.points) continue;
-      if (z.miseEnTemperatureMin === null) ko.push(`zone ${z.zone} : jamais à sa consigne (à ±${seuils.tolerance} °C)`);
+      if (z.miseEnTemperatureMin === null) ko.push(`zone ${z.zone} : jamais à sa consigne (à ±${fr(seuils.tolerance)} °C)`);
       else if (z.miseEnTemperatureMin > seuils.miseEnTemperatureMin) ko.push(`zone ${z.zone} : consigne atteinte en ${z.miseEnTemperatureMin} min (plus de ${seuils.miseEnTemperatureMin})`);
-      if (z.dansTolerance !== null && z.dansTolerance < seuils.dansTolerance) ko.push(`zone ${z.zone} : à ±${seuils.tolerance} °C ${z.dansTolerance} % du temps (moins de ${seuils.dansTolerance} %)`);
-      if (z.depassementMax !== null && z.depassementMax > seuils.depassement) ko.push(`zone ${z.zone} : jusqu'à +${z.depassementMax} °C au-dessus de sa consigne`);
+      if (z.dansTolerance !== null && z.dansTolerance < seuils.dansTolerance) ko.push(`zone ${z.zone} : à ±${fr(seuils.tolerance)} °C ${fr(z.dansTolerance)} % du temps (moins de ${fr(seuils.dansTolerance)} %)`);
+      if (z.depassementMax !== null && z.depassementMax > seuils.depassement) ko.push(`zone ${z.zone} : jusqu'à +${fr(z.depassementMax)} °C au-dessus de sa consigne`);
+      // À l'atelier, rien ne chauffe une zone à sa place : un tapis commandé à
+      // tort (MOSFET), ou la zone voisine qui la chauffe à travers le socle.
+      if (z.sansChauffeMax !== null && z.sansChauffeMax > seuils.depassement) ko.push(`zone ${z.zone} : jusqu'à +${fr(z.sansChauffeMax)} °C au-dessus de sa consigne sans chauffer (${z.sansChauffeMin} min) : tapis alimenté à tort, ou chauffée par la zone voisine ?`);
+      // Tapis à fond sans tenir la consigne, hors des montées : il chauffe mal.
+      if (z.aFondMin > Math.max(1, minutes / 100)) ko.push(`zone ${z.zone} : sous sa consigne tapis à fond ${z.aFondMin} min (jusqu'à −${fr(z.aFondManqueMax)} °C) : tapis trop faible ou mal posé ?`);
       if (z.alertesMin.defaut) ko.push(`zone ${z.zone} : ${z.alertesMin.defaut} min en défaut`);
     }
     if (r.coupures) ko.push(`${r.coupures} coupure(s) de courant`);
@@ -605,6 +616,45 @@ class Atelier {
     }
     return api.erreur(res, 404, 'route inconnue');
   }
+}
+
+// Tenue de la consigne d'une zone, minute par minute, avec les règles du banc
+// de précision (sim/precision.cpp) et du Suivi : la mise en température et
+// chaque déplacement de la consigne (réglage, rampe du matin ou du soir) ne
+// comptent pas tant que la zone n'y est pas arrivée — à la tolérance près, ou
+// passée de l'autre côté ; une montée qui n'aboutit pas en 90 minutes finit
+// par compter, une descente attend (un tapis ne refroidit pas). Mis à part :
+// plus chaude que sa consigne sans avoir chauffé depuis un quart d'heure, et
+// en dessous tapis à fond depuis cinq minutes. Le reste, c'est la tenue.
+const MONTEE_MAX_S = 90 * 60, CONSIGNE_POSEE_S = 300, CHAUFFE_RECENTE_S = 900, A_FOND_S = 300;
+function tenueConsigne(mesures, z, tolerance) {
+  const ti = 1 + 2 * z, ci = 2 + 2 * z, di = 5 + z, hi = 7 + z;
+  const tenue = [], ambiante = [], aFond = [];
+  let ref = null, precC = null, bougeA = null, transition = false, sens = 0, depuis = 0, chauffeA = null, aFondDepuis = null;
+  for (const p of mesures) {
+    const t = p[0], c = p[ci] / 100, e = (p[ti] - p[ci]) / 100;
+    if (ref === null) {
+      ref = c;
+      if (Math.abs(e) > tolerance) { transition = true; sens = e < 0 ? 1 : -1; depuis = t; }
+    } else {
+      if (Math.abs(c - precC) >= 0.01) bougeA = t;
+      if (Math.abs(c - ref) >= 0.5) {
+        const s = c > ref ? 1 : -1;
+        if (!transition || s !== sens) { transition = true; sens = s; depuis = t; }
+        ref = c;
+      } else if (!transition && t - bougeA >= CONSIGNE_POSEE_S) ref = c;   // une dérive lente (saison) n'est pas un déplacement
+    }
+    precC = c;
+    if (transition && (bougeA === null || t - bougeA >= CONSIGNE_POSEE_S)
+      && (Math.abs(e) <= tolerance || (sens > 0 ? e > 0 : e < 0) || (sens > 0 && t - depuis > MONTEE_MAX_S))) transition = false;
+    if (p[hi] > 0) chauffeA = t;
+    if (p[di] >= 99.5) aFondDepuis = aFondDepuis === null ? t : aFondDepuis; else aFondDepuis = null;
+    if (transition) continue;
+    if (e > tolerance && (chauffeA === null || t - chauffeA > CHAUFFE_RECENTE_S)) ambiante.push(p);
+    else if (e < -tolerance && aFondDepuis !== null && t - aFondDepuis >= A_FOND_S) aFond.push(p);
+    else tenue.push(p);
+  }
+  return { tenue, ambiante, aFond };
 }
 
 // Le verdict en une ligne : ce que disent les mesures.

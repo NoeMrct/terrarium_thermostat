@@ -202,7 +202,9 @@
       penteMin: 0,               // essai de chauffe : °C par minute au moins ; 0 : le verdict du socle suffit
       // Rodage jugé sur les mesures que garde le serveur : consigne tenue à
       // ±tolérance tant de % du temps, dépassement, mesures reçues, montée.
-      rodageSeuils: { tolerance: 1, dansTolerance: 90, depassement: 1.5, couverture: 95, miseEnTemperatureMin: 90 },
+      // Par défaut, l'exigence du banc de précision : 95 % du temps à
+      // ±0,5 °C, 1 °C de dépassement au plus.
+      rodageSeuils: { tolerance: 0.5, dansTolerance: 95, depassement: 1, couverture: 95, miseEnTemperatureMin: 90 },
       rodageSuivi: true,         // suivi rapproché (firmware 3.6) pendant le rodage : le serveur garde tout
       // Étiquette : rouleau de 62 mm (ou feuille A4 à découper), deux exemplaires
       // (sous le socle et sur la boîte). Plaque signalétique : imprimée quand
@@ -224,8 +226,13 @@
     if (!Array.isArray(r.lots)) r.lots = [];
     if (!r.socles || typeof r.socles !== 'object') r.socles = {};
     const d = reglagesParDefaut(), lu = r.reglages || {};
+    // Les anciens seuils par défaut (±1 °C 90 % du temps, 1,5 °C de dépassement),
+    // gardés tels quels en enregistrant d'autres réglages : remplacés par ceux
+    // du banc de précision. Des seuils choisis autrement restent ceux de l'atelier.
+    const anciens = lu.rodageSeuils && lu.rodageSeuils.tolerance === 1 && lu.rodageSeuils.dansTolerance === 90 && lu.rodageSeuils.depassement === 1.5;
+    const seuilsLus = anciens ? { ...lu.rodageSeuils, tolerance: d.rodageSeuils.tolerance, dansTolerance: d.rodageSeuils.dansTolerance, depassement: d.rodageSeuils.depassement } : lu.rodageSeuils;
     r.reglages = { ...d, ...lu, serveur: { ...d.serveur, ...lu.serveur }, broker: { ...d.broker, ...lu.broker },
-      etiquette: { ...d.etiquette, ...lu.etiquette }, rodageSeuils: { ...d.rodageSeuils, ...lu.rodageSeuils } };
+      etiquette: { ...d.etiquette, ...lu.etiquette }, rodageSeuils: { ...d.rodageSeuils, ...seuilsLus } };
     // Un atelier ouvert avant que le déploiement fixe le serveur, et encore
     // jamais servi : il prend le serveur du déploiement.
     if (serveurDeploye && !r.reglages.serveur.url) {
@@ -2991,6 +2998,10 @@
           ligne('Consigne atteinte en', x => (x.miseEnTemperatureMin === null ? 'jamais' : `${x.miseEnTemperatureMin} min`)),
           ligne(`À ±${virgule(se.tolerance)} °C de la consigne`, x => (x.dansTolerance === null ? '—' : `${virgule(x.dansTolerance)} % du temps`)),
           ligne('Au-dessus de la consigne (max)', x => `+${virgule(x.depassementMax, 2)} °C`),
+          // Mis à part de la tenue (règles du banc de précision) : plus chaude
+          // sans chauffer, ou en dessous tapis à fond.
+          ligne('Au-dessus sans chauffer', x => (x.sansChauffeMin ? `${x.sansChauffeMin} min, +${virgule(x.sansChauffeMax, 2)} °C au plus` : 'jamais')),
+          ligne('En dessous, tapis à fond', x => (x.aFondMin ? `${x.aFondMin} min, −${virgule(x.aFondManqueMax, 2)} °C au plus` : 'jamais')),
           ligne('Sous la consigne (max)', x => `−${virgule(x.sousConsigneMax, 2)} °C`),
           ligne('Écart moyen', x => `${virgule(x.ecartMoyen, 2)} °C`),
           ligne('Températures (min · moy · max)', x => `${virgule(x.min)} · ${virgule(x.moyenne)} · ${virgule(x.max)} °C`),
@@ -3517,7 +3528,7 @@
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return erreur('Adresse électronique du fabricant invalide.');
     const penteMin = Math.min(5, Math.max(0, parseFloat(val('#r-pente-min').replace(',', '.')) || 0));
     const reel = (id, min, max, defaut) => { const n = parseFloat(val(id).replace(',', '.')); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : defaut; };
-    const rodageSeuils = { tolerance: reel('#r-tolerance', 0.2, 5, 1), dansTolerance: reel('#r-dans-tolerance', 0, 100, 90), depassement: reel('#r-depassement', 0.2, 10, 1.5),
+    const rodageSeuils = { tolerance: reel('#r-tolerance', 0.2, 5, 0.5), dansTolerance: reel('#r-dans-tolerance', 0, 100, 95), depassement: reel('#r-depassement', 0.2, 10, 1),
       miseEnTemperatureMin: reel('#r-montee', 5, 600, 90), couverture: reel('#r-couverture', 0, 100, 95) };
     const entier = (id, min, max, defaut) => { const n = parseInt(val(id), 10); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : defaut; };
     const etiquette = { marque: val('#r-e-marque'), produit: val('#r-e-produit'), aide: val('#r-e-aide'),

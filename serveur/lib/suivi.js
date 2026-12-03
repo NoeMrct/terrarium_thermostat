@@ -47,6 +47,7 @@ const JOUR_MS = 86400000;
 const TROU_MAX_MS = 180000;        // au-delà, le temps entre deux mesures n'est pas compté (socle absent)
 const TRANSITION_MAX_MS = 90 * 60000;
 const CHAUFFE_RECENTE_MS = 15 * 60000;  // au-delà, une zone au-dessus de sa consigne ne le doit plus à son tapis
+const A_FOND_MS = 5 * 60000;       // tapis à fond depuis cinq minutes et toujours sous la consigne : la puissance manque
 const CONSIGNE_POSEE_MS = 5 * 60000;   // une consigne qui n'a plus bougé depuis cinq minutes est arrivée au bout de sa rampe
 const MASQUE = '«masqué»';
 const PUISSANCE_TAPIS_W = 20;      // un tapis : 12 V, 20 W
@@ -186,6 +187,7 @@ const zoneVide = () => ({
   manqueMax: null,       // plus grand écart au-dessous
   transitionMs: 0, defautMs: 0, deriveMs: 0, tropChaudMs: 0,
   ambianteMs: 0, ambianteMax: null,   // au-dessus de la consigne sans chauffer (pièce chaude, soleil) : durée, plus grand écart
+  puissanceMs: 0, puissanceMax: null, // sous la consigne, tapis à fond (pièce froide, bac trop grand) : durée, plus grand manque
   consignes: [],         // déplacements de la consigne : { t, de, a, sens, fin, atteinte } (fin : la zone y est arrivée)
   defauts: []            // { t, libelle, fin }
 });
@@ -374,7 +376,7 @@ class Suivi {
       s = {
         id, jour, resume,
         presence: null, presenceDepuis: t,
-        zones: Array.from({ length: NB_ZONES }, () => ({ prec: null, consigneRef: null, saut: null, transitionDepuis: 0, transitionSens: 0, defaut: null })),
+        zones: Array.from({ length: NB_ZONES }, () => ({ prec: null, consigneRef: null, saut: null, transitionDepuis: 0, transitionSens: 0, defaut: null, aFondDepuis: 0 })),
         sante: null, texteSante: null, etats: [], suivi: null, statut: null, vu: 0,
         uptime: reprise && typeof reprise.uptime === 'number' ? reprise.uptime : null,
         // undefined : compteurs jamais vus (la première santé sert de référence) ;
@@ -650,6 +652,13 @@ class Suivi {
           zr.ambianteMs = (zr.ambianteMs || 0) + dt;
           const ecart = arrondi(p.temp - p.consigne);
           if (zr.ambianteMax === null || zr.ambianteMax === undefined || ecart > zr.ambianteMax) zr.ambianteMax = ecart;
+        } else if (p.temp !== null && p.consigne !== null && p.consigne - p.temp > 0.5 && zs.aFondDepuis && p.t - zs.aFondDepuis >= A_FOND_MS) {
+          // Sous sa consigne, tapis à fond depuis cinq minutes : la puissance manque
+          // (pièce froide, bac trop grand pour le tapis). La régulation n'y peut rien
+          // non plus ; compté à part, avec son propre contrôle.
+          zr.puissanceMs = (zr.puissanceMs || 0) + dt;
+          const manque = arrondi(p.consigne - p.temp);
+          if (zr.puissanceMax === null || zr.puissanceMax === undefined || manque > zr.puissanceMax) zr.puissanceMax = manque;
         } else if (p.temp !== null && p.consigne !== null) {
           const ecart = p.temp - p.consigne;
           zr.stableMs += dt;
@@ -718,6 +727,9 @@ class Suivi {
       zs.defaut = null;
     }
     if (m.chauffe) zs.chauffeA = t;
+    // Tapis à fond (demande pleine) : depuis quand, sans interruption.
+    if (m.demande !== null && m.demande >= 99.5) zs.aFondDepuis = zs.aFondDepuis || t;
+    else zs.aFondDepuis = 0;
     zs.prec = { t, ...m };
   }
 
@@ -854,7 +866,10 @@ class Suivi {
   // --- bilan -----------------------------------------------------------------------
   // Les contrôles chiffrés d'une période, à partir des résumés journaliers.
   bilan(id, { de = 0, a = Infinity, seuils = {} } = {}) {
-    const S = { disponibilite: 99, bande1: 95, depassement: 1.5, derivePct: 1, heapMin: 30000, rssi: -75, reconnexionsParJour: 5, lecturesInvalidesParJour: 10,
+    // Tenue de la consigne : l'exigence du banc de précision (sim/precision.cpp),
+    // 95 % du temps à ±0,5 °C, 1 °C de dépassement au plus, avec les mêmes
+    // exclusions (montées, descentes, pièce trop chaude, tapis à fond).
+    const S = { disponibilite: 99, bande05: 95, depassement: 1, derivePct: 1, puissancePct: 1, heapMin: 30000, rssi: -75, reconnexionsParJour: 5, lecturesInvalidesParJour: 10,
       boucleMaxMs: 2000, horlogeS: 5, ...seuils };
     const jours = this.jours(id, { de, a });
     const total = resumeVide(null);
@@ -887,8 +902,9 @@ class Suivi {
         const t = total.zones[i];
         t.mesures += z.mesures || 0;
         statFusionner(t.temp, z.temp); statFusionner(t.consigne, z.consigne);
-        for (const k of ['dureeMs', 'chauffeMs', 'demandeMs', 'stableMs', 'bande05Ms', 'bande1Ms', 'ecartAbsMs', 'transitionMs', 'defautMs', 'deriveMs', 'tropChaudMs', 'ambianteMs']) t[k] += z[k] || 0;
+        for (const k of ['dureeMs', 'chauffeMs', 'demandeMs', 'stableMs', 'bande05Ms', 'bande1Ms', 'ecartAbsMs', 'transitionMs', 'defautMs', 'deriveMs', 'tropChaudMs', 'ambianteMs', 'puissanceMs']) t[k] += z[k] || 0;
         if (z.ambianteMax !== null && z.ambianteMax !== undefined && (t.ambianteMax === null || z.ambianteMax > t.ambianteMax)) t.ambianteMax = z.ambianteMax;
+        if (z.puissanceMax !== null && z.puissanceMax !== undefined && (t.puissanceMax === null || z.puissanceMax > t.puissanceMax)) t.puissanceMax = z.puissanceMax;
         if (z.depassementMax !== null && z.depassementMax !== undefined && (t.depassementMax === null || z.depassementMax > t.depassementMax)) t.depassementMax = z.depassementMax;
         if (z.manqueMax !== null && z.manqueMax !== undefined && (t.manqueMax === null || z.manqueMax > t.manqueMax)) t.manqueMax = z.manqueMax;
         t.consignes.push(...(z.consignes || [])); t.defauts.push(...(z.defauts || []));
@@ -918,9 +934,9 @@ class Suivi {
     const nDefauts = total.zones.reduce((n, z) => n + z.defauts.length, 0);
     controle('defauts', 'Défauts de zone', nDefauts, '', '0', nDefauts === 0, total.zones.map((z, i) => `zone ${i + 1} : ${z.defauts.length}`).join(', '));
     total.zones.forEach((z, i) => {
-      const b1 = pct(z.bande1Ms, z.stableMs);
-      controle(`regulation${i + 1}`, `Zone ${i + 1} : temps à ±1 °C de la consigne`, b1, '%', `≥ ${S.bande1}`, b1 === null ? null : b1 >= S.bande1,
-        `±0,5 °C : ${pct(z.bande05Ms, z.stableMs) ?? '—'} % ; écart moyen ${z.stableMs ? arrondi(z.ecartAbsMs / z.stableMs) : '—'} °C ; chauffe ${pct(z.chauffeMs, z.dureeMs) ?? '—'} % du temps`);
+      const b05 = pct(z.bande05Ms, z.stableMs);
+      controle(`regulation${i + 1}`, `Zone ${i + 1} : temps à ±0,5 °C de la consigne`, b05, '%', `≥ ${S.bande05}`, b05 === null ? null : b05 >= S.bande05,
+        `±1 °C : ${pct(z.bande1Ms, z.stableMs) ?? '—'} % ; écart moyen ${z.stableMs ? arrondi(z.ecartAbsMs / z.stableMs) : '—'} °C ; chauffe ${pct(z.chauffeMs, z.dureeMs) ?? '—'} % du temps`);
       controle(`depassement${i + 1}`, `Zone ${i + 1} : plus grand dépassement`, z.depassementMax, '°C', `≤ ${S.depassement}`,
         z.depassementMax === null ? (z.stableMs ? true : null) : z.depassementMax <= S.depassement,
         `température de ${z.temp.min ?? '—'} à ${z.temp.max ?? '—'} °C ; plus grand manque ${z.manqueMax ?? '—'} °C`);
@@ -944,6 +960,9 @@ class Suivi {
         `signalée « trop chaude » par le socle : ${chaud ?? '—'} % du temps`);
       controle(`ambiante${i + 1}`, `Zone ${i + 1} : au-dessus de sa consigne sans chauffer`, pct(z.ambianteMs, z.dureeMs), '%', '—', null,
         z.ambianteMs ? `jusqu'à +${z.ambianteMax} °C : pièce chaude, soleil, lampe — hors de portée du tapis` : '');
+      const aFond = pct(z.puissanceMs, z.dureeMs);
+      controle(`puissance${i + 1}`, `Zone ${i + 1} : sous sa consigne, tapis à fond`, aFond, '%', `≤ ${S.puissancePct}`, aFond === null ? null : aFond <= S.puissancePct,
+        z.puissanceMs ? `jusqu'à −${z.puissanceMax} °C : pièce froide, ou bac trop grand pour le tapis — hors de portée de la régulation` : '');
     });
     controle('memoire', 'Mémoire libre minimale', total.heapMin, 'octets', `≥ ${S.heapMin}`, total.heapMin === null ? null : total.heapMin >= S.heapMin,
       `plus grand bloc au plus bas : ${total.blocMaxMin ?? '—'} octets`);
@@ -988,7 +1007,8 @@ class Suivi {
         demandeMoyennePct: pct(z.demandeMs, z.dureeMs), bande05Pct: pct(z.bande05Ms, z.stableMs), bande1Pct: pct(z.bande1Ms, z.stableMs),
         ecartMoyen: z.stableMs ? arrondi(z.ecartAbsMs / z.stableMs) : null, depassementMax: z.depassementMax, manqueMax: z.manqueMax,
         transitionH: arrondi(z.transitionMs / 3600000, 1), defautH: arrondi(z.defautMs / 3600000, 2), deriveH: arrondi(z.deriveMs / 3600000, 2),
-        tropChaudH: arrondi(z.tropChaudMs / 3600000, 2), ambianteH: arrondi(z.ambianteMs / 3600000, 2), ambianteMax: z.ambianteMax, sautsDeConsigne: z.consignes.length, ...mouvements[i], defauts: z.defauts
+        tropChaudH: arrondi(z.tropChaudMs / 3600000, 2), ambianteH: arrondi(z.ambianteMs / 3600000, 2), ambianteMax: z.ambianteMax,
+        puissanceH: arrondi(z.puissanceMs / 3600000, 2), puissanceMax: z.puissanceMax, sautsDeConsigne: z.consignes.length, ...mouvements[i], defauts: z.defauts
       })),
       systeme: {
         enLigneH: arrondi(total.enLigneMs / 3600000, 1), horsLigneMin: Math.round(total.horsLigneMs / 60000), deconnexions: total.deconnexions,

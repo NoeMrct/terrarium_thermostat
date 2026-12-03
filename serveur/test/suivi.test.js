@@ -262,13 +262,15 @@ test('suivi : enregistrement, statistiques du jour, relecture, bilan', async () 
   assert.equal(controle('memoire').ok, true);
   assert.equal(controle('signal').ok, true);
   assert.equal(controle('journal').valeur, 2, 'une ligne perdue par le socle, une manquante à la réception');
-  assert.equal(controle('regulation1').valeur, +(100 * 43 / 53).toFixed(2), 'zone 1 : 43 minutes sur 53 à ±1 °C');
+  assert.equal(controle('regulation1').valeur, +(100 * 33 / 53).toFixed(2), 'zone 1 : 33 minutes sur 53 à ±0,5 °C');
+  assert.match(controle('regulation1').detail, /^±1 °C : 81,13 %/, 'à ±1 °C : 43 minutes sur 53, en détail');
+  assert.equal(controle('regulation1').ok, false, 'moins de 95 % du temps à ±0,5 °C');
   assert.equal(controle('alertes').ok, null, 'une information, pas un verdict');
   assert.deepEqual([controle('jours').valeur, controle('jours').seuil, controle('jours').ok], [3, '3', true], 'chaque jour de la période a des données');
   assert.equal(controle('derive1').ok, true);
   assert.equal(b.zones[0].energieWh, Math.round((30 + 10) / 60 * 20), 'énergie estimée : quarante minutes de chauffe d\'un tapis de 20 W');
   assert.equal(b.systeme.courantA.max, 1.62);
-  assert.equal(b.seuils.bande1, 95, 'les seuils appliqués sont rendus avec le bilan');
+  assert.deepEqual([b.seuils.bande05, b.seuils.depassement], [95, 1], 'les seuils appliqués (ceux du banc de précision) sont rendus avec le bilan');
   assert.equal(b.alertesTotal, b.alertes.length, 'moins de 200 alertes : toutes rendues');
   assert.equal(b.zones[0].depassementMax, 1.8);
   assert.equal(b.zones[1].defauts.length, 1);
@@ -327,19 +329,26 @@ test('suivi : plafonds (socles suivis à la fois, octets par jour) et mise en ro
 
   // Mise en route : la montée vers la consigne est une transition, pas un écart
   // de régulation — 90 minutes au plus ; au-delà, la zone n'y arrive pas, et ça compte.
-  const monter = profil => {
+  const monter = (profil, demande = 100) => {
     let tf = t;
     const f = new Suivi(dossierTemp(), { maintenant: () => tf, compresser: false });
     f.commencer(ID);
-    for (const [temp, minutes] of profil) {
-      for (let i = 0; i < minutes; i++) { f.surTrafic(ID, 'zone1/etat', JSON.stringify({ temp, consigne: 30, demande: 100, chauffe: '1', defaut: '0' }), { role: 'appareil' }); tf += 60000; }
+    for (const [temp, minutes, d = demande] of profil) {
+      for (let i = 0; i < minutes; i++) { f.surTrafic(ID, 'zone1/etat', JSON.stringify({ temp, consigne: 30, demande: d, chauffe: '1', defaut: '0' }), { role: 'appareil' }); tf += 60000; }
     }
     return f.jours(ID)[0].zones[0];
   };
   let z = monter([[22, 30], [29.8, 10], [29.9, 1]]);
   assert.deepEqual([z.transitionMs, z.stableMs, z.bande05Ms, z.manqueMax], [30 * 60000, 10 * 60000, 10 * 60000, 0.2], 'trente minutes de montée, puis la tenue');
-  z = monter([[22, 120], [30, 1]]);
+  z = monter([[22, 120], [30, 1]], 80);
   assert.deepEqual([z.transitionMs, z.stableMs, z.bande1Ms, z.manqueMax], [91 * 60000, 29 * 60000, 0, 8], 'une montée qui n\'aboutit pas finit par compter comme un écart');
+  // Tapis à fond tout du long : c'est la puissance qui manque (pièce froide, bac
+  // trop grand), compté à part — la régulation n'y peut rien.
+  z = monter([[22, 120], [30, 1]]);
+  assert.deepEqual([z.transitionMs, z.stableMs, z.puissanceMs, z.puissanceMax], [91 * 60000, 0, 29 * 60000, 8], 'tapis à fond : au compte de la puissance');
+  // À fond depuis moins de cinq minutes : encore un écart de régulation.
+  z = monter([[22, 92, 90], [22, 4, 100], [22, 1]], 90);
+  assert.deepEqual([z.puissanceMs, z.stableMs], [0, 5 * 60000], 'demande pleine depuis moins de cinq minutes : encore un écart de régulation');
 
   // Le soir : la consigne descend par rampe (32 → 26 en 45 minutes), la zone refroidit
   // seule, plus lentement. Un tapis ne refroidit pas : ce n'est ni un dépassement ni un écart.

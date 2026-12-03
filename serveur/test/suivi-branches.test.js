@@ -261,8 +261,12 @@ test('suivi : un prototype sans reproche trois jours durant — verdict « bon �
       const ecart = j === 2 ? -0.3 : -0.2;                          // un manque plus grand le troisième jour
       publier(b, 'sante', { uptime: 100000 + j * 86400 + m * 60, rssi: -60, heap: 120000, heapMin: 110000, epoch: Math.round(b.t() / 1000),
         cpt: { wifiReco: 0, mqttReco: 0, sondes: [0, 0], boucleMaxMs: 40 + j * 10 } });
+      // Les deuxième et troisième jours, six minutes tapis à fond sans tenir la
+      // consigne (la dernière compte à part : la puissance manque), moins le troisième.
+      const aFond = j > 0 && m >= 80 && m < 86;
       publier(b, 'suivi', { up: 100000 + j * 86400 + m * 60, rssi: -60, heap: 120000, blocMax: 90000 - j * 1000, boucleMs: 30 + j * 10,
-        zones: [{ temp: 30 + ecart, consigne: 30, chauffe: 1, demande: 40 }, { temp: 26, consigne: 26, chauffe: 0, demande: 0 }] });
+        zones: [aFond ? { temp: j === 1 ? 28.7 : 28.8, consigne: 30, chauffe: 1, demande: 100 } : { temp: 30 + ecart, consigne: 30, chauffe: 1, demande: 40 },
+          { temp: 26, consigne: 26, chauffe: 0, demande: 0 }] });
       // La zone 2 un peu chaude, sans chauffer (le soleil), un peu plus chaque jour.
       if (m === 60) publier(b, 'zone2/etat', { temp: 26.6 + j * 0.2, consigne: 26, chauffe: '0' });
       // Le deuxième jour, un redémarrage que seul le relevé annonce, sans raison connue.
@@ -281,6 +285,9 @@ test('suivi : un prototype sans reproche trois jours durant — verdict « bon �
   assert.equal(r.verdict, 'bon');
   const z2 = s.jours(ID).map(x => x.zones[1].ambianteMax);
   assert.ok(z2[2] > z2[0], `soleil plus fort le troisième jour (${z2})`);
+  assert.deepEqual(s.jours(ID).map(x => x.zones[0].puissanceMax), [null, 1.3, 1.2], 'tapis à fond : le manque de chaque jour');
+  assert.equal(r.zones[0].puissanceMax, 1.3);
+  assert.match(r.controles.find(c => c.cle === 'puissance1').detail, /^jusqu'à −1,3 °C : pièce froide/);
 });
 
 test('suivi : routes de la console (méthode, socle arrêté, pas par défaut, erreur inattendue)', async t => {

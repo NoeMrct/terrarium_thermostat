@@ -161,12 +161,16 @@ test('atelier : rapport de rodage chiffré, ce qui le fait échouer, verdicts', 
   assert.equal(a.rapportRodage({ id: ID, rodage: { debut, fin: debut } }), null, 'durée nulle');
   const r = a.rapportRodage(s);
   const [z1, z2] = r.zones;
-  assert.deepEqual([z1.miseEnTemperatureMin, z1.dansTolerance, z1.depassementMax, z1.sousConsigneMax, z1.ecartMoyen], [null, null, null, null, null]);
+  // Jamais à sa consigne, tapis à mi-puissance : au bout de 90 minutes, la montée manquée compte comme un écart.
+  assert.deepEqual([z1.miseEnTemperatureMin, z1.dansTolerance, z1.depassementMax, z1.sousConsigneMax, z1.ecartMoyen], [null, 0, 0, 5, 5]);
+  // Coupé à 30 minutes : rien que la montée, aucune tenue à juger.
+  const court = a.rapportRodage(s, debut + 30 * 60000).zones[0];
+  assert.deepEqual([court.points, court.dansTolerance, court.depassementMax, court.sousConsigneMax, court.ecartMoyen], [31, null, null, null, null]);
   assert.deepEqual(z1.alertesMin, { defaut: 10, tropChaud: 0, derive: 0 });
   assert.deepEqual(z2.alertesMin, { defaut: 0, tropChaud: 20, derive: 10 });
   assert.equal(z2.miseEnTemperatureMin, 100);
   assert.equal(r.couverture, 83.3);
-  for (const p of ['mesures sur 83.3 % du rodage seulement (21 min sans données)', 'zone 1 : jamais à sa consigne (à ±1 °C)', 'zone 2 : consigne atteinte en 100 min (plus de 90)', 'zone 1 : 10 min en défaut', '1 coupure(s) de courant']) {
+  for (const p of ['mesures sur 83,3 % du rodage seulement (21 min sans données)', 'zone 1 : jamais à sa consigne (à ±0,5 °C)', 'zone 2 : consigne atteinte en 100 min (plus de 90)', 'zone 1 : 10 min en défaut', '1 coupure(s) de courant']) {
     assert.ok(r.problemes.includes(p), p);
   }
   // Verdicts : hors ligne sans dernier signe ; défaut de zone ; réussi sans historique.
@@ -185,6 +189,62 @@ test('atelier : rapport de rodage chiffré, ce qui le fait échouer, verdicts', 
   b4.a.tourner();
   assert.match(b4.a.socle(ID).rodage.verdict.texte, /^En marche depuis 1 h, sans redémarrage ni défaut$/);
   assert.equal(b4.a.socle('terraVERD02').rodage.verdict.texte, 'zone 1 : SONDE');
+});
+
+test('atelier : tenue de la consigne au rodage, avec les règles du banc de précision', t => {
+  const b = banc(t);
+  const d = b.d;
+  const historique = new Historique(d);
+  const b2 = banc(t, { dossier: d, historique });
+  const debut = Date.parse('2026-11-20T06:00:00Z');
+  // Huit heures, une mesure par minute, en centièmes de degré.
+  // Zone 1 : montée qui passe la bande d'une minute à l'autre, tenue, rampe du
+  // soir (la zone refroidit seule, plus lentement), dérive lente de la consigne,
+  // saut du matin, puis retour en arrière avant d'arriver, et tenue.
+  // Zone 2 : plus chaude sans chauffer (pièce, zone voisine), puis tapis à fond
+  // sans y arriver, chauffe inconnue une minute sur deux.
+  const z1 = m => {
+    if (m < 10) return [2500 + 70 * m, 3200, 100, 100];
+    if (m === 10) return [3260, 3200, 100, 100];
+    if (m < 120) return [3210, 3200, 40, 40];
+    if (m < 150) return [3210 - 10 * (m - 119), 3200 - 20 * (m - 119), 0, 0];
+    if (m < 179) return [2910 - 10 * (m - 149), 2600, 0, 0];
+    if (m < 240) return [2620, 2600, 20, 20];
+    if (m < 250) return [2630, 2600 + 3 * (m - 239), 20, 20];
+    if (m < 260) return [2630, 2630, 20, 20];
+    if (m < 266) return [2630 + 40 * (m - 259), 3230, 100, 100];
+    if (m < 271) return [2630 + 40 * (m - 259), 3030, 50, 50];
+    return [3040, 3030, 50, 50];
+  };
+  const z2 = m => {
+    if (m < 5) return [2900, 2800, 0, 0];             // trop chaude au départ : elle redescend d'abord
+    if (m < 10) return [2820, 2800, 0, 0];
+    if (m < 70) return [3000, 2800, 0, 0];
+    if (m < 90) return [2800, 2800, 50, m % 2 ? null : 50];
+    if (m < 150) return [2650, 2800, 100, 100];
+    return [2800, 2800, 30, 30];
+  };
+  const lignes = [];
+  for (let m = 0; m < 480; m++) {
+    const [t1, c1, d1, h1] = z1(m), [t2, c2, d2, h2] = z2(m);
+    lignes.push(JSON.stringify([debut / 1000 + m * 60, t1, c1, t2, c2, d1, d2, h1, h2, 0, 0, -60, 120000, 1000 + m * 60]));
+  }
+  fs.mkdirSync(path.join(d, 'historique', ID), { recursive: true });
+  fs.writeFileSync(path.join(d, 'historique', ID, '2026-11-20.ndjson'), lignes.join('\n') + '\n');
+  b2.avancer(7 * 3600000);                       // 15 h : le rodage est fini
+  const r = b2.a.rapportRodage({ id: ID, rodage: { debut, fin: debut + 480 * 60000 } });
+  assert.deepEqual(r.seuils, { tolerance: 0.5, dansTolerance: 95, depassement: 1, couverture: 95, miseEnTemperatureMin: 90 }, 'les seuils du banc de précision par défaut');
+  const [a1, a2] = r.zones;
+  assert.equal(a1.miseEnTemperatureMin, 11, 'à ±0,5 °C la onzième minute (la dixième passe la bande)');
+  assert.equal(a1.depassementMax, 0.6, 'la montée qui passe la bande compte : +0,6 °C');
+  assert.ok(a1.dansTolerance > 99, `ni la rampe du soir, ni le saut du matin ne sont des écarts (${a1.dansTolerance} %)`);
+  assert.deepEqual([a1.sansChauffeMin, a1.aFondMin], [0, 0]);
+  assert.deepEqual([a2.sansChauffeMin, a2.sansChauffeMax], [60, 2], 'plus chaude sans chauffer : à part');
+  assert.deepEqual([a2.aFondMin, a2.aFondManqueMax], [55, 1.5], 'tapis à fond depuis cinq minutes : à part');
+  assert.ok(a2.dansTolerance >= 95, `${a2.dansTolerance} %`);
+  assert.ok(!r.problemes.some(x => /^zone 1/.test(x)), r.problemes.join(' | '));
+  assert.ok(r.problemes.includes('zone 2 : jusqu\'à +2 °C au-dessus de sa consigne sans chauffer (60 min) : tapis alimenté à tort, ou chauffée par la zone voisine ?'), r.problemes.join(' | '));
+  assert.ok(r.problemes.includes('zone 2 : sous sa consigne tapis à fond 55 min (jusqu\'à −1,5 °C) : tapis trop faible ou mal posé ?'), r.problemes.join(' | '));
 });
 
 test('atelier : socles en ligne au banc (données incomplètes), routes refusées', async t => {

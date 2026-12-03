@@ -541,20 +541,23 @@ const { attendre, jusqua, ConsoleSocle, Broker, SocleBanc, creerAtelier, valider
   banc20.b.publier(`${banc20.base}/zone1/etat`, JSON.stringify({ temp: 31.8, consigne: 32, defaut: '1', defaut_libelle: 'SONDE ABSENTE' }), true);
   await attendre(200);
   verifier('socle relié au serveur : la page ne note pas le rodage (le serveur le fait)', ra().rodage.incidents.length === 0 && /Le serveur surveille ce rodage/.test(pa.texte('#fiche')));
-  verifier('seuils du rodage gardés dans la fiche', ra().rodage.seuils && ra().rodage.seuils.tolerance === 1 && ra().rodage.seuils.dansTolerance === 90);
+  verifier('seuils du rodage gardés dans la fiche (ceux du banc de précision)', ra().rodage.seuils && ra().rodage.seuils.tolerance === 0.5 && ra().rodage.seuils.dansTolerance === 95 && ra().rodage.seuils.depassement === 1);
   // Le serveur a des mesures : la fiche montre la courbe et le rapport en direct.
   const t0 = Math.floor(ra().rodage.debut / 1000);
   srv.options.points = Array.from({ length: 30 }, (_, i) => [t0 + i * 60, 2900 + i * 10, 3200, 2500 + i * 5, 2800]);
   srv.options.rapport = { couverture: 98.5, sansDonneesMin: 2, redemarrages: 0, horsLigne: 1, coupures: 0, rssi: { min: -71, moyenne: -63 }, memoireMin: 140000,
     seuils: { tolerance: 1, dansTolerance: 90, depassement: 1.5, couverture: 95, miseEnTemperatureMin: 90 },
-    zones: [{ zone: 1, points: 30, miseEnTemperatureMin: 22, dansTolerance: 97.5, depassementMax: 0.4, sousConsigneMax: 0.8, ecartMoyen: 0.21, min: 29, moyenne: 31.4, max: 32.4, chauffeMoyenne: 41.2, alertesMin: {} },
+    zones: [{ zone: 1, points: 30, miseEnTemperatureMin: 22, dansTolerance: 97.5, depassementMax: 0.4, sousConsigneMax: 0.8, ecartMoyen: 0.21, min: 29, moyenne: 31.4, max: 32.4, chauffeMoyenne: 41.2, alertesMin: {},
+      sansChauffeMin: 12, sansChauffeMax: 0.7, aFondMin: 3, aFondManqueMax: 0.9 },
       { zone: 2, points: 30, miseEnTemperatureMin: 18, dansTolerance: 99, depassementMax: 0.2, sousConsigneMax: 0.5, ecartMoyen: 0.15, min: 25, moyenne: 27.6, max: 28.2, chauffeMoyenne: 30, alertesMin: {} }],
     problemes: [] };
   pa.A._rodagesServeur().clear();
   pa.A.choisir(c20.id);
   verifier('rodage en direct : courbe et rapport chiffré du serveur dans la fiche', await jusqua(() => pa.$$('#fiche svg.courbe-rodage polyline').length === 4, 4000)
     && /Rodage en direct/.test(pa.texte('#fiche')) && /À ±1,0 °C de la consigne\s*97,5 % du temps\s*99,0 % du temps/.test(pa.texte('#fiche'))
-    && /Mesures sur 98,5 % du rodage \(2 min sans données\)/.test(pa.texte('#fiche')), pa.texte('#fiche .rapport-rodage').slice(0, 160));
+    && /Mesures sur 98,5 % du rodage \(2 min sans données\)/.test(pa.texte('#fiche'))
+    && /Au-dessus sans chauffer\s*12 min, \+0,70 °C au plus\s*jamais/.test(pa.texte('#fiche')) && /En dessous, tapis à fond\s*3 min, −0,90 °C au plus\s*jamais/.test(pa.texte('#fiche')),
+  pa.texte('#fiche .rapport-rodage').slice(0, 160));
   srv.options.dossier = [{ t: 1, genre: 'journal', texte: 'Socle enregistré' }, { t: 2, genre: 'etape', texte: 'actif, étape 2', etat: 'actif', etape: 2 }];
   await pa.cliquer('#fiche [data-action="dossier"]');
   await jusqua(() => pa.etat.telechargements.length && /^dossier-/.test((pa.etat.noms || []).slice(-1)[0] || ''), 3000);

@@ -488,7 +488,8 @@ test('atelier : dossier de fabrication sans plafond, rapport de rodage chiffré 
   a.ecrireSocle(id, { etat: 'actif', etape: 3, journal: [...journal.slice(51), { t: journal[10].t + 1, texte: 'notée hors ligne' }] }, a.socle(id).rev, 'paul');
   assert.equal(new Atelier(dossier, { cleSecrete: 'x'.repeat(32) }).dossierDe(id).filter(l => l.genre === 'journal').length, 251, 'relu du disque');
 
-  // Rodage de 4 h : zone 1 monte en 20 min puis tient sa consigne ; zone 2 dépasse de 2 °C pendant une heure.
+  // Rodage de 4 h : zone 1 monte en 20 min puis tient sa consigne ; zone 2 dépasse de 2 °C pendant une heure,
+  // en chauffant (un dépassement de la régulation, pas la chaleur de la pièce).
   const debut = maintenant;
   a.ecrireSocle(id, { etat: 'actif', etape: 4, liaison: 'serveur', rodage: { debut, fin: debut + 4 * 3600000, incidents: [], verdict: null,
     seuils: { tolerance: 1, dansTolerance: 90, depassement: 1.5, couverture: 95, miseEnTemperatureMin: 90 } } }, a.socle(id).rev, 'jean');
@@ -498,7 +499,7 @@ test('atelier : dossier de fabrication sans plafond, rapport de rodage chiffré 
     const z2 = m >= 100 && m < 160 ? 2800 + 200 : 2810;
     historique.noterSante(id, { rssi: -60 - (m % 4), heap: 150000 - m, uptime: m * 60 + 30 });
     historique.noterZone(id, 0, { temp: z1 / 100, consigne: 31, demande: 50, chauffe: m % 2 ? '1' : '0' });
-    historique.noterZone(id, 1, { temp: z2 / 100, consigne: 28, demande: 0, chauffe: '0' });
+    historique.noterZone(id, 1, { temp: z2 / 100, consigne: 28, demande: m >= 100 && m < 160 ? 30 : 0, chauffe: m >= 100 && m < 160 ? '1' : '0' });
   }
   const r = a.rapportRodage(a.socle(id));
   assert.equal(r.couverture, 100);
