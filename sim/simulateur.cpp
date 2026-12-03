@@ -78,6 +78,9 @@ struct Sim {
       terra[z].Tambiante = tAmbiante;
     }
     ambianteBase = tAmbiante;
+    // Les scénarios ci-dessous éprouvent la régulation et ses diagnostics :
+    // l'apprentissage de la plaque a les siens (scénarios 10 et 13).
+    ctrl.apprentissageAutomatique(false);
     ctrl.demarrer(0);
     ctrl.horloge(true, 12 * 60);  // plein jour par défaut
   }
@@ -116,17 +119,22 @@ struct Sim {
     }
   }
 
-  // Avance la simulation de `secondes`, avec un pas de 2 s (cadence réelle des
-  // mesures) — chaque pas alimente le contrôleur exactement comme le firmware.
+  // Avance la simulation de `secondes` : une mesure toutes les 2 s (cadence
+  // réelle des sondes), et entre deux mesures la boucle tourne toutes les
+  // 50 ms, comme sur la carte : la chauffe est découpée en impulsions de
+  // quelques centaines de millisecondes que le modèle doit voir passer.
   void avancer(float secondes) {
     const float dt = 2.0f;
+    const uint32_t pasBoucle = 50;
     for (float t = 0; t < secondes; t += dt) {
       for (uint8_t z = 0; z < NB_ZONES; z++) ctrl.mesure(z, lecture(sondeDe[z]), ms, dt);
-      ctrl.avancer(ms);
-      if (couplage12 > 0.0f)
-        terra[1].Tambiante = ambianteBase + couplage12 * (terra[0].Tcoeur - ambianteBase);
-      for (uint8_t z = 0; z < NB_ZONES; z++) terra[z].pas(ctrl.tapisDeZone(z) >= 0, dt);
-      ms += (uint32_t)(dt * 1000.0f);
+      for (uint32_t k = 0; k < 2000 / pasBoucle; k++) {
+        ctrl.avancer(ms);
+        if (couplage12 > 0.0f)
+          terra[1].Tambiante = ambianteBase + couplage12 * (terra[0].Tcoeur - ambianteBase);
+        for (uint8_t z = 0; z < NB_ZONES; z++) terra[z].pas(ctrl.tapisDeZone(z) >= 0, pasBoucle / 1000.0f);
+        ms += pasBoucle;
+      }
       videNotifs();
       if (traceCsv && ((uint32_t)t % 60) == 0) {
         printf("%lu", (unsigned long)(ms / 1000));
@@ -153,16 +161,19 @@ static void titre(const char *t) { printf("\n== %s\n", t); }
 
 // 1. Montée en température et stabilisation d'une seule zone
 static void scenarioStabilisation(bool csv) {
-  titre("1. Stabilisation d'une zone (depart 20 C, cible 32 C)");
+  titre("1. Stabilisation d'une zone (depart 20 C, cible 32 C, plaque apprise seule)");
   Sim s;
   s.traceCsv = csv;
   s.init(20.0f, 20.0f);
+  s.ctrl.apprentissageAutomatique(true);
   s.ctrl.cfg[1].consigneJour = 20.0f;  // zone 2 neutralisée
   s.avancer(3.0f * 3600.0f);
   const float T = s.ctrl.zone[0].temperature;
-  char d[64];
-  snprintf(d, sizeof d, "T=%.2f C, duty=%.0f%%", T, s.ctrl.duty(0));
-  verifier("consigne atteinte a +/-0,4 C", fabsf(T - 32.0f) < 0.4f, d);
+  char d[96];
+  snprintf(d, sizeof d, "T=%.2f C, duty=%.0f%%, modele %s", T, s.ctrl.duty(0),
+           s.ctrl.zone[0].regul.modele().appris ? "appris" : "par defaut");
+  verifier("plaque apprise au demarrage a froid", s.ctrl.zone[0].regul.modele().appris == 1, d);
+  verifier("consigne atteinte a +/-0,25 C", fabsf(T - 32.0f) < 0.25f, d);
   verifier("aucun defaut declenche", s.nbDefauts == 0);
 }
 
@@ -189,8 +200,8 @@ static void scenarioProportionnalite(bool csv) {
   Sim s;
   s.traceCsv = csv;
   s.init(20.0f, 20.0f);
-  s.terra[1].regle(27.8f);  // zone 2 quasi a la consigne
-  s.avancer(2.0f * 3600.0f);
+  s.terra[1].regle(27.8f);   // zone 2 quasi a la consigne
+  s.avancer(15.0f * 60.0f);  // la zone 1 monte encore (bac lourd : ~1 C/min à fond)
   const float d0 = s.ctrl.duty(0), d1 = s.ctrl.duty(1);
   char d[64];
   snprintf(d, sizeof d, "duty Z1=%.0f%% Z2=%.0f%%", d0, d1);
@@ -342,7 +353,7 @@ static void scenarioJourNuit(bool csv) {
 
 // 10. Autotune
 static void scenarioAutotune(bool csv) {
-  titre("10. Autotune par relais (identification de la bande)");
+  titre("10. Apprentissage de la plaque a la demande (commande autotune)");
   Sim s;
   s.traceCsv = csv;
   s.init(31.0f, 20.0f);
@@ -350,24 +361,26 @@ static void scenarioAutotune(bool csv) {
   s.avancer(60);  // premieres mesures valides
   char err[64];
   const bool lance = s.ctrl.lancerAutotune(0, s.ms, err, sizeof err);
-  verifier("autotune accepte", lance, lance ? "" : err);
-  const float bandeAvant = s.ctrl.cfg[0].bande;
+  verifier("apprentissage accepte", lance, lance ? "" : err);
+  verifier("sans marge, la zone attend de se refroidir", s.ctrl.zone[0].autotune == AT_ATTENTE);
   s.avancer(2.0f * 3600.0f);
-  char d[96];
-  snprintf(d, sizeof d, "bande %.2f -> %.2f C, ki %.5f", bandeAvant, s.ctrl.cfg[0].bande, s.ctrl.cfg[0].ki);
-  verifier("autotune abouti", s.ctrl.zone[0].autotune == AT_FINI, d);
-  verifier("bande dans les bornes de securite",
-           s.ctrl.cfg[0].bande >= BANDE_MIN && s.ctrl.cfg[0].bande <= BANDE_MAX);
+  const ModelePlaque &m = s.ctrl.zone[0].regul.modele();
+  const float vrai = s.terra[0].puissance / (s.terra[0].capaciteCoeur + s.terra[0].capaciteSonde);
+  char d[120];
+  snprintf(d, sizeof d, "gain %.4f K/s (plaque %.4f), retard %.0f s", m.gain, vrai, m.retard);
+  verifier("apprentissage abouti", s.ctrl.zone[0].autotune == AT_FINI && m.appris == 1, d);
+  verifier("gain appris a un facteur 2 pres", m.gain > 0.5f * vrai && m.gain < 2.0f * vrai, d);
+  verifier("le modele est signale comme a sauvegarder", s.ctrl.zone[0].modeleModifie);
   if (s.ctrl.zone[0].autotune == AT_FINI) {
-    s.avancer(3.0f * 3600.0f);
+    s.avancer(2.0f * 3600.0f);
     char e[64];
     snprintf(e, sizeof e, "T=%.2f C", s.ctrl.zone[0].temperature);
-    verifier("regulation stable avec les gains identifies", fabsf(s.ctrl.zone[0].temperature - 32.0f) < 0.6f,
-             e);
+    verifier("regulation stable avec le modele appris", fabsf(s.ctrl.zone[0].temperature - 32.0f) < 0.25f, e);
   }
+  s.ctrl.arreterAutotune(0);
+  verifier("arreter sans apprentissage en cours ne change rien", s.ctrl.zone[0].autotune == AT_FINI);
 }
 
-// 11. Réglages corrompus : rien d'aberrant ne doit pouvoir s'appliquer
 static void scenarioReglagesCorrompus(bool) {
   titre("11. Reglages corrompus en memoire");
   ReglagesZone r;
@@ -413,26 +426,27 @@ static void scenarioExclusion(bool) {
 // 13. L'autotune doit rester exploitable meme quand l'autre zone reclame de la
 //     chaleur en meme temps : son relais a besoin de la pleine puissance.
 static void scenarioAutotuneConcurrence(bool csv) {
-  titre("13. Autotune pendant que l'autre zone reclame aussi");
+  titre("13. Apprentissage pendant que l'autre zone reclame aussi");
   Sim s;
   s.traceCsv = csv;
   s.init(31.0f, 18.0f);
-  s.terra[1].regle(20.0f);  // zone 2 tres froide : demande max
+  s.terra[1].regle(20.0f);  // zone 2 tres froide : demande forte
   s.avancer(60);
   char err[64];
   const bool lance = s.ctrl.lancerAutotune(0, s.ms, err, sizeof err);
-  verifier("autotune accepte", lance, lance ? "" : err);
+  verifier("apprentissage accepte", lance, lance ? "" : err);
+  verifier("un seul apprentissage a la fois", !s.ctrl.lancerAutotune(1, s.ms, err, sizeof err));
   s.avancer(2.0f * 3600.0f);
+  const ModelePlaque &m = s.ctrl.zone[0].regul.modele();
   char d[110];
-  snprintf(d, sizeof d, "bande %.2f C, ki %.5f, zone 2 a %.1f C", s.ctrl.cfg[0].bande, s.ctrl.cfg[0].ki,
+  snprintf(d, sizeof d, "gain %.4f K/s, retard %.0f s, zone 2 a %.1f C", m.gain, m.retard,
            s.ctrl.zone[1].temperature);
-  verifier("autotune abouti malgre la concurrence", s.ctrl.zone[0].autotune == AT_FINI, d);
-  verifier("gains identifies plausibles", s.ctrl.cfg[0].bande >= 1.0f && s.ctrl.cfg[0].bande <= 6.0f);
-  verifier("les gains sont signales comme a sauvegarder", s.ctrl.zone[0].cfgModifie);
+  verifier("apprentissage abouti malgre la concurrence", s.ctrl.zone[0].autotune == AT_FINI, d);
+  verifier("modele plausible", modeleValide(m) && m.appris == 1, d);
+  verifier("le modele est signale comme a sauvegarder", s.ctrl.zone[0].modeleModifie);
   verifier("la zone 2 a quand meme ete chauffee", s.ctrl.duty(1) > 0.0f);
 }
 
-// 14. Un defaut doit faire demarrer le temps de repos du tapis coupe.
 static void scenarioReposApresDefaut(bool) {
   titre("14. Repos du tapis apres une coupure sur defaut");
   Sim s;
@@ -918,11 +932,13 @@ static void scenarioPrechauffage(bool csv) {
   s.ctrl.cfg[1].consigneNuit = 20.0f;
   s.ctrl.cfg[0].rampeMinutes = 0;
   s.ctrl.horloge(true, 12 * 60, 3);
-  s.avancer(3600);  // montée de 22 vers 32 : la vitesse se mesure
+  s.ctrl.apprentissageAutomatique(true);
+  s.avancer(3600);  // montée de 22 vers 32 : la plaque s'apprend, la vitesse s'en déduit
   char d[96];
-  snprintf(d, sizeof d, "%.1f C/h", s.ctrl.zone[0].vitesseMontee);
-  verifier("vitesse de montee apprise pendant la chauffe a fond",
-           s.ctrl.zone[0].vitesseMontee != MONTEE_DEFAUT, d);
+  snprintf(d, sizeof d, "%.1f C/h (modele %s)", s.ctrl.zone[0].vitesseMontee,
+           s.ctrl.zone[0].regul.modele().appris ? "appris" : "par defaut");
+  verifier("vitesse de montee tiree du modele de la plaque apprise",
+           s.ctrl.zone[0].regul.modele().appris && s.ctrl.zone[0].vitesseMontee != MONTEE_DEFAUT, d);
   const uint16_t avance = s.ctrl.avancePrechauffe(0, 6.0f);
   snprintf(d, sizeof d, "%u min pour 6 C", (unsigned)avance);
   verifier("avance proportionnelle a la hausse, bornee a 3 h",

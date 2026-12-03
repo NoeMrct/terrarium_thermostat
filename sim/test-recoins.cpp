@@ -697,6 +697,7 @@ static void testProgramme() {
 // ---------------------------------------------------------------- régulation : le contrôleur dans chaque recoin
 static void preparer(Controleur &c, uint32_t t0) {
   for (uint8_t z = 0; z < NB_ZONES; z++) reglagesParDefaut(c.cfg[z], z);
+  c.apprentissageAutomatique(false);  // les plaques s'apprennent dans leurs propres essais
   c.demarrer(t0);
   c.horloge(true, 12 * 60, 3);  // un mercredi à midi : le jour
 }
@@ -812,19 +813,8 @@ static void testControleurGardes() {
   vider(c);
 }
 
-// Un autotune nourri d'une suite de paliers (durée en s, température de la zone 1).
-struct Palier {
-  uint32_t s;
-  float t;
-};
-static void nourrir(Controleur &c, uint32_t &t, const Palier *p, size_t n) {
-  for (size_t i = 0; i < n; i++)
-    for (uint32_t k = 0; k < p[i].s; k += 10) seconde(c, t, p[i].t, 27.0f, 10000);
-}
-
 static void testControleurScenarios() {
-  printf(
-      "\n== Controleur : autotune qui echoue, mesures abimees, plages, ordonnancement, montee, croisement\n");
+  printf("\n== Controleur : apprentissage qui echoue, mesures abimees, plages, montee, croisement\n");
   static Controleur c;
   uint32_t t = 1000;
   preparer(c, t);
@@ -834,18 +824,28 @@ static void testControleurScenarios() {
   c.vacances(true, -15.0f, false);
   VERIFIE(c.decalageTotal() == -10.0f, "vacances : abaissement borne a 10 C");
   c.vacances(false, 0, false);
-  for (int i = 0; i < 35; i++) seconde(c, t, 25.0f, 27.0f);  // le premier créneau s'attribue au bout de 30 s
+  for (int i = 0; i < 35; i++) seconde(c, t, 25.0f, 27.0f);
+  // (des impulsions : on attend l'instant où un tapis est allumé)
+  for (int i = 0; i < 40 && c.tapisActif() < 0; i++) {
+    t += 50;
+    c.avancer(t);
+  }
   const int8_t actif = c.tapisActif();
   VERIFIE(actif >= 0 && c.tapisAllume((uint8_t)actif), "un tapis allume se voit");
   seconde(c, t, 25.0f, 27.0f, 90000);
   VERIFIE(c.duty(0) <= 100.0f, "un tour de 90 s pendant la chauffe : la charge reste dans ses bornes");
   // Un défaut restauré pendant la chauffe : le tapis s'éteint au tour suivant ; un second défaut ne remplace pas le premier.
-  const int8_t encore = c.tapisActif();  // le créneau a pu passer à l'autre zone
+  for (int i = 0; i < 3; i++) seconde(c, t, 25.0f, 27.0f);  // (après le trou de 90 s, la régulation repart)
+  for (int i = 0; i < 40 && c.tapisActif() < 0; i++) {
+    t += 50;
+    c.avancer(t);
+  }
+  const int8_t encore = c.tapisActif();
   const uint8_t zc = encore >= 0 ? ZONE_DE_TAPIS[encore] : 0;
   uint8_t rest[NB_ZONES] = { DEF_AUCUN, DEF_AUCUN };
   rest[zc] = DEF_FIGE;
   c.appliquerDefautsRestaures(rest);
-  t += 1000;
+  t += 10;
   c.avancer(t);  // sans attendre la mesure suivante
   VERIFIE(encore >= 0 && c.tapisDeZone(zc) == -1,
           "defaut restaure en pleine chauffe : tapis eteint au tour suivant");
@@ -868,103 +868,81 @@ static void testControleurScenarios() {
   VERIFIE(c.zone[0].defaut == DEF_SONDE, "trois lectures inexploitables : defaut de sonde");
   c.leverDefauts(t);
   vider(c);
-  // Intégrale négative pile à la consigne (pas de saturation) ; intégrale pleine bien au-dessus (trop chaud qui demande encore).
+  // Bien au-dessus de la consigne, la plaque ne reçoit plus rien, quoi que
+  // croie encore l'estimation de l'air ; et pas d'alerte de chaleur tant
+  // qu'on ne chauffe pas exprès.
   c = Controleur();
   preparer(c, t);
-  seconde(c, t, 32.0f, 28.0f);
-  c.zone[0].integrale = -0.5f;
-  seconde(c, t, 32.0f, 28.0f);
-  VERIFIE(c.zone[0].demande == 0.0f, "a la consigne, integrale negative : rien a chauffer");
-  c.zone[0].integrale = 1.0f;
-  seconde(c, t, 32.0f, 28.0f);
-  VERIFIE(c.zone[0].demande == 1.0f && c.zone[0].integrale == 1.0f,
-          "a la consigne, integrale pleine : rien a corriger");
+  for (int i = 0; i < 30; i++) seconde(c, t, 32.0f, 28.0f);
+  for (int i = 0; i < 3; i++) seconde(c, t, 33.5f, 28.0f);
+  VERIFIE(c.zone[0].demande == 0.0f, "plaque nettement au-dessus de la consigne : plus de chauffe");
   // Une vitesse de montée abîmée (pas un nombre) : la préchauffe repart de la vitesse la plus lente.
   c.zone[0].vitesseMontee = NAN;
   const uint16_t avance = c.avancePrechauffe(0, 1.0f);
   c.zone[0].vitesseMontee = MONTEE_MIN;
   VERIFIE(avance == c.avancePrechauffe(0, 1.0f), "vitesse de montee abimee : la plus lente");
-  c.cfg[0].bande = 10.0f;
-  c.zone[0].integrale = 1.0f;
-  seconde(c, t, 35.5f, 28.0f);
-  VERIFIE(c.zone[0].demande > 0.01f,
-          "au-dessus de la consigne, l'integrale demande encore : pas d'alerte de chaleur");
-  // L'ordonnancement : zone prioritaire qui demande peu (pas d'arbitrage), crédit trop négatif ramené.
-  c = Controleur();
-  preparer(c, t);
-  c.zonePrioritaire(0);
-  for (int i = 0; i < 5; i++) seconde(c, t, 31.9f, 27.9f);
-  c.zone[1].credit = -3.0f * CRENEAU_MS;
-  seconde(c, t, 31.9f, 27.9f, 31000);
-  VERIFIE(c.zone[1].credit >= -(float)CRENEAU_MS, "credit trop negatif : ramene a un creneau");
-  // La montée mesurée quand millis() reboucle pile sur 0.
-  c = Controleur();
-  for (uint8_t z = 0; z < NB_ZONES; z++) reglagesParDefaut(c.cfg[z], z);
-  c.demarrer(4294367296UL - 1000);
-  c.horloge(true, 12 * 60, 3);
-  c.mesure(0, 20.0f, 4294367296UL, 1.0f);
-  c.mesure(0, 21.0f, 0, 600.0f);
-  VERIFIE(c.zone[0].monteeDebut == 1, "montee mesuree a millis() = 0 : la fenetre suivante ne vaut pas 0");
-  // Le contrôle croisé : l'autre zone jamais mesurée, puis en défaut.
-  for (int cas = 0; cas < 2; cas++) {
+  // Le contrôle croisé : l'autre zone jamais mesurée, en défaut, ou mesurée
+  // seulement après l'ouverture de la fenêtre.
+  for (int cas = 0; cas < 3; cas++) {
     c = Controleur();
     preparer(c, t);
     if (cas == 1) c.declencherDefaut(1, DEF_FIGE);
-    for (int i = 0; i < 420; i++) {
+    for (int i = 0; i < 900; i++) {
       t += 1000;
-      c.mesure(0, 30.0f + 0.05f * (i % 2), t, 1.0f);
+      c.mesure(0, 25.0f + 0.05f * (i % 2), t, 1.0f);
+      if (cas == 2 && i >= 60) c.mesure(1, 28.5f, t, 1.0f);  // au-dessus de sa consigne : elle ne chauffe pas
       c.avancer(t);
     }
-    VERIFIE(c.zone[0].defaut == DEF_AUCUN, cas ? "controle croise : l'autre zone en defaut ne compte pas"
-                                               : "controle croise : l'autre zone sans mesure ne compte pas");
+    VERIFIE(c.zone[0].defaut == DEF_AUCUN,
+            cas == 0   ? "controle croise : l'autre zone sans mesure ne compte pas"
+            : cas == 1 ? "controle croise : l'autre zone en defaut ne compte pas"
+                       : "controle croise : l'autre zone mesuree trop tard ne compte pas");
   }
-  // Autotune : trop près du seuil de coupure.
+  // Apprentissage demandé : la zone se refroidit d'abord ; une heure sans
+  // assez de marge, et on abandonne.
   c = Controleur();
   preparer(c, t);
   c.cfg[0].inefficaceMinutes = 240;
   seconde(c, t, 31.0f, 27.0f);
-  c.lancerAutotune(0, t, nullptr, 0);
-  seconde(c, t, 34.0f, 27.0f);  // par marches de moins de 4 C : un saut plus franc serait ignoré
-  seconde(c, t, 37.0f, 27.0f);
-  seconde(c, t, 39.2f, 27.0f);
-  VERIFIE(c.zone[0].autotune == AT_ECHEC && vider(c, NOTIF_AUTOTUNE, "seuil max") == 1,
-          "autotune abandonne pres du seuil de coupure");
-  // Autotune : deux heures sans oscillation.
+  VERIFIE(c.lancerAutotune(0, t, nullptr, 0) && c.zone[0].autotune == AT_ATTENTE &&
+              vider(c, NOTIF_AUTOTUNE, "refroidit") == 1,
+          "apprentissage demande a 1 C de la consigne : la zone se refroidit d'abord");
+  for (int i = 0; i < 62; i++) seconde(c, t, 31.0f + 0.05f * (i % 2), 27.0f, 60000);
+  VERIFIE(c.zone[0].autotune == AT_ECHEC && vider(c, NOTIF_AUTOTUNE, "1 h") == 1,
+          "pas assez refroidie en une heure : apprentissage abandonne");
+  // Apprentissage lancé, puis la sonde rejoint la consigne pendant les
+  // impulsions (deux lectures de suite) : abandon, la régulation reprend.
   c = Controleur();
   preparer(c, t);
   c.cfg[0].inefficaceMinutes = 240;
-  seconde(c, t, 31.0f, 27.0f);
+  seconde(c, t, 28.0f, 27.0f);
   c.lancerAutotune(0, t, nullptr, 0);
-  for (int i = 0; i < 122; i++) seconde(c, t, 31.0f + 0.05f * (i % 2), 27.0f, 60000);
-  VERIFIE(c.zone[0].autotune == AT_ECHEC && vider(c, NOTIF_AUTOTUNE, "2 h") == 1,
-          "autotune abandonne apres deux heures sans oscillation");
-  // Autotune : oscillation trop faible ; puis trop rapide (le tout premier cycle, court, ignoré).
+  for (int i = 0; i < 40; i++) seconde(c, t, 28.0f, 27.0f);
+  const bool enCours = c.zone[0].autotune == AT_OSCILLE && c.zoneEnApprentissage() == 0;
+  seconde(c, t, 31.0f, 27.0f);  // (par marches de moins de 4 C : un saut plus franc serait ignoré)
+  seconde(c, t, 32.3f, 27.0f);
+  const bool uneSeule = c.zone[0].autotune == AT_OSCILLE;
+  seconde(c, t, 32.3f, 27.0f);
+  VERIFIE(enCours && uneSeule && c.zone[0].autotune == AT_ECHEC && c.zoneEnApprentissage() == -1 &&
+              vider(c, NOTIF_AUTOTUNE, "trop proche") == 1,
+          "la consigne atteinte pendant les impulsions (deux lectures) : abandon");
+  // Une plaque qui ne répond à rien : les impulsions, l'écoute de la montée,
+  // puis « non concluant » ; le modèle d'avant reste.
   c = Controleur();
   preparer(c, t);
   c.cfg[0].inefficaceMinutes = 240;
-  seconde(c, t, 31.65f, 27.0f);
+  seconde(c, t, 26.0f, 27.0f);
   c.lancerAutotune(0, t, nullptr, 0);
-  const Palier faible[] = { { 60, 31.65f }, { 60, 32.35f }, { 60, 31.65f }, { 60, 32.35f }, { 60, 31.65f },
-                            { 60, 32.35f }, { 60, 31.65f }, { 60, 32.35f }, { 60, 31.65f }, { 60, 32.35f } };
-  nourrir(c, t, faible, sizeof faible / sizeof faible[0]);
-  VERIFIE(c.zone[0].autotune == AT_ECHEC && vider(c, NOTIF_AUTOTUNE, "trop faible") == 1,
-          "autotune non concluant : oscillation trop faible");
-  c = Controleur();
-  preparer(c, t);
-  c.cfg[0].inefficaceMinutes = 240;
-  seconde(c, t, 31.5f, 27.0f);
-  c.lancerAutotune(0, t, nullptr, 0);
-  const Palier rapide[] = { { 20, 31.5f }, { 20, 32.5f }, { 20, 31.5f }, { 20, 32.5f },
-                            { 50, 31.5f }, { 20, 32.5f }, { 10, 31.5f }, { 20, 32.5f },
-                            { 10, 31.5f }, { 20, 32.5f }, { 10, 31.5f } };
-  nourrir(c, t, rapide, sizeof rapide / sizeof rapide[0]);
-  VERIFIE(c.zone[0].autotune == AT_ECHEC && vider(c, NOTIF_AUTOTUNE, "trop faible") == 1,
-          "autotune non concluant : periode trop courte");
-  // Autotune d'une zone qui oscille déjà : refusé ; l'arrêter.
+  for (int i = 0; i < 2400 && (c.zone[0].autotune == AT_ATTENTE || c.zone[0].autotune == AT_OSCILLE); i++)
+    seconde(c, t, 26.0f + 0.05f * (i % 2), 27.0f);
+  VERIFIE(c.zone[0].autotune == AT_ECHEC && vider(c, NOTIF_AUTOTUNE, "non concluant") == 1 &&
+              c.zone[0].regul.modele().appris == 0,
+          "plaque muette : apprentissage non concluant, modele d'avant garde");
+  // Une autre zone apprend déjà : refusé ; l'arrêter.
   c.zone[1].autotune = AT_OSCILLE;
-  VERIFIE(!c.lancerAutotune(0, t, nullptr, 0), "une autre zone oscille : refuse");
+  VERIFIE(!c.lancerAutotune(0, t, nullptr, 0), "une autre zone apprend : refuse");
   c.arreterAutotune(1);
-  VERIFIE(c.zone[1].autotune == AT_INACTIF, "autotune en oscillation arrete");
+  VERIFIE(c.zone[1].autotune == AT_INACTIF, "apprentissage arrete");
   // Plages : une seule (avant son début, avec raccourci), aucune ou trop (mémoire abîmée), toutes égales.
   c = Controleur();
   preparer(c, t);
@@ -999,6 +977,228 @@ static void testControleurScenarios() {
   c.prog.plages[0][1].consigne[0] = 26.0f;
   VERIFIE(c.moment(0, mo) && mo.nuit, "nuit a 15 min du jour : l'hiver n'y prend rien");
   vider(c);
+}
+
+// Un contrôleur neuf, apprentissage automatique compris (comme au premier
+// démarrage d'un socle), un mercredi à midi.
+static void preparerNeuf(Controleur &c, uint32_t t0) {
+  for (uint8_t z = 0; z < NB_ZONES; z++) reglagesParDefaut(c.cfg[z], z);
+  c.demarrer(t0);
+  c.horloge(true, 12 * 60, 3);
+}
+
+// L'apprentissage de la plaque et ce qui l'entoure : la zone qui attend sans
+// chauffer, celle qui apprend, les arrêts, les sondes inversées, la chute.
+static void testControleurApprentissage() {
+  printf("\n== Controleur : apprentissage de la plaque, attente sans chauffer, sondes inversees\n");
+  static Controleur c;
+  uint32_t t = 1000;
+
+  // Jamais apprise et sans marge : la zone attend sans chauffer ; la montre
+  // ne court qu'une fois sous la bande ; 45 min plus tard, elle se chauffe
+  // avec le modèle du prototype, et le dit.
+  c = Controleur();
+  preparerNeuf(c, t);
+  for (int i = 0; i < 10; i++) seconde(c, t, 31.0f + 0.05f * (i % 2), 27.9f);
+  VERIFIE(c.zone[0].demande == 0.0f && c.zone[0].msAttenteAppr != 0 && c.zone[1].msAttenteAppr == 0,
+          "jamais apprise, 1 C sous la consigne : elle attend sans chauffer, la montre court");
+  for (int i = 0; i < 46; i++) seconde(c, t, 31.0f + 0.05f * (i % 2), 27.9f, 60000);
+  VERIFIE(c.zone[0].apprTente && vider(c, NOTIF_AUTOTUNE, "pas encore apprise") == 1,
+          "45 min sans marge : elle se chauffe avec le modele du prototype, et le dit");
+  // La montre qui démarre pile quand millis() vaut 0, et une chauffe comptée à cet instant.
+  c = Controleur();
+  preparerNeuf(c, 0xFFFFFFFFUL - 4999UL);
+  c.mesure(0, 31.0f, 0, 1.0f);
+  VERIFIE(c.zone[0].msAttenteAppr == 1, "montre de l'attente partie a millis() = 0 : elle ne vaut pas 0");
+  c.forcerChauffe(1, 0xFFFFFFFFUL - 999UL, 60000);
+  c.avancer(0xFFFFFFFFUL - 999UL);
+  c.avancer(0);
+  VERIFIE(c.zone[1].msDerniereChauffe == 1, "chauffe comptee a millis() = 0 : son heure ne vaut pas 0");
+  c.arreterForcage();
+
+  // Un apprentissage demandé sur une zone attend son refroidissement : la zone
+  // jamais apprise patiente aussi ; puis la zone demandée apprend.
+  c = Controleur();
+  preparerNeuf(c, t);
+  seconde(c, t, 31.0f, 27.9f);
+  char err[64];
+  VERIFIE(c.lancerAutotune(0, t, err, sizeof err) && c.zone[0].autotune == AT_ATTENTE,
+          "apprentissage demande");
+  seconde(c, t, 31.0f, 24.0f);  // la zone 2 se refroidit : elle aurait de quoi apprendre
+  VERIFIE(c.zoneEnApprentissage() == -1 && c.zone[1].demande == 0.0f,
+          "une autre zone attend un apprentissage demande : la zone jamais apprise patiente");
+  seconde(c, t, 29.0f, 24.0f);
+  seconde(c, t, 29.0f, 24.0f);
+  VERIFIE(c.zoneEnApprentissage() == 0 && c.zone[0].autotune == AT_OSCILLE,
+          "assez refroidie : la zone demandee apprend, l'autre attend son tour");
+  vider(c);
+
+  // Chauffée il y a peu : la zone attend deux minutes de repos avant d'apprendre.
+  c = Controleur();
+  preparer(c, t);
+  for (int i = 0; i < 60; i++) seconde(c, t, 25.0f, 27.95f);
+  c.apprentissageAutomatique(true);
+  seconde(c, t, 25.0f, 27.95f);
+  const bool patiente = c.zoneEnApprentissage() == -1 && c.zone[0].demande == 0.0f;
+  for (int i = 0; i < 130; i++) seconde(c, t, 25.0f, 27.95f);
+  VERIFIE(patiente && c.zoneEnApprentissage() == 0,
+          "chauffee il y a peu : deux minutes de repos, puis elle apprend");
+  vider(c);
+
+  // Chauffe suspendue, entretien, essai de chauffe : la zone jamais apprise
+  // n'attend plus d'apprendre (la chauffe est de toute façon coupée).
+  c = Controleur();
+  preparerNeuf(c, t);
+  seconde(c, t, 31.0f, 27.9f);
+  c.suspendre(true);
+  seconde(c, t, 31.0f, 27.9f);
+  c.suspendre(false);
+  c.maintenance(t, 5);
+  seconde(c, t, 31.0f, 27.9f);
+  c.maintenance(t, 0);
+  c.forcerChauffe(1, t, 60000);
+  seconde(c, t, 31.0f, 27.9f);
+  c.arreterForcage();
+  VERIFIE(c.zoneEnApprentissage() == -1 && !c.zone[0].apprTente,
+          "suspendue, en entretien, ou une autre zone a l'essai : pas d'apprentissage");
+  vider(c);
+
+  // Apprentissage demandé, puis la chauffe suspendue quand la marge arrive :
+  // abandon (OTA, entretien, essai de chauffe).
+  for (int cas = 0; cas < 3; cas++) {
+    c = Controleur();
+    preparer(c, t);
+    seconde(c, t, 31.0f, 27.9f);
+    c.lancerAutotune(0, t, nullptr, 0);
+    if (cas == 0) c.suspendre(true);
+    if (cas == 1) c.maintenance(t, 10);
+    if (cas == 2) c.forcerChauffe(1, t, 600000);
+    seconde(c, t, 29.0f, 27.9f);
+    VERIFIE(c.zone[0].autotune == AT_ECHEC && vider(c, NOTIF_AUTOTUNE, "suspendue") == 1,
+            cas == 0   ? "apprentissage demande, chauffe suspendue : abandon"
+            : cas == 1 ? "apprentissage demande, entretien : abandon"
+                       : "apprentissage demande, essai de chauffe : abandon");
+  }
+
+  // Sondes manipulées pendant un apprentissage : il s'arrête.
+  c = Controleur();
+  preparer(c, t);
+  seconde(c, t, 28.0f, 27.9f);
+  c.lancerAutotune(0, t, nullptr, 0);
+  seconde(c, t, 28.0f, 27.9f);
+  c.oublierMesures();
+  VERIFIE(c.zone[0].autotune == AT_ECHEC && vider(c, NOTIF_AUTOTUNE, "sondes manipulees") == 1,
+          "sondes manipulees pendant l'apprentissage : arrete");
+
+  // Sans heure, la cible est la consigne de l'instant ; pendant la rampe du
+  // matin, c'est la consigne de jour qui donne la marge.
+  c = Controleur();
+  preparer(c, t);
+  c.horloge(false, 0);
+  seconde(c, t, 28.0f, 27.9f);
+  VERIFIE(c.lancerAutotune(0, t, nullptr, 0) && vider(c, NOTIF_AUTOTUNE, "impulsions") == 1,
+          "sans heure : la consigne de l'instant donne la marge");
+  c.arreterAutotune(0);
+  c.horloge(true, 8 * 60 + 5, 3);
+  seconde(c, t, 27.0f, 27.9f);
+  VERIFIE(c.lancerAutotune(0, t, nullptr, 0) && vider(c, NOTIF_AUTOTUNE, "impulsions") == 1,
+          "pendant la rampe du matin : la consigne de jour donne la marge");
+  c.arreterAutotune(0);
+  vider(c);
+
+  // Trop près du seuil de coupure pendant les impulsions : abandon.
+  c = Controleur();
+  preparer(c, t);
+  c.cfg[0].tempMax = 33.0f;
+  seconde(c, t, 29.0f, 27.9f);
+  c.lancerAutotune(0, t, nullptr, 0);
+  for (int i = 0; i < 40; i++) seconde(c, t, 29.0f, 27.9f);
+  seconde(c, t, 32.1f, 27.9f);
+  seconde(c, t, 32.1f, 27.9f);
+  VERIFIE(c.zone[0].autotune == AT_ECHEC && c.zone[0].defaut == DEF_AUCUN,
+          "a 1 C du seuil de coupure pendant les impulsions : abandon, sans defaut");
+  vider(c);
+
+  // Sondes inversées : les impulsions de la zone 1 font monter la sonde de
+  // la zone 2, au repos, et pas la sienne (trois lectures de suite).
+  // Variantes : l'autre zone chauffe, est en défaut, n'a pas de mesure, ou
+  // les deux sondes montent ensemble — aucune n'accuse personne.
+  for (int cas = 0; cas < 6; cas++) {
+    c = Controleur();
+    preparer(c, t);
+    if (cas == 2) c.declencherDefaut(1, DEF_FIGE);
+    const float autre = cas == 1 ? 20.0f : 28.5f;  // cas 1 : l'autre zone, froide, chauffe ; sinon au repos
+    if (cas == 3)
+      c.mesure(0, 28.0f, t, 1.0f);
+    else
+      seconde(c, t, 28.0f, autre);
+    c.lancerAutotune(0, t, nullptr, 0);
+    for (int i = 0; i < 40; i++) {
+      t += 1000;
+      c.mesure(0, 28.0f, t, 1.0f);
+      if (cas != 3) c.mesure(1, autre, t, 1.0f);
+      c.avancer(t);
+    }
+    for (int i = 0; i < (cas == 5 ? 30 : 6); i++) {
+      t += 1000;
+      c.mesure(0, cas == 4 ? 28.0f + 0.3f * (i + 1) : 28.0f, t, 1.0f);
+      // cas 5 : l'autre zone se refroidit et se met à chauffer pendant l'apprentissage
+      c.mesure(1, cas == 5 ? 25.0f : autre + 0.3f * (i + 1), t, 1.0f);
+      c.avancer(t);
+    }
+    const bool accuse = c.zone[0].defaut == DEF_INEFFICACE && c.zone[1].defaut == DEF_INEFFICACE &&
+                        vider(c, NOTIF_DEFAUT, "sondes inversees") == 2;
+    VERIFIE(cas == 0 ? accuse : !accuse && c.zone[0].defaut == DEF_AUCUN,
+            cas == 0   ? "sondes inversees pendant les impulsions : les deux zones coupees"
+            : cas == 1 ? "l'autre zone chauffe elle-meme : elle n'accuse rien"
+            : cas == 2 ? "l'autre zone en defaut : elle ne compte pas"
+            : cas == 3 ? "l'autre zone sans mesure a la premiere impulsion : elle ne compte pas"
+            : cas == 4 ? "les deux sondes montent ensemble : rien d'inverse"
+                       : "l'autre zone s'est mise a chauffer : elle ne compte plus");
+    vider(c);
+  }
+
+  // Plaque muette lue toutes les deux secondes : les impulsions ne montrent
+  // rien, on écoute la montée avec la sonde supposée la plus lente ; arrêtée
+  // en route, puis menée à son terme : le modèle d'avant revient.
+  for (int cas = 0; cas < 2; cas++) {
+    c = Controleur();
+    preparer(c, t);
+    seconde(c, t, 26.0f, 27.9f, 2000);
+    c.lancerAutotune(0, t, nullptr, 0);
+    bool ecoute = false;
+    for (int i = 0; i < 1500 && (c.zone[0].autotune == AT_ATTENTE || c.zone[0].autotune == AT_OSCILLE); i++) {
+      seconde(c, t, 26.0f + 0.05f * (i % 2), 27.9f, 2000);
+      if (c.zone[0].regul.modele().retard == RETARD_MAX) {
+        ecoute = true;
+        if (cas == 0) c.arreterAutotune(0);
+      }
+    }
+    VERIFIE(
+        ecoute && c.zone[0].regul.modele().retard == RETARD_DEFAUT && c.zone[0].regul.modele().appris == 0,
+        cas == 0 ? "montee ecoutee arretee en route : le modele d'avant revient"
+                 : "montee ecoutee sans rien d'appris : le modele d'avant revient");
+    vider(c);
+  }
+
+  // Deux mesures au même instant : pas de division par zéro.
+  c = Controleur();
+  preparer(c, t);
+  seconde(c, t, 28.0f, 27.9f);
+  c.mesure(0, 28.0f, t, 1.0f);
+  VERIFIE(isfinite(c.zone[0].demande), "deux mesures au meme instant : demande toujours finie");
+  VERIFIE(c.finImpulsionMs(0) == 0 || c.tapisAllume(0), "tapis eteint : pas de fin d'impulsion");
+  c.suspendre(true);
+  c.avancer(t);
+  VERIFIE(c.finImpulsionMs(0) == 0 && c.finImpulsionMs(1) == 0, "chauffe suspendue : aucune fin d'impulsion");
+  c.suspendre(false);
+
+  // Une chute qui continue : signalée une fois, pas à chaque fenêtre.
+  c = Controleur();
+  preparer(c, t);
+  for (int i = 0; i < 300; i++) seconde(c, t, 30.0f, 27.9f);
+  for (int i = 0; i < 600; i++) seconde(c, t, 30.0f - 0.01f * (i + 1), 27.9f);
+  VERIFIE(vider(c, NOTIF_CHUTE) == 1, "chute qui continue : signalee une seule fois");
 }
 
 // Les réglages que le reste du firmware pose sur le contrôleur (controle.h), bornés à l'entrée.
@@ -1043,6 +1243,7 @@ int main() {
   testProgramme();
   testControleurGardes();
   testControleurScenarios();
+  testControleurApprentissage();
   testControleurAccesseurs();
   printf("\n=== %s (%d echec(s)) ===\n", echecs ? "DES RECOINS ONT ECHOUE" : "RECOINS DU FIRMWARE OK",
          echecs);

@@ -16,6 +16,8 @@
 #include <stddef.h>
 #include <math.h>
 
+#include "regulation.h"
+
 static const uint8_t NB_ZONES = 2;
 static const uint8_t NB_TAPIS = 2;
 
@@ -27,7 +29,13 @@ extern const uint8_t ZONE_DE_TAPIS[NB_TAPIS];
 // Fenêtre glissante du taux de charge : 20 seaux de 30 s = 10 min
 static const uint8_t NB_SEAUX = 20;
 static const uint32_t SEAU_MS = 30000;
-static const uint32_t CRENEAU_MS = 30000;  // durée d'un créneau d'ordonnancement
+// Chauffe découpée en impulsions : à chaque période, chaque zone chauffe la
+// part de temps que demande sa régulation. Deux secondes, c'est assez court
+// pour que la plaque ne sente qu'une chaleur continue (le tapis met quelques
+// secondes à la lui passer, la sonde quarante) ; les anciennes salves de 30 s à
+// pleine puissance la faisaient monter de 4 °C d'un coup.
+static const uint32_t PERIODE_MS = 2000;
+static_assert(PERIODE_MS <= SEAU_MS, "une impulsion doit tenir dans deux seaux de la charge");
 
 // Bornes de sécurité, appliquées d'où que viennent les réglages
 static const float CONSIGNE_MIN = 10.0f, CONSIGNE_MAX = 45.0f;
@@ -53,13 +61,29 @@ static const uint32_t FIGE_DEFAUT_MS = 1800000;  // 30 min -> coupure
 static const float SAUT_MAX = 4.0f;
 static const uint8_t SAUT_CONFIRMATIONS = 3;
 
-// Autotune. Le relais bascule avec une hystérésis nettement supérieure au pas
-// de quantification du DS18B20 (0,0625 °C) : sans elle, il commuterait sur le
-// bruit de mesure et identifierait un gain ultime absurdement élevé.
-static const float AUTOTUNE_HYST = 0.30f;       // °C de part et d'autre de la consigne
-static const float AUTOTUNE_BANDE_MIN = 0.50f;  // plancher, pour éviter le chattering
-static const float AUTOTUNE_KI_MAX = 0.005f;
-static const float AUTOTUNE_MARGE_KP = 0.35f;  // plus prudent que les 0,45 de Ziegler-Nichols
+// Apprentissage de la plaque (commande « autotune ») : il faut de la marge sous
+// la consigne pour chauffer par impulsions sans la dépasser. Sinon, la zone
+// cesse de chauffer le temps de se refroidir d'autant, une heure au plus.
+static const float APPRENTISSAGE_MARGE = 2.5f;  // °C sous la consigne
+static const uint32_t APPRENTISSAGE_ATTENTE_MS = 3600000UL;
+// Pendant les impulsions, la sonde d'une autre zone qui prend autant de
+// chaleur trahit des sondes inversées : on arrête tout de suite.
+static const float APPRENTISSAGE_HAUSSE_AUTRE = 0.8f;
+// L'apprentissage part d'une plaque au repos : pas de chauffe depuis 2 min.
+static const uint32_t APPRENTISSAGE_REPOS_MS = 120000UL;
+// Contrôle des sondes pendant les impulsions : seule une zone qui ne chauffe
+// plus depuis 5 min (sa sonde ne reçoit plus sa propre chaleur) est observée.
+static const uint32_t APPRENTISSAGE_CROISE_REPOS_MS = 300000UL;
+// Plaque jamais apprise : la zone ne chauffe pas avant de l'avoir apprise (une
+// autre zone apprend, ou la plaque doit se refroidir pour avoir de la marge).
+// Rien ne presse tant qu'elle est dans la bande ; plus bas, elle attend 45 min
+// au plus, puis se chauffe avec le modèle du prototype.
+static const float APPRENTISSAGE_BANDE = 0.5f;
+static const uint32_t APPRENTISSAGE_ATTENTE_AUTO_MS = 2700000UL;
+// Montée écoutée (SUIVI) : marge prise sur le modèle que les impulsions
+// laissent deviner (plaque crue plus vive, sonde crue plus lente).
+static const float PROVISOIRE_GAIN = 1.2f;
+static const float PROVISOIRE_RETARD = 1.25f;
 
 // Contrôle croisé des sondes. Une seule zone chauffe à la fois la plupart du
 // temps : la chaleur d'un tapis doit donc arriver sur la sonde de SA zone. Si
@@ -68,7 +92,8 @@ static const float AUTOTUNE_MARGE_KP = 0.35f;  // plus prudent que les 0,45 de Z
 // posées sur la mauvaise plaque) : le tapis chaufferait alors sans limite,
 // jusqu'au bilame.
 static const uint32_t CROISE_CHAUFFE_MS = 360000;  // 6 min de chauffe effective
-static const float CROISE_DEMANDE_MIN = 0.9f;      // la zone demande toute la puissance
+static const float CROISE_DEMANDE_MIN = 0.2f;      // la zone chauffe franchement (la régulation par
+                                                   // modèle ne pousse plus à fond, même froide)
 static const float CROISE_ECART_MIN = 0.5f;        // °C sous sa consigne
 static const float CROISE_REPONSE = 0.5f;          // sa sonde gagne autant : le tapis agit
 static const float CROISE_HAUSSE_AUTRE = 1.5f;     // ce que prend la sonde de l'autre zone
@@ -80,6 +105,8 @@ static const float CROISE_HAUSSE_AUTRE = 1.5f;     // ce que prend la sonde de l
 enum Defaut : uint8_t { DEF_AUCUN = 0, DEF_SONDE, DEF_SURCHAUFFE, DEF_FIGE, DEF_INEFFICACE };
 const char *nomDefaut(Defaut d);
 
+// Apprentissage de la plaque (nom historique : autotune). AT_ATTENTE : la zone
+// se refroidit pour avoir de la marge ; AT_OSCILLE : impulsions en cours.
 enum EtatAutotune : uint8_t { AT_INACTIF = 0, AT_ATTENTE, AT_OSCILLE, AT_FINI, AT_ECHEC };
 
 // Réglages persistants d'une zone. Copiés tels quels en NVS (putBytes).
@@ -87,8 +114,8 @@ struct ReglagesZone {
   char nom[18];
   float consigneJour;
   float consigneNuit;
-  float bande;         // bande proportionnelle (°C)
-  float ki;            // gain intégral (par seconde et par °C)
+  float bande;         // inutilisé depuis la régulation par modèle (3.7.0), gardé pour la mémoire
+  float ki;            // inutilisé depuis la régulation par modèle (3.7.0), gardé pour la mémoire
   float tempMax;       // coupure absolue
   float offset;        // calibration de la sonde (°C ajoutés)
   uint16_t debutJour;  // minutes depuis minuit
@@ -141,14 +168,12 @@ bool programmeValide(const Programme &p, const ReglagesZone cfg[NB_ZONES], char 
 // Mémoire abîmée : le programme repart de celui par défaut, inactif. true si corrigé.
 bool assainirProgramme(Programme &p, const ReglagesZone cfg[NB_ZONES]);
 
-// Préchauffage (F7) : la vitesse de montée de chaque zone s'apprend pendant
-// la chauffe à fond ; une consigne plus haute est alors prise assez tôt pour
-// être atteinte à l'heure dite.
+// Préchauffage (F7) : la vitesse de montée de chaque zone se déduit du modèle
+// de sa plaque, une fois appris ; une consigne plus haute est alors prise
+// assez tôt pour être atteinte à l'heure dite.
 static const float MONTEE_DEFAUT = 4.0f;  // °C par heure, avant toute mesure
 static const float MONTEE_MIN = 0.5f, MONTEE_MAX = 30.0f;
-static const float MONTEE_DEMANDE_MIN = 0.9f;        // « à fond »
-static const uint32_t MONTEE_FENETRE_MS = 600000UL;  // 10 min de chauffe à fond par mesure
-static const uint16_t AVANCE_MAX_MIN = 180;          // jamais plus de 3 h d'avance
+static const uint16_t AVANCE_MAX_MIN = 180;  // jamais plus de 3 h d'avance
 
 // Vacances (F6) : écart à la consigne qui suffit à prévenir.
 static const float DERIVE_VACANCES = 2.0f;
@@ -185,13 +210,21 @@ struct ZoneEtat {
   float temperature = NAN;  // après offset de calibration
   float consigneEff = NAN;  // consigne courante (rampe incluse)
   float demande = 0.0f;     // 0..1, part de temps de chauffe demandée
-  float integrale = 0.0f;
-  float biais = 0.0f;  // point de fonctionnement appris
+  float integrale = 0.0f;   // part de la demande due à l'intégrale lente (0..1)
+  float biais = 0.0f;       // part de chauffe qui tient la plaque à température
+  float plaque = NAN;       // température estimée de la plaque (en avance sur la sonde)
+  float reference = NAN;    // ce que la plaque suit pour rejoindre la consigne
+  RegulateurZone regul;
+  bool modeleModifie = false;  // la plaque vient d'être apprise : à sauvegarder
   Defaut defaut = DEF_AUCUN;
   bool heureConnue = false;
 
   // ordonnancement
-  float credit = 0.0f;
+  uint32_t msChauffeMesure = 0;    // chauffe délivrée depuis le dernier pas de la régulation
+  uint32_t msDernierPas = 0;       // heure du dernier pas de la régulation (0 = aucun)
+  uint32_t msDerniereChauffe = 0;  // heure de la dernière impulsion (0 = aucune depuis le démarrage)
+  uint32_t msAttenteAppr = 0;      // attend, sans chauffer, de pouvoir apprendre sa plaque (depuis)
+  uint8_t atTrop = 0;              // lectures de suite à la cible pendant les impulsions
   uint32_t seaux[NB_SEAUX] = { 0 };
   uint32_t indexSeau = 0;
 
@@ -218,7 +251,7 @@ struct ZoneEtat {
 
   uint8_t lecturesInvalides = 0;
   uint8_t sautsConsecutifs = 0;  // lectures écartées pour saut aberrant
-  bool cfgModifie = false;       // l'autotune a réécrit les gains : à sauvegarder
+  bool cfgModifie = false;       // réglages réécrits par le socle lui-même : à sauvegarder
 
   // trop chaud sans chauffer (canicule, soleil, lampe) : alerte seulement
   uint32_t msTropChaud = 0;
@@ -226,8 +259,6 @@ struct ZoneEtat {
 
   // montée en température, apprise pendant la chauffe à fond (préchauffage)
   float vitesseMontee = MONTEE_DEFAUT;  // °C par heure
-  uint32_t monteeDebut = 0;             // 0 : pas de fenêtre ouverte
-  float monteeRef = NAN;
 
   // détection de chute brutale (porte ouverte, tapis débranché)
   float tempChute = NAN;
@@ -240,13 +271,14 @@ struct ZoneEtat {
   uint32_t msChauffeReste = 0;   // millisecondes pas encore converties en
                                  // secondes (voir comptabiliser())
 
-  // autotune (relais d'Åström-Hägglund)
+  // apprentissage de la plaque (commande « autotune »)
   EtatAutotune autotune = AT_INACTIF;
-  bool relaisHaut = false;
-  uint32_t atDebut = 0, atDernierPassage = 0;
-  float atMax = 0, atMin = 0;
-  float atSommePeriodes = 0, atSommeAmplitudes = 0;
-  uint8_t atCycles = 0;
+  uint32_t atDebut = 0;                       // début de l'attente de marge
+  float atRef[NB_ZONES] = { NAN, NAN };       // températures des zones à la première impulsion
+  uint32_t atMsAutre[NB_ZONES] = { 0, 0 };    // chauffe des autres zones depuis
+  bool atRepos[NB_ZONES] = { false, false };  // l'autre zone était alors au repos
+  uint8_t atCroise[NB_ZONES] = { 0, 0 };      // lectures de suite qui accusent des sondes inversées
+  bool apprTente = false;                     // apprentissage automatique déjà tenté depuis le démarrage
 };
 
 // ---------------------------------------------------------------------------
@@ -274,6 +306,11 @@ public:
   // Un tapis au plus par zone (la puissance vue par la régulation reste
   // constante), et au plus `maxZones` zones simultanément.
   bool tapisAllume(uint8_t tapis) const;
+  // Heure (ms) à laquelle l'impulsion en cours de ce tapis doit s'arrêter, 0 s'il
+  // est éteint. Le firmware arme une minuterie sur cette heure : la fin d'une
+  // impulsion ne dépend pas de la boucle, qu'un échange réseau peut retenir
+  // plusieurs secondes.
+  uint32_t finImpulsionMs(uint8_t tapis) const;
   uint8_t masqueTapis() const;  // un bit par tapis
   int8_t tapisActif() const;    // premier tapis allumé, ou -1
   int8_t tapisDeZone(uint8_t z) const { return m_tapisDeZone[z]; }
@@ -308,8 +345,15 @@ public:
   void oublierMesures();
   void suspendre(bool actif) { m_suspendu = actif; }  // OTA, arrêt manuel
 
+  // Apprentissage de la plaque (commande historique « autotune ») : impulsions de
+  // chauffe dosées, puis ajustement du modèle de la zone. Sans marge sous la
+  // consigne, la zone attend d'abord de s'être refroidie.
   bool lancerAutotune(uint8_t z, uint32_t nowMs, char *erreur, size_t taille);
   void arreterAutotune(uint8_t z);
+  int8_t zoneEnApprentissage() const { return m_zoneAppr; }
+  // Apprendre seul la plaque d'une zone qui ne l'a jamais été, dès qu'il y a de
+  // la marge (démarrage à froid, début de la montée du matin). Actif par défaut.
+  void apprentissageAutomatique(bool actif) { m_apprAuto = actif; }
 
   float consignePour(uint8_t z) const;  // consigne courante calculée
   // Jour (1) ou nuit (0) pour la zone à l'heure courante, -1 sans heure
@@ -370,7 +414,13 @@ private:
   void notifier(TypeNotif t, uint8_t z, const char *fmt, ...);
   void comptabiliser(uint32_t nowMs, uint32_t delta);
   void ordonnancer(uint32_t nowMs);
-  void majAutotune(uint8_t z, uint32_t nowMs);
+  void planifier(uint32_t nowMs);
+  void demarrerApprentissage(uint8_t z, uint32_t nowMs);
+  void suivreApprentissage(uint8_t z, uint32_t nowMs, float uApplique, float dt);
+  void lacherApprentissage(uint8_t z);
+  bool attendApprentissage(uint8_t z) const;
+  void finirApprentissage(uint8_t z, uint32_t nowMs, const char *raison);
+  float cibleDe(uint8_t z) const;
   void ouvrirCroisement(uint8_t z);
   void verifierCroisement(uint8_t z);
   void suivreMontee(uint8_t z, uint32_t nowMs);
@@ -385,7 +435,21 @@ private:
   uint8_t m_maxZones = MAX_ZONES_DEFAUT;
   float m_saison = 0.0f;
   uint32_t m_maintenanceFin = 0;
-  uint32_t m_debutCreneau = 0;
+  // impulsions de la période en cours : fenêtre [debut, fin[ de chaque zone, en
+  // ms depuis le début de la période ; fin absolue de l'impulsion allumée
+  uint32_t m_debutPeriode = 0;
+  bool m_periodeOuverte = false;
+  uint16_t m_fenDebut[NB_ZONES] = { 0, 0 }, m_fenFin[NB_ZONES] = { 0, 0 };
+  uint32_t m_finAbs[NB_ZONES] = { 0, 0 };
+  uint8_t m_premiere = 0;  // zone servie en tête de période (alternée)
+  Apprentissage m_appr;
+  int8_t m_zoneAppr = -1;
+  bool m_apprAuto = true;
+  // Pendant l'écoute d'une montée (SUIVI), la régulation chauffe avec un modèle
+  // prudent (sonde supposée la plus lente) ; celui d'avant revient si rien
+  // n'est appris.
+  ModelePlaque m_modeleAvant;
+  bool m_modelePrudent = false;
   bool m_soleilActif = false;
   uint16_t m_lever = 8 * 60, m_coucher = 20 * 60;
   int8_t m_prioritaire = -1;

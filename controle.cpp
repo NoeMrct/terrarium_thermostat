@@ -339,7 +339,7 @@ bool Controleur::moment(uint8_t z, Moment &mo) const {
   }
   // La veille entière (débuts décalés d'un jour), aujourd'hui, et la première
   // plage du lendemain : la période en cours et ses deux voisines y sont toujours.
-  int16_t debuts[2 * NB_PLAGES + 1];
+  int16_t debuts[2 * NB_PLAGES + 1] = {};  // (toujours remplis jusqu'au lendemain ; l'analyseur l'ignore)
   float cons[2 * NB_PLAGES + 1];
   bool nuits[2 * NB_PLAGES + 1];
   const char *noms[2 * NB_PLAGES + 1];
@@ -420,26 +420,14 @@ float Controleur::seuilDerive(uint8_t z) const {
   return (m_vacAlertes && s > DERIVE_VACANCES) ? DERIVE_VACANCES : s;
 }
 
-// Vitesse de montée : mesurée sur des fenêtres de 10 min de chauffe à fond
-// (demande pleine, tapis partagé compris), moyenne glissante. Une chauffe
-// interrompue (consigne atteinte, défaut, entretien) referme la fenêtre.
+// Vitesse de montée (préchauffage) : celle que la régulation s'autorise vers
+// une consigne plus haute, d'après le modèle de la plaque. Tant que la plaque
+// n'est pas apprise, on garde la valeur prudente par défaut.
 void Controleur::suivreMontee(uint8_t z, uint32_t nowMs) {
+  (void)nowMs;
   ZoneEtat &s = zone[z];
-  if (s.demande < MONTEE_DEMANDE_MIN || m_suspendu || m_maintenanceFin != 0 || m_forcee >= 0) {
-    s.monteeDebut = 0;
-    return;
-  }
-  if (s.monteeDebut == 0) {
-    s.monteeDebut = nowMs ? nowMs : 1;
-    s.monteeRef = s.temperature;
-    return;
-  }
-  const uint32_t ecoule = nowMs - s.monteeDebut;
-  if (ecoule < MONTEE_FENETRE_MS) return;
-  const float v = (s.temperature - s.monteeRef) * 3600000.0f / (float)ecoule;
-  if (v > 0.2f) s.vitesseMontee = borne(0.7f * s.vitesseMontee + 0.3f * v, MONTEE_MIN, MONTEE_MAX);
-  s.monteeDebut = nowMs ? nowMs : 1;
-  s.monteeRef = s.temperature;
+  if (!s.regul.modele().appris) return;  // (la régulation vient de faire son pas)
+  s.vitesseMontee = borne(s.regul.vitesseMontee(1.0f) * 3600.0f, MONTEE_MIN, MONTEE_MAX);
 }
 
 // ============================ NOTIFICATIONS ==================================
@@ -468,6 +456,11 @@ bool Controleur::prendreNotification(Notification &n) {
 bool Controleur::tapisAllume(uint8_t tapis) const {
   if (tapis >= NB_TAPIS) return false;
   return m_tapisDeZone[ZONE_DE_TAPIS[tapis]] == (int8_t)tapis;
+}
+
+uint32_t Controleur::finImpulsionMs(uint8_t tapis) const {
+  if (!tapisAllume(tapis)) return 0;
+  return m_finAbs[ZONE_DE_TAPIS[tapis]];
 }
 
 uint8_t Controleur::masqueTapis() const {
@@ -524,8 +517,10 @@ bool Controleur::forcerChauffe(uint8_t z, uint32_t nowMs, uint32_t ms) {
 }
 
 void Controleur::demarrer(uint32_t nowMs) {
-  m_debutCreneau = m_dernierAvance = nowMs;
-  for (uint8_t z = 0; z < NB_ZONES; z++) zone[z].integrale = zone[z].biais;
+  m_dernierAvance = nowMs;
+  m_periodeOuverte = false;
+  // reprise au point de fonctionnement mémorisé
+  for (uint8_t z = 0; z < NB_ZONES; z++) zone[z].regul.equilibreConnu(zone[z].biais);
 }
 
 void Controleur::horloge(bool connue, uint16_t minutes, uint8_t jourSemaine) {
@@ -540,10 +535,13 @@ void Controleur::declencherDefaut(uint8_t z, Defaut d, bool compter, const char 
   zone[z].defaut = d;
   zone[z].demande = 0.0f;
   zone[z].integrale = 0.0f;
-  zone[z].credit = 0.0f;
   zone[z].autotune = AT_INACTIF;
   zone[z].croiseOuvert = false;
+  zone[z].regul.equilibreConnu(zone[z].biais);
+  zone[z].regul.reinitialiser();
+  lacherApprentissage(z);
   m_tapisDeZone[z] = -1;
+  m_finAbs[z] = 0;
   if (compter && d <= DEF_INEFFICACE) zone[z].nbDefauts[d]++;
   if (detail && detail[0])
     notifier(NOTIF_DEFAUT, z, "%s en DEFAUT : %s (%.2f C) : %s. Chauffage coupe et verrouille.", cfg[z].nom,
@@ -570,7 +568,8 @@ void Controleur::leverDefauts(uint32_t nowMs) {
     zone[z].msChute = 0;
     zone[z].chuteSignalee = false;
     zone[z].croiseOuvert = false;
-    zone[z].integrale = zone[z].biais;  // reprise au point de fonctionnement appris
+    zone[z].regul.equilibreConnu(zone[z].biais);  // reprise au point de fonctionnement appris
+    zone[z].regul.reinitialiser();
     notifier(NOTIF_RETABLI, z, "%s : defaut leve, regulation reprise.", cfg[z].nom);
   }
 }
@@ -586,6 +585,10 @@ void Controleur::oublierMesures() {
     s.msFigee = 0;
     s.episodeActif = false;
     s.msChauffeEpisode = 0;
+    // l'état estimé de la plaque suivait une sonde qu'on vient de manipuler
+    s.regul.equilibreConnu(s.biais);
+    s.regul.reinitialiser();
+    if (m_zoneAppr == (int8_t)z) finirApprentissage(z, 0, "sondes manipulees");
   }
 }
 
@@ -598,7 +601,20 @@ void Controleur::appliquerDefautsRestaures(const uint8_t d[NB_ZONES]) {
   }
 }
 
-// ============================ AUTOTUNE =======================================
+// ============================ APPRENTISSAGE DE LA PLAQUE =====================
+
+// Consigne visée par la période en cours, fin de rampe comprise : la marge pour
+// apprendre se juge sur elle, et non sur la consigne de l'instant qui suit
+// encore la rampe du matin.
+float Controleur::cibleDe(uint8_t z) const {
+  float c = consignePour(z);
+  Moment mo;
+  if (moment(z, mo)) {
+    const float finRampe = mo.actuelle + decalageTotal();
+    if (finRampe > c) c = finRampe;
+  }
+  return c;
+}
 
 bool Controleur::lancerAutotune(uint8_t z, uint32_t nowMs, char *erreur, size_t taille) {
   if (z >= NB_ZONES) {
@@ -615,112 +631,190 @@ bool Controleur::lancerAutotune(uint8_t z, uint32_t nowMs, char *erreur, size_t 
   }
   for (uint8_t k = 0; k < NB_ZONES; k++)
     if (zone[k].autotune == AT_ATTENTE || zone[k].autotune == AT_OSCILLE) {
-      if (erreur) snprintf(erreur, taille, "Un autotune est deja en cours");
+      if (erreur) snprintf(erreur, taille, "Un apprentissage est deja en cours");
       return false;
     }
   ZoneEtat &s = zone[z];
   s.autotune = AT_ATTENTE;
   s.atDebut = nowMs;
-  s.atDernierPassage = 0;
-  s.atCycles = 0;
-  s.atSommePeriodes = 0;
-  s.atSommeAmplitudes = 0;
-  s.atMax = s.temperature;
-  s.atMin = s.temperature;
-  s.relaisHaut = s.temperature < consignePour(z);
-  s.integrale = 0.0f;
-  notifier(NOTIF_AUTOTUNE, z, "%s : autotune demarre (oscillation volontaire autour de la consigne, ~1 h).",
-           cfg[z].nom);
+  if (cibleDe(z) - s.temperature >= APPRENTISSAGE_MARGE)
+    notifier(NOTIF_AUTOTUNE, z, "%s : apprentissage de la plaque demande (impulsions de chauffe, ~5 min).",
+             cfg[z].nom);
+  else
+    notifier(NOTIF_AUTOTUNE, z,
+             "%s : apprentissage de la plaque demande : la zone se refroidit d'abord de %.1f C pour avoir de "
+             "la marge.",
+             cfg[z].nom, (double)(APPRENTISSAGE_MARGE - (cibleDe(z) - s.temperature)));
   return true;
 }
 
 void Controleur::arreterAutotune(uint8_t z) {
   if (zone[z].autotune == AT_ATTENTE || zone[z].autotune == AT_OSCILLE) {
+    lacherApprentissage(z);
     zone[z].autotune = AT_INACTIF;
-    notifier(NOTIF_AUTOTUNE, z, "%s : autotune interrompu.", cfg[z].nom);
+    zone[z].regul.equilibreConnu(zone[z].biais);
+    zone[z].regul.reinitialiser();
+    notifier(NOTIF_AUTOTUNE, z, "%s : apprentissage interrompu.", cfg[z].nom);
   }
 }
 
-// Relais d'Åström-Hägglund : on fait osciller volontairement la zone autour de
-// sa consigne en tout-ou-rien, on mesure amplitude et période de l'oscillation,
-// on en déduit le gain ultime, puis Ziegler-Nichols donne bande et gain intégral.
-void Controleur::majAutotune(uint8_t z, uint32_t nowMs) {
+// (Les appelants ont vérifié la marge, et qu'aucun autre apprentissage ne
+// tourne ni que la chauffe n'est suspendue.)
+void Controleur::demarrerApprentissage(uint8_t z, uint32_t nowMs) {
   ZoneEtat &s = zone[z];
-  if (s.autotune != AT_ATTENTE && s.autotune != AT_OSCILLE) return;
-
-  const float consigne = consignePour(z);
-  const float t = s.temperature;
-
-  // Garde-fous : jamais d'autotune qui s'approche du seuil de coupure, ni qui
-  // s'éternise.
-  if (t >= cfg[z].tempMax - 1.0f) {
-    s.autotune = AT_ECHEC;
-    notifier(NOTIF_AUTOTUNE, z, "%s : autotune abandonne (temperature trop proche du seuil max).",
-             cfg[z].nom);
-    return;
+  m_appr.demarrer(nowMs, s.temperature, cibleDe(z));
+  m_zoneAppr = (int8_t)z;
+  s.autotune = AT_OSCILLE;
+  s.atTrop = 0;
+  for (uint8_t k = 0; k < NB_ZONES; k++) {
+    s.atRef[k] = NAN;  // fixées à la première impulsion
+    s.atMsAutre[k] = 0;
+    s.atCroise[k] = 0;
   }
-  if (nowMs - s.atDebut > 7200000UL) {  // 2 h
-    s.autotune = AT_ECHEC;
-    notifier(NOTIF_AUTOTUNE, z, "%s : autotune abandonne (aucune oscillation exploitable en 2 h).",
-             cfg[z].nom);
-    return;
+  s.croiseOuvert = false;
+  notifier(NOTIF_AUTOTUNE, z, "%s : apprentissage de la plaque : quelques impulsions de chauffe (~5 min).",
+           cfg[z].nom);
+}
+
+// La zone attend, sans chauffer, de pouvoir apprendre sa plaque.
+bool Controleur::attendApprentissage(uint8_t z) const {
+  // (Une zone qui attend un apprentissage demandé ne passe pas par ici.)
+  return m_apprAuto && !zone[z].regul.modele().appris && !zone[z].apprTente && !m_suspendu &&
+         m_maintenanceFin == 0 && m_forcee < 0 && m_zoneAppr != (int8_t)z;
+}
+
+// Arrête l'apprentissage en cours sur la zone z (s'il y en a un) et rend à la
+// régulation le modèle qu'elle avait avant l'écoute d'une montée.
+void Controleur::lacherApprentissage(uint8_t z) {
+  if (m_zoneAppr != (int8_t)z) return;
+  m_appr.arreter();
+  m_zoneAppr = -1;
+  if (m_modelePrudent) {
+    zone[z].regul.modele(m_modeleAvant);
+    m_modelePrudent = false;
   }
+}
 
-  if (t > s.atMax) s.atMax = t;
-  if (t < s.atMin) s.atMin = t;
+void Controleur::finirApprentissage(uint8_t z, uint32_t nowMs, const char *raison) {
+  (void)nowMs;
+  ZoneEtat &s = zone[z];
+  lacherApprentissage(z);
+  s.autotune = AT_ECHEC;
+  s.regul.equilibreConnu(s.biais);
+  s.regul.reinitialiser();
+  notifier(NOTIF_AUTOTUNE, z, "%s : apprentissage abandonne (%s) ; la regulation garde son modele.",
+           cfg[z].nom, raison);
+}
 
-  // Relais à hystérésis : on ne commute qu'après un écart franc à la consigne,
-  // sinon la quantification de la sonde suffirait à faire basculer le relais.
-  if (s.relaisHaut && t >= consigne + AUTOTUNE_HYST) {
-    s.relaisHaut = false;
-    if (s.atDernierPassage != 0) {
-      const float periode = (nowMs - s.atDernierPassage) / 1000.0f;
-      const float amplitude = (s.atMax - s.atMin) / 2.0f;
-      s.autotune = AT_OSCILLE;
-      if (s.atCycles > 0 || periode > 60.0f) {  // le tout premier cycle est ignoré
-        s.atSommePeriodes += periode;
-        s.atSommeAmplitudes += amplitude;
-        s.atCycles++;
-      }
-      s.atMax = t;
-      s.atMin = t;
+// Une mesure de la zone en apprentissage : impulsions, garde-fous, résultat.
+void Controleur::suivreApprentissage(uint8_t z, uint32_t nowMs, float uApplique, float dt) {
+  ZoneEtat &s = zone[z];
+  // En SUIVI (plaque lourde), la régulation ordinaire chauffe et la demande
+  // est déjà la sienne : l'apprentissage ne fait qu'écouter.
+  const bool ecoutait = m_appr.ecoute();
+  const Apprentissage::Etat avant = m_appr.etat();
+  const float u = m_appr.pas(nowMs, s.temperature, uApplique, dt);
+  if (avant == Apprentissage::BASE && m_appr.etat() == Apprentissage::IMPULSION) {
+    // Première impulsion : les sondes des zones au repos sont observées d'ici.
+    for (uint8_t k = 0; k < NB_ZONES; k++) {
+      const ZoneEtat &a = zone[k];
+      s.atRef[k] = a.temperature;
+      s.atMsAutre[k] = 0;
+      s.atCroise[k] = 0;
+      s.atRepos[k] = a.msDerniereChauffe == 0 || nowMs - a.msDerniereChauffe >= APPRENTISSAGE_CROISE_REPOS_MS;
     }
-    s.atDernierPassage = nowMs;
-  } else if (!s.relaisHaut && t <= consigne - AUTOTUNE_HYST) {
-    s.relaisHaut = true;
   }
-
-  if (s.atCycles >= 3) {
-    const float Tu = s.atSommePeriodes / s.atCycles;
-    const float a = s.atSommeAmplitudes / s.atCycles;
-    // L'amplitude doit dépasser franchement l'hystérésis, sinon ce qu'on a
-    // mesuré est la commutation du relais lui-même et non la dynamique du
-    // terrarium — un résultat pareil donnerait des gains délirants.
-    if (a < AUTOTUNE_HYST * 1.3f || Tu < 60.0f) {
-      s.autotune = AT_ECHEC;
-      notifier(NOTIF_AUTOTUNE, z,
-               "%s : autotune non concluant (oscillation trop faible : %.2f C sur %.0f s).", cfg[z].nom,
-               (double)a, (double)Tu);
+  if (!ecoutait && m_appr.ecoute()) {
+    // Les impulsions n'ont pas suffi : la régulation va chauffer une plaque
+    // qu'elle connaît mal. Elle prend ce que les impulsions laissent deviner,
+    // en la croyant un peu plus vive et sa sonde un peu plus lente : elle voit
+    // ainsi la plaque plus chaude qu'elle n'est, et la montée reste sage.
+    // Faute de mieux, elle suppose la sonde la plus lente admise.
+    m_modeleAvant = s.regul.modele();
+    ModelePlaque p = m_modeleAvant, v;
+    if (m_appr.provisoire(v)) {
+      p.gain = fminf(v.gain * PROVISOIRE_GAIN, GAIN_MAX);
+      p.retard = fminf(v.retard * PROVISOIRE_RETARD, RETARD_MAX);
+    } else {
+      p.retard = RETARD_MAX;
+    }
+    p.appris = 0;
+    s.regul.modele(p);
+    s.regul.equilibreConnu(s.biais);
+    s.regul.rejouer(m_appr, false);
+    m_modelePrudent = true;
+  }
+  if (!ecoutait) {
+    s.demande = u;
+    // (deux lectures de suite : une lecture parasite n'arrête rien)
+    const bool trop = s.temperature >= cfg[z].tempMax - 1.0f || s.temperature >= cibleDe(z);
+    s.atTrop = trop ? (uint8_t)(s.atTrop + 1) : 0;
+    if (s.atTrop >= 2) {
+      finirApprentissage(z, nowMs, "temperature trop proche de la consigne");
+      s.demande = 0.0f;
       return;
     }
-    const float d = 0.5f;  // demi-amplitude du relais (0..1)
-    // Formule d'Åström-Hägglund corrigée de l'hystérésis du relais.
-    const float racine = sqrtf(a * a - AUTOTUNE_HYST * AUTOTUNE_HYST);
-    const float Ku = 4.0f * d / (3.14159265f * racine);
-    const float Kp = AUTOTUNE_MARGE_KP * Ku;
-    const float Ti = Tu / 1.2f;
-
-    cfg[z].bande = borne(1.0f / Kp, AUTOTUNE_BANDE_MIN, BANDE_MAX);
-    cfg[z].ki = borne(Kp / Ti, 0.0f, AUTOTUNE_KI_MAX);
-    s.autotune = AT_FINI;
-    s.cfgModifie = true;  // l'appelant doit écrire ces gains en mémoire non
-                          // volatile, sinon une heure d'oscillation est
-                          // perdue au premier redémarrage
-    s.integrale = s.biais;
-    notifier(NOTIF_AUTOTUNE, z,
-             "%s : autotune termine. Periode %.0f s, amplitude %.2f C -> bande %.2f C, ki %.5f.", cfg[z].nom,
-             (double)Tu, (double)a, (double)cfg[z].bande, (double)cfg[z].ki);
   }
+  // La chaleur des impulsions doit arriver sur la sonde de CETTE zone : si la
+  // sonde d'une zone qui n'a pas chauffé s'en charge, les sondes sont inversées
+  // et les impulsions suivantes chaufferaient une plaque que rien ne surveille.
+  // (En SUIVI, la zone chauffe sous la régulation : le contrôle croisé ordinaire
+  // s'en charge.)
+  // Elle doit monter nettement (trois lectures de suite : une lecture parasite
+  // n'accuse personne) quand la sonde de la zone qui chauffe, elle, ne bouge
+  // guère.
+  for (uint8_t k = 0; k < NB_ZONES && !ecoutait; k++) {
+    if (k == z || !s.atRepos[k] || s.atMsAutre[k] > 0) continue;
+    const ZoneEtat &a = zone[k];
+    // (La zone qui apprend a une mesure ; une autre mesurée à la première
+    // impulsion le reste.)
+    if (a.defaut != DEF_AUCUN || !isfinite(s.atRef[k])) continue;
+    const float hausse = a.temperature - s.atRef[k];
+    const float soi = s.temperature - s.atRef[z];
+    if (hausse < APPRENTISSAGE_HAUSSE_AUTRE || soi >= 0.5f * hausse) {
+      s.atCroise[k] = 0;
+      continue;
+    }
+    if (++s.atCroise[k] < 3) continue;
+    char detail[96];
+    snprintf(detail, sizeof detail, "ses impulsions chauffent la sonde de %s (+%.1f C) : sondes inversees ?",
+             cfg[k].nom, (double)hausse);
+    declencherDefaut(z, DEF_INEFFICACE, true, detail);
+    snprintf(detail, sizeof detail, "sa sonde chauffe sous le tapis de %s (sondes inversees ?)", cfg[z].nom);
+    declencherDefaut(k, DEF_INEFFICACE, true, detail);
+    return;
+  }
+  if (m_appr.enCours()) return;
+  m_zoneAppr = -1;
+  m_modelePrudent = false;
+  if (m_appr.etat() != Apprentissage::FINI) {
+    if (ecoutait) {
+      s.regul.modele(m_modeleAvant);
+    } else {
+      // après des impulsions, la régulation repart de la mesure
+      s.regul.equilibreConnu(s.biais);
+      s.regul.reinitialiser();
+    }
+    s.autotune = AT_ECHEC;
+    notifier(NOTIF_AUTOTUNE, z,
+             "%s : apprentissage non concluant (reponse de la sonde trop faible ou irreguliere) ; la "
+             "regulation garde "
+             "son modele.",
+             cfg[z].nom);
+    return;
+  }
+  const ModelePlaque m = m_appr.resultat();
+  s.regul.modele(m);
+  // L'état estimé suivait l'ancien modèle (ou rien, pendant les impulsions) :
+  // on le recalcule sur les mesures de l'apprentissage, avec le nouveau.
+  if (!ecoutait) s.regul.equilibreConnu(s.biais);
+  s.regul.rejouer(m_appr, ecoutait);
+  s.modeleModifie = true;
+  s.autotune = AT_FINI;
+  notifier(NOTIF_AUTOTUNE, z,
+           "%s : plaque apprise : %.1f C/min a pleine puissance, sonde en retard de %.0f s (%u impulsion%s).",
+           cfg[z].nom, (double)(m.gain * 60.0f), (double)m.retard, (unsigned)m_appr.impulsions(),
+           m_appr.impulsions() > 1 ? "s" : "");
 }
 
 // ============================ MESURE ET PI ===================================
@@ -731,6 +825,8 @@ void Controleur::mesure(uint8_t z, float brute, uint32_t nowMs, float dtSec) {
 
   if (s.defaut != DEF_AUCUN) {
     s.demande = 0.0f;
+    s.msChauffeMesure = 0;
+    s.msDernierPas = 0;
     return;
   }
 
@@ -776,7 +872,10 @@ void Controleur::mesure(uint8_t z, float brute, uint32_t nowMs, float dtSec) {
   // assumée : une sonde bloquée pile sur une consigne déjà atteinte, sans
   // chauffe, reste indétectable — il n'y a alors aucune information à exploiter.
   if (isfinite(s.derniereBrute) && fabsf(brute - s.derniereBrute) < 0.001f) {
-    const bool onTenteDeBouger = (s.demande > 0.05f) || (fabsf(erreur) > 0.3f);
+    // (Une zone qui attend exprès sans chauffer — refroidissement avant un
+    // apprentissage, plaque pas encore apprise — n'essaie rien.)
+    const bool retenue = s.autotune == AT_ATTENTE || attendApprentissage(z);
+    const bool onTenteDeBouger = (s.demande > 0.05f) || (fabsf(erreur) > 0.3f && !retenue);
     if (onTenteDeBouger) {
       s.msFigee += (uint32_t)(dtSec * 1000.0f);
       if (s.msFigee >= FIGE_DEFAUT_MS) {
@@ -795,35 +894,85 @@ void Controleur::mesure(uint8_t z, float brute, uint32_t nowMs, float dtSec) {
     s.derniereBrute = brute;
   }
 
-  // --- 4. Autotune ou PI --------------------------------------------------
-  majAutotune(z, nowMs);
-  if (s.autotune == AT_ATTENTE || s.autotune == AT_OSCILLE) {
-    s.demande = s.relaisHaut ? 1.0f : 0.0f;
-    s.croiseOuvert = false;  // oscillation volontaire : rien à conclure
+  // --- 4. Régulation par modèle, ou apprentissage de la plaque -------------
+  // Chauffe réellement délivrée depuis le pas précédent de la régulation (et
+  // non depuis la dernière lecture : une lecture écartée ne remet rien à zéro).
+  const float dtReg = s.msDernierPas ? (float)(nowMs - s.msDernierPas) / 1000.0f : dtSec;
+  const float uApplique = dtReg > 0.0f ? borne((float)s.msChauffeMesure / (dtReg * 1000.0f), 0.0f, 1.0f)
+                                       : 0.0f;
+  s.msChauffeMesure = 0;
+  s.msDernierPas = nowMs ? nowMs : 1;
+
+  if (m_zoneAppr == (int8_t)z && !m_appr.ecoute()) {
+    suivreApprentissage(z, nowMs, uApplique, dtReg);
+    s.croiseOuvert = false;  // impulsions volontaires : le contrôle croisé est fait à part
     return;
   }
-
-  const float p = erreur / c.bande;
-  float brut = p + s.integrale;
-
-  // Anti-emballement : pas d'accumulation quand la sortie sature déjà dans le
-  // même sens. Couvre aussi la zone privée de créneaux par l'arbitrage.
-  const bool sature = (brut >= 1.0f && erreur > 0) || (brut <= 0.0f && erreur < 0);
-  if (!sature) {
-    s.integrale = borne(s.integrale + c.ki * erreur * dtSec, -1.0f, 1.0f);
-    brut = p + s.integrale;
+  if (s.autotune == AT_ATTENTE) {
+    // Apprentissage demandé : la zone ne chauffe plus le temps d'avoir de la marge.
+    s.demande = 0.0f;
+    s.croiseOuvert = false;
+    if (cibleDe(z) - s.temperature >= APPRENTISSAGE_MARGE) {
+      if (m_suspendu || m_maintenanceFin != 0 || m_forcee >= 0)
+        finirApprentissage(z, nowMs, "regulation suspendue");
+      else
+        demarrerApprentissage(z, nowMs);
+    } else if (nowMs - s.atDebut > APPRENTISSAGE_ATTENTE_MS) {
+      finirApprentissage(z, nowMs, "la zone ne s'est pas assez refroidie en 1 h");
+    }
+    return;
   }
-  s.demande = borne(brut, 0.0f, 1.0f);
+  // Plaque jamais apprise : on l'apprend seul, une fois par démarrage, depuis
+  // une plaque au repos qui a de la marge sous sa consigne (démarrage à froid,
+  // montée du matin). D'ici là, la zone ne chauffe pas : sans modèle, une
+  // sonde lente la ferait dépasser (voir APPRENTISSAGE_ATTENTE_AUTO_MS).
+  if (attendApprentissage(z)) {
+    const float marge = cibleDe(z) - s.temperature;
+    bool autreEnAttente = false;
+    for (uint8_t k = 0; k < NB_ZONES; k++)
+      if (zone[k].autotune == AT_ATTENTE) autreEnAttente = true;
+    const bool auRepos = s.msDerniereChauffe == 0 || nowMs - s.msDerniereChauffe >= APPRENTISSAGE_REPOS_MS;
+    if (marge >= Apprentissage::MARGE_MIN && auRepos && m_zoneAppr < 0 && !autreEnAttente) {
+      demarrerApprentissage(z, nowMs);
+      s.apprTente = true;
+      s.msAttenteAppr = 0;
+      s.demande = 0.0f;
+      return;
+    }
+    if (marge > APPRENTISSAGE_BANDE && s.msAttenteAppr == 0) s.msAttenteAppr = nowMs ? nowMs : 1;
+    if (s.msAttenteAppr == 0 || nowMs - s.msAttenteAppr < APPRENTISSAGE_ATTENTE_AUTO_MS) {
+      s.demande = 0.0f;
+      s.croiseOuvert = false;
+      return;
+    }
+    // assez attendu : elle se chauffe avec le modèle du prototype, et
+    // apprendra au prochain démarrage
+    s.apprTente = true;
+    notifier(NOTIF_AUTOTUNE, z,
+             "%s : plaque pas encore apprise (pas de marge sous la consigne) ; regulation avec le modele du "
+             "prototype.",
+             cfg[z].nom);
+  }
+
+  // Part de l'alimentation que la zone peut espérer : tout, sauf si un seul
+  // tapis peut chauffer à la fois et que les autres zones demandent aussi.
+  float uMax = 1.0f;
+  if (m_maxZones < NB_ZONES && m_prioritaire != (int8_t)z) {
+    float autres = 0.0f;
+    for (uint8_t k = 0; k < NB_ZONES; k++)
+      if (k != z && zone[k].defaut == DEF_AUCUN) autres += zone[k].demande;
+    uMax = borne(1.0f - autres, 0.25f, 1.0f);
+  }
+  s.demande = s.regul.pas(s.temperature, s.consigneEff, uApplique, uMax, dtReg);
+  if (m_zoneAppr == (int8_t)z) {
+    // plaque lourde : l'apprentissage écoute la montée sous la régulation
+    suivreApprentissage(z, nowMs, uApplique, dtReg);
+  }
+  s.plaque = s.regul.plaque();
+  s.reference = s.regul.reference();
+  s.biais = s.regul.equilibre();
+  s.integrale = s.regul.partIntegrale();
   suivreMontee(z, nowMs);
-
-  // Point de fonctionnement appris : moyenne glissante de la demande à
-  // l'équilibre. Sert à repartir au bon niveau après un défaut ou un
-  // changement de consigne, au lieu de laisser l'intégrale tout refaire.
-  if (fabsf(erreur) < 0.3f) {
-    const float tau = 3600.0f;  // ~1 h
-    const float k = dtSec / (tau + dtSec);
-    s.biais = borne(s.biais + k * (s.demande - s.biais), 0.0f, 1.0f);
-  }
 
   // --- 5. Chauffe sans effet ---------------------------------------------
   // Constat : on demande de la chaleur depuis longtemps et la température ne
@@ -916,7 +1065,8 @@ void Controleur::mesure(uint8_t z, float brute, uint32_t nowMs, float dtSec) {
   // --- 8. Trop chaud sans chauffer : canicule, soleil, lampe ---------------
   //        La chauffe ne peut pas refroidir. On prévient bien avant la
   //        coupure de surchauffe, qui n'arrive que lorsqu'il est déjà tard.
-  if (-erreur > seuil && s.demande < 0.01f) {
+  // (Si haut, la régulation ne chauffe plus : la plaque est au-dessus.)
+  if (-erreur > seuil) {
     s.msTropChaud += (uint32_t)(dtSec * 1000.0f);
     if (!s.tropChaudActif && s.msTropChaud >= (uint32_t)c.deriveMinutes * 60000UL) {
       s.tropChaudActif = true;
@@ -954,42 +1104,50 @@ void Controleur::comptabiliser(uint32_t nowMs, uint32_t delta) {
     for (uint32_t k = 1; k <= saut; k++) s.seaux[(s.indexSeau + k) % NB_SEAUX] = 0;
     s.indexSeau = seauCourant;
   }
+  // Chauffe réelle de chaque zone depuis le tour précédent : son tapis était
+  // allumé, mais la minuterie l'a éteint à la fin prévue de l'impulsion même si
+  // la boucle a été retenue plus longtemps (échange réseau).
+  uint32_t chauffe[NB_ZONES] = {};
+  const uint32_t avant = nowMs - delta;
   for (uint8_t z = 0; z < NB_ZONES; z++) {
     if (m_tapisDeZone[z] < 0) continue;
+    // (Allumé au tour précédent, donc avant la fin prévue de sa fenêtre.)
+    const uint32_t reste = m_finAbs[z] - avant;
+    const uint32_t on = reste < delta ? reste : delta;
+    chauffe[z] = on;
     ZoneEtat &s = zone[z];
-    // Un tour de boucle qui chevauche la frontière de deux seaux est réparti
-    // entre eux : tout mettre dans le seau courant faisait dépasser 100 % de
-    // charge d'une fraction de tour (trouvé par le fuzzing, invisible sur la
-    // carte où un tour dure quelques millisecondes, flagrant en simulation).
-    const uint32_t dansSeau = nowMs - seauCourant * SEAU_MS;
-    if (delta > dansSeau) {
-      uint32_t avant = delta - dansSeau;
-      if (avant > SEAU_MS) avant = SEAU_MS;
-      s.seaux[(seauCourant + NB_SEAUX - 1) % NB_SEAUX] += avant;
-      s.seaux[seauCourant % NB_SEAUX] += dansSeau;
+    s.msDerniereChauffe = nowMs ? nowMs : 1;
+    // Une chauffe qui chevauche la frontière de deux seaux est répartie entre
+    // eux : tout mettre dans le seau courant faisait dépasser 100 % de charge
+    // d'une fraction de tour (trouvé par le fuzzing).
+    const uint32_t fin = avant + on;
+    const uint32_t seauFin = fin / SEAU_MS;
+    const uint32_t dansSeau = fin - seauFin * SEAU_MS;
+    if (on > dansSeau) {  // (une impulsion dure moins qu'un seau)
+      s.seaux[(seauFin + NB_SEAUX - 1) % NB_SEAUX] += on - dansSeau;
+      s.seaux[seauFin % NB_SEAUX] += dansSeau;
     } else {
-      s.seaux[seauCourant % NB_SEAUX] += delta;
+      s.seaux[seauFin % NB_SEAUX] += on;
     }
-    // Cumul pour le calcul d'energie. `delta` est la duree d'UN tour de boucle :
-    // quelques millisecondes sur la carte reelle. Une division entiere par 1000
-    // rendrait donc zero a chaque fois et le compteur ne bougerait jamais — le
-    // banc d'essai ne le voyait pas, lui qui avance par pas de 2000 ms. On
-    // conserve le reste d'une visite a l'autre.
-    s.msChauffeReste += delta;
+    // Cumul pour le calcul d'énergie, au reste près d'une visite à l'autre :
+    // une impulsion peut ne durer que quelques millisecondes.
+    s.msChauffeReste += on;
     s.secondesChauffe += s.msChauffeReste / 1000;
     s.msChauffeReste %= 1000;
-    if (s.episodeActif) s.msChauffeEpisode += delta;
+    s.msChauffeMesure += on;
+    if (s.episodeActif) s.msChauffeEpisode += on;
   }
-  // Contrôle croisé : qui a chauffé pendant la fenêtre de chaque zone.
+  // Contrôle croisé (et apprentissage) : qui a chauffé pendant la fenêtre.
   for (uint8_t z = 0; z < NB_ZONES; z++) {
     ZoneEtat &s = zone[z];
-    if (!s.croiseOuvert) continue;
     for (uint8_t k = 0; k < NB_ZONES; k++) {
-      if (m_tapisDeZone[k] < 0) continue;
+      if (chauffe[k] == 0) continue;
+      if (m_zoneAppr == (int8_t)z && k != z) s.atMsAutre[k] += chauffe[k];
+      if (!s.croiseOuvert) continue;
       if (k == z)
-        s.croiseMsChauffe += delta;
+        s.croiseMsChauffe += chauffe[k];
       else
-        s.croiseMsAutre[k] += delta;
+        s.croiseMsAutre[k] += chauffe[k];
     }
   }
 }
@@ -1053,11 +1211,124 @@ void Controleur::verifierCroisement(uint8_t z) {
   ouvrirCroisement(z);  // rien de probant : nouvelle fenêtre
 }
 
-/*  Ordonnancement par crédits : à chaque créneau, chaque zone gagne
-    demande × durée_créneau de crédit et paie le créneau qu'elle obtient.
-    Une zone à 30 % prend donc un créneau sur trois environ, deux zones à 100 %
-    alternent, et le crédit est plafonné pour qu'une zone longtemps inactive ne
-    monopolise pas ensuite le chauffage.                                       */
+/*  Impulsions : à chaque période de PERIODE_MS, chaque zone reçoit une fenêtre
+    de chauffe proportionnelle à sa demande. Quand un seul tapis peut chauffer
+    à la fois, les fenêtres se suivent (l'ordre alterne d'une période à l'autre)
+    et, si les demandes dépassent la période, elles sont réduites : la zone en
+    apprentissage passe d'abord (une impulsion doit être entière), puis la zone
+    prioritaire compte double.                                                  */
+void Controleur::planifier(uint32_t nowMs) {
+  m_debutPeriode = nowMs;
+  m_periodeOuverte = true;
+  float part[NB_ZONES];
+  for (uint8_t z = 0; z < NB_ZONES; z++)
+    part[z] = zone[z].defaut != DEF_AUCUN ? 0.0f : borne(zone[z].demande, 0.0f, 1.0f);
+  if (m_forcee >= 0)
+    for (uint8_t z = 0; z < NB_ZONES; z++) part[z] = ((int8_t)z == m_forcee) ? 1.0f : 0.0f;
+
+  if (m_maxZones >= NB_ZONES) {
+    for (uint8_t z = 0; z < NB_ZONES; z++) {
+      m_fenDebut[z] = 0;
+      m_fenFin[z] = (uint16_t)lroundf(part[z] * (float)PERIODE_MS);
+    }
+    return;
+  }
+
+  float somme = 0.0f;
+  for (uint8_t z = 0; z < NB_ZONES; z++) somme += part[z];
+  if (somme > 1.0f) {
+    // L'alimentation ne suffit pas à tout le monde. Dans l'ordre :
+    //  1. la zone qui apprend sa plaque (ses impulsions sont des mesures) ;
+    //  2. ce qui tient chaque plaque à sa consigne (son besoin). Si même les
+    //     besoins dépassent ce qui reste, chacune en reçoit de quoi rester au
+    //     même écart sous sa consigne — la zone prioritaire à un écart moitié
+    //     moindre : aucune ne porte seule tout le manque, aucune n'est affamée ;
+    //  3. le reste au prorata de ce qui manque encore à chacune, la zone
+    //     prioritaire comptant double.
+    float accorde[NB_ZONES] = {};
+    bool fixe[NB_ZONES] = {};
+    float reste = 1.0f;
+    if (m_zoneAppr >= 0) {  // (elle demande : sans elle, la somme tiendrait)
+      accorde[m_zoneAppr] = part[m_zoneAppr];
+      fixe[m_zoneAppr] = true;
+      reste -= accorde[m_zoneAppr];
+    }
+    float besoin[NB_ZONES] = {}, coutEcart[NB_ZONES] = {};
+    for (uint8_t z = 0; z < NB_ZONES; z++) {
+      if (fixe[z]) continue;
+      besoin[z] = fminf(part[z], zone[z].regul.equilibreA(zone[z].consigneEff));
+      // part de chauffe rendue par degré d'écart accepté (deux fois moins
+      // d'écart pour la zone prioritaire)
+      coutEcart[z] = zone[z].regul.partParDegre() / ((int8_t)z == m_prioritaire ? 2.0f : 1.0f);
+    }
+    float sb = 0.0f;
+    for (uint8_t z = 0; z < NB_ZONES; z++) sb += besoin[z];
+    if (sb > reste) {
+      // Écart commun e : besoin - e x coût, la somme faisant ce qui reste ;
+      // une zone dont la part tomberait sous 0 n'en reçoit pas.
+      // (Chaque passe retire une zone, ou s'arrête.)
+      for (;;) {
+        float s = 0.0f, cd = 0.0f;
+        for (uint8_t z = 0; z < NB_ZONES; z++) {
+          if (coutEcart[z] <= 0.0f) continue;
+          s += besoin[z];
+          cd += coutEcart[z];
+        }
+        const float e = cd > 0.0f ? (s - reste) / cd : 0.0f;
+        bool retire = false;
+        for (uint8_t z = 0; z < NB_ZONES; z++) {
+          if (coutEcart[z] <= 0.0f || besoin[z] - e * coutEcart[z] >= 0.0f) continue;
+          besoin[z] = 0.0f;
+          coutEcart[z] = 0.0f;
+          retire = true;
+        }
+        if (!retire) {
+          for (uint8_t z = 0; z < NB_ZONES; z++)
+            if (coutEcart[z] > 0.0f) besoin[z] -= e * coutEcart[z];
+          break;
+        }
+      }
+    }
+    for (uint8_t z = 0; z < NB_ZONES; z++) {
+      const float pris = fminf(besoin[z], reste);
+      accorde[z] += pris;
+      reste -= pris;
+    }
+    // (Les demandes dépassent la période : il manque toujours quelque chose à
+    // quelqu'un, et la zone qui apprend a déjà tout ce qu'elle demande.)
+    if (reste > 1e-4f) {
+      float pondere = 0.0f;
+      for (uint8_t z = 0; z < NB_ZONES; z++)
+        pondere += ((int8_t)z == m_prioritaire ? 2.0f : 1.0f) * (part[z] - accorde[z]);
+      float distribue = 0.0f;
+      for (uint8_t z = 0; z < NB_ZONES; z++) {
+        const float manque = part[z] - accorde[z];
+        const float w = ((int8_t)z == m_prioritaire ? 2.0f : 1.0f) * manque;
+        const float pris = fminf(manque, reste * w / pondere);
+        accorde[z] += pris;
+        distribue += pris;
+      }
+      // ce qu'une zone n'a pas pu prendre revient aux autres
+      float surplus = reste - distribue;
+      for (uint8_t z = 0; z < NB_ZONES; z++) {
+        const float pris = fminf(fmaxf(part[z] - accorde[z], 0.0f), surplus);
+        accorde[z] += pris;
+        surplus -= pris;
+      }
+    }
+    for (uint8_t z = 0; z < NB_ZONES; z++) part[z] = accorde[z];
+  }
+  uint16_t t = 0;
+  for (uint8_t i = 0; i < NB_ZONES; i++) {
+    const uint8_t z = (uint8_t)((m_premiere + i) % NB_ZONES);
+    m_fenDebut[z] = t;
+    const long fin = lroundf((float)t + part[z] * (float)PERIODE_MS);
+    t = (uint16_t)(fin > (long)PERIODE_MS ? PERIODE_MS : fin);
+    m_fenFin[z] = t;
+  }
+  m_premiere = (uint8_t)((m_premiere + 1) % NB_ZONES);
+}
+
 void Controleur::ordonnancer(uint32_t nowMs) {
   // Maintenance : coupure temporaire avec reprise automatique à l'échéance.
   if (m_maintenanceFin != 0 && (int32_t)(nowMs - m_maintenanceFin) >= 0) {
@@ -1066,119 +1337,31 @@ void Controleur::ordonnancer(uint32_t nowMs) {
   }
 
   if (m_suspendu || m_maintenanceFin != 0) {
+    m_periodeOuverte = false;
     for (uint8_t z = 0; z < NB_ZONES; z++) {
       // Sondes manipulées pendant un arrêt (entretien, identification) : les
       // références du contrôle croisé ne valent plus rien.
       zone[z].croiseOuvert = false;
       m_tapisDeZone[z] = -1;
+      m_finAbs[z] = 0;
     }
     return;
   }
 
   // Essai de chauffe : la zone forcée chauffe seule, les autres attendent.
-  if (m_forcee >= 0) {
-    if ((int32_t)(nowMs - m_forceFin) >= 0 || zone[m_forcee].defaut != DEF_AUCUN) {
-      m_forcee = -1;
-    } else {
-      for (uint8_t z = 0; z < NB_ZONES; z++) {
-        if (z == (uint8_t)m_forcee) {
-          m_tapisDeZone[z] = TAPIS_DE_ZONE[z];
-        } else {
-          m_tapisDeZone[z] = -1;
-        }
-      }
-      return;
-    }
+  if (m_forcee >= 0 && ((int32_t)(nowMs - m_forceFin) >= 0 || zone[m_forcee].defaut != DEF_AUCUN)) {
+    m_forcee = -1;
+    m_periodeOuverte = false;  // reprise de la régulation sans attendre la fin de période
   }
 
-  // Une zone en autotune passe avant tout : son relais doit délivrer la pleine
-  // puissance quand il commute, sinon l'amplitude et la période mesurées ne
-  // décrivent plus le terrarium mais l'arbitrage entre zones.
-  int8_t prioritaire = -1;
-  for (uint8_t z = 0; z < NB_ZONES; z++)
-    if (zone[z].defaut == DEF_AUCUN && (zone[z].autotune == AT_ATTENTE || zone[z].autotune == AT_OSCILLE))
-      prioritaire = (int8_t)z;
+  if (!m_periodeOuverte || nowMs - m_debutPeriode >= PERIODE_MS) planifier(nowMs);
 
-  // Une zone qui n'a plus lieu de chauffer libère sa place immédiatement,
-  // sans attendre la fin du créneau.
+  const uint32_t dans = nowMs - m_debutPeriode;
   for (uint8_t z = 0; z < NB_ZONES; z++) {
-    if (m_tapisDeZone[z] < 0) continue;
-    if (zone[z].demande <= 0.01f || zone[z].defaut != DEF_AUCUN) m_tapisDeZone[z] = -1;
+    const bool allume = zone[z].defaut == DEF_AUCUN && dans >= m_fenDebut[z] && dans < m_fenFin[z];
+    m_tapisDeZone[z] = allume ? TAPIS_DE_ZONE[z] : (int8_t)-1;
+    m_finAbs[z] = allume ? m_debutPeriode + m_fenFin[z] : 0;
   }
-
-  bool renouveler = (nowMs - m_debutCreneau >= CRENEAU_MS);
-  // Préemption : le relais de l'autotune ne doit pas attendre la fin du créneau.
-  if (!renouveler && prioritaire >= 0 && zone[prioritaire].demande > 0.01f && m_tapisDeZone[prioritaire] < 0)
-    renouveler = true;
-  // Une place libérée pendant le créneau peut être reprise tout de suite.
-  if (!renouveler) {
-    uint8_t occupees = 0;
-    for (uint8_t z = 0; z < NB_ZONES; z++)
-      if (m_tapisDeZone[z] >= 0) occupees++;
-    if (occupees < m_maxZones)
-      for (uint8_t z = 0; z < NB_ZONES; z++)
-        if (m_tapisDeZone[z] < 0 && zone[z].defaut == DEF_AUCUN && zone[z].demande > 0.01f &&
-            zone[z].credit > 0.5f * CRENEAU_MS)
-          renouveler = true;
-  }
-  if (!renouveler) return;
-
-  // Distribution des crédits du créneau écoulé. Quand l'alimentation ne suffit
-  // pas à tout le monde et qu'une zone est prioritaire, les créneaux
-  // disponibles sont partagés au prorata de la demande, celle de la zone
-  // prioritaire comptant double : environ deux tiers / un tiers entre deux
-  // zones qui réclament tout. Sinon, chacune gagne ce qu'elle demande.
-  float somme = 0.0f, sommePonderee = 0.0f;
-  for (uint8_t z = 0; z < NB_ZONES; z++) {
-    if (zone[z].defaut != DEF_AUCUN) continue;
-    somme += zone[z].demande;
-    sommePonderee += ((int8_t)z == m_prioritaire ? 2.0f : 1.0f) * zone[z].demande;
-  }
-  const bool arbitrer = m_prioritaire >= 0 && somme > (float)m_maxZones;
-  for (uint8_t z = 0; z < NB_ZONES; z++) {
-    if (zone[z].defaut != DEF_AUCUN) {
-      zone[z].credit = 0;
-      continue;
-    }
-    const float poids = ((int8_t)z == m_prioritaire) ? 2.0f : 1.0f;
-    const float gain = arbitrer ? poids * zone[z].demande / sommePonderee * (float)m_maxZones
-                                : zone[z].demande;
-    zone[z].credit += gain * (float)CRENEAU_MS;
-    const float plafond = 1.5f * CRENEAU_MS;
-    if (zone[z].credit > plafond) zone[z].credit = plafond;
-  }
-
-  // Attribution : jusqu'à m_maxZones zones, par crédit décroissant. Avec la
-  // limite à 1, on retrouve exactement le comportement d'origine.
-  bool retenue[NB_ZONES] = { false, false };
-  uint8_t places = m_maxZones;
-
-  if (prioritaire >= 0 && zone[prioritaire].demande > 0.01f) {
-    retenue[prioritaire] = true;
-    zone[prioritaire].credit -= (float)CRENEAU_MS;
-    places--;
-  }
-  while (places > 0) {
-    int8_t gagnante = -1;
-    float meilleur = 0.5f * CRENEAU_MS;
-    for (uint8_t z = 0; z < NB_ZONES; z++) {
-      if (retenue[z] || zone[z].defaut != DEF_AUCUN || zone[z].demande <= 0.01f) continue;
-      if (zone[z].credit > meilleur) {
-        meilleur = zone[z].credit;
-        gagnante = (int8_t)z;
-      }
-    }
-    if (gagnante < 0) break;
-    retenue[gagnante] = true;
-    zone[gagnante].credit -= (float)CRENEAU_MS;
-    places--;
-  }
-
-  for (uint8_t z = 0; z < NB_ZONES; z++) {
-    if (zone[z].credit < -(float)CRENEAU_MS) zone[z].credit = -(float)CRENEAU_MS;
-    m_tapisDeZone[z] = retenue[z] ? TAPIS_DE_ZONE[z] : (int8_t)-1;
-  }
-  m_debutCreneau = nowMs;
 }
 
 void Controleur::avancer(uint32_t nowMs) {
