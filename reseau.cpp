@@ -691,6 +691,7 @@ void routeStatus() {
     j += ",\"derive\":" + String(s.deriveActive ? "true" : "false");
     j += ",\"tropChaud\":" + String(s.tropChaudActif ? "true" : "false");
     j += ",\"autotune\":" + String((s.autotune == AT_ATTENTE || s.autotune == AT_OSCILLE) ? "true" : "false");
+    j += ",\"plaque\":" + String(s.regul.modele().appris ? "true" : "false");  // 3.6 : plaque apprise
     j += ",\"defaut\":" +
          (s.defaut == DEF_AUCUN ? String("null") : "\"" + String(nomDefaut(s.defaut)) + "\"");
     j += ",\"jour\":" + String(c.consigneJour, 1) + ",\"nuit\":" + String(c.consigneNuit, 1);
@@ -2261,6 +2262,7 @@ public:
       d += ",\"autotune\":" +
            String((ctrl.zone[z].autotune == AT_ATTENTE || ctrl.zone[z].autotune == AT_OSCILLE) ? "true"
                                                                                                : "false");
+      d += ",\"plaque\":" + String(ctrl.zone[z].regul.modele().appris ? "true" : "false");
       d += ",\"derive\":" + String(ctrl.zone[z].deriveActive ? "true" : "false");
       d += ",\"tropChaud\":" + String(ctrl.zone[z].tropChaudActif ? "true" : "false");
       // Consignes de référence : sans elles, une application distante ne peut
@@ -3505,7 +3507,8 @@ void publierMqtt(bool forcer) {
     melanger((uint32_t)lroundf(s.demande * 50));
     melanger((uint32_t)lroundf(ctrl.duty(z) / 5));
     melanger((uint32_t)(chauffe ? 1 : 0) | ((uint32_t)s.defaut << 1) | ((uint32_t)s.autotune << 5) |
-             ((uint32_t)(s.deriveActive ? 1 : 0) << 8) | ((uint32_t)(s.tropChaudActif ? 1 : 0) << 9));
+             ((uint32_t)(s.deriveActive ? 1 : 0) << 8) | ((uint32_t)(s.tropChaudActif ? 1 : 0) << 9) |
+             ((uint32_t)s.regul.modele().appris << 10));
     melanger((uint32_t)lroundf(ctrl.cfg[z].consigneJour * 10) ^
              ((uint32_t)lroundf(ctrl.cfg[z].consigneNuit * 10) << 16));
     const String moment = champsMoment(z);  // consigne suivante et son heure, plage, vacances
@@ -3528,6 +3531,7 @@ void publierMqtt(bool forcer) {
     // réponse « etat » et les perdait à la publication suivante.
     j += ",\"autotune\":\"" + String((s.autotune == AT_ATTENTE || s.autotune == AT_OSCILLE) ? "1" : "0") +
          "\"";
+    j += ",\"plaque\":\"" + String(s.regul.modele().appris ? "1" : "0") + "\"";  // 3.6 : plaque apprise
     j += ",\"derive\":\"" + String(s.deriveActive ? "1" : "0") + "\"";
     j += ",\"trop_chaud\":\"" + String(s.tropChaudActif ? "1" : "0") + "\"";
     j += ",\"jour\":" + String(ctrl.cfg[z].consigneJour, 1);

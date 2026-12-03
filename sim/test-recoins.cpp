@@ -1181,6 +1181,36 @@ static void testControleurApprentissage() {
     vider(c);
   }
 
+  // Plaque oubliée (tapis ou substrat changé), d'abord en plein apprentissage :
+  // l'apprentissage s'arrête, le modèle du prototype revient, et la zone
+  // jamais apprise attend à nouveau de quoi apprendre comme un socle neuf.
+  c = Controleur();
+  preparerNeuf(c, t);
+  for (int i = 0; i < 5; i++) seconde(c, t, 24.0f, 27.9f);
+  const bool apprenait = c.zoneEnApprentissage() == 0;
+  c.oublierPlaque(0);
+  VERIFIE(apprenait && c.zoneEnApprentissage() == -1 && c.zone[0].autotune == AT_INACTIF &&
+              !c.zone[0].apprTente && !c.zone[0].regul.modele().appris &&
+              vider(c, NOTIF_AUTOTUNE, "plaque oubliee") == 1,
+          "plaque oubliee en plein apprentissage : arret, modele du prototype, reapprise ensuite");
+  {
+    ModelePlaque m;
+    modeleParDefaut(m);
+    m.gain = 0.05f;
+    m.retard = 90.0f;
+    m.appris = 1;
+    c.zone[1].regul.modele(m);
+    c.zone[1].modeleModifie = true;
+    c.zone[1].apprTente = true;
+    c.oublierPlaque(1);
+    VERIFIE(c.zone[1].regul.modele().retard == RETARD_DEFAUT && !c.zone[1].modeleModifie &&
+                !c.zone[1].apprTente && c.zone[1].msAttenteAppr == 0,
+            "plaque apprise oubliee : modele du prototype, rien a enregistrer, apprentissage a refaire");
+    for (int i = 0; i < 5; i++) seconde(c, t, 24.0f, 24.0f);
+    VERIFIE(c.zoneEnApprentissage() >= 0, "plaque oubliee, de la marge : elle se remet a apprendre");
+  }
+  vider(c);
+
   // Deux mesures au même instant : pas de division par zéro.
   c = Controleur();
   preparer(c, t);

@@ -350,6 +350,10 @@ public:
   bool lancerAutotune(uint8_t z, uint32_t nowMs, char *erreur, size_t taille);
   void arreterAutotune(uint8_t z);
   int8_t zoneEnApprentissage() const { return m_zoneAppr; }
+  // Tapis ou substrat changé : la zone reprend le modèle du prototype et
+  // réapprendra sa plaque comme un socle neuf (l'appelant efface la copie
+  // enregistrée).
+  void oublierPlaque(uint8_t z);
   // Apprendre seul la plaque d'une zone qui ne l'a jamais été, dès qu'il y a de
   // la marge (démarrage à froid, début de la montée du matin). Actif par défaut.
   void apprentissageAutomatique(bool actif) { m_apprAuto = actif; }

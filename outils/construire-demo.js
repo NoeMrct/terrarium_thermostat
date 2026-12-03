@@ -340,7 +340,7 @@ const FAUX_MQTT = `
         return rep(true, Object.assign({}, g, {
           vacancesEnCours: mo.vacances, vitesseMontee: [4, 4], raccourciActuel: mo.raccourci,
           amperes: s.alim, watts: 20, volts: 12, zonesSimultanees: zonesSimultanees(s),
-          entretienMin: 10, ecranVeilleMin: 10,
+          entretienMin: 10, ecranVeilleMin: 0,
           saisonActive: s.saison.active, saisonDelta: s.saison.delta,
           saisonDescenteJ: s.saison.descente, saisonPlateauJ: s.saison.plateau,
           saisonRemonteeJ: s.saison.remontee,

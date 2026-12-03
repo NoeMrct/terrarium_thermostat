@@ -48,7 +48,7 @@ function creerSocle(options = {}) {
     temp: 30.25 + i, consigne: 32 - i, demande: 40, duty: 33,
     chauffe: i === 0, derive: false, tropChaud: options.tropChaud === i, autotune: options.autotune === i,
     defaut: options.defaut === i ? 'SONDE' : null,
-    jour: 32 - i, nuit: 26 - i, bande: 2, ki: 0.0006, max: 40, offset: 0,
+    jour: 32 - i, nuit: 26 - i, bande: 2, ki: 0.0006, max: 40, offset: 0, plaque: options.plaqueAApprendre !== i,
     debutJour: '08:00', debutNuit: '20:00', rampe: 45,
     inefficaceMin: 20, inefficaceDelta: 0.3, deriveSeuil: 3, deriveMin: 15,
     chuteSeuil: 2, chuteSecondes: 300
@@ -57,7 +57,7 @@ function creerSocle(options = {}) {
     envois: [],
     globaux: {
       courantAlimA: 3, puissanceTapisW: 20, tensionV: 12, zonesSimultanees: 1,
-      maintenanceMin: 10, ecranVeilleMin: 10, saisonActive: false, saisonDelta: 5,
+      maintenanceMin: 10, ecranVeilleMin: 0, saisonActive: false, saisonDelta: 5,
       saisonDescenteJ: 21, saisonPlateauJ: 60, saisonRemonteeJ: 21,
       saisonDebutEpoch: 0, decalageActuel: 0, heureFiable: true,
       rapportActif: true, rapportMinutes: 1200, prixKwh: 0.2516, ledEteinte: false, ecranNuit: 0,
@@ -257,9 +257,10 @@ const dernier = (socle, chemin, methode) =>
     v('les seuils de chute sont transmis', e && /chuteSeuil=3\.5/.test(e.corps) && /chuteSecondes=600/.test(e.corps),
       e ? (e.corps.match(/chute[^&]*&?[^&]*/) || [''])[0] : '');
     v('tous les réglages de zone sont transmis',
-      e && ['nom', 'jour', 'nuit', 'bande', 'ki', 'max', 'offset', 'debutJour', 'debutNuit',
+      e && ['nom', 'jour', 'nuit', 'max', 'offset', 'debutJour', 'debutNuit',
             'rampe', 'inefficaceMin', 'inefficaceDelta', 'deriveSeuil', 'deriveMin',
             'chuteSeuil', 'chuteSecondes'].every(c => e.corps.includes(c + '=')));
+    v('ni bande ni gain intégral : la régulation apprend la plaque (3.6)', e && !/(^|&)(bande|ki)=/.test(e.corps));
   }
 
   titre('4. Réglages généraux (jusque-là réservés à la console série)');
@@ -290,13 +291,15 @@ const dernier = (socle, chemin, methode) =>
   v('retirer le jeton d\'alerte est un geste explicite',
     (dernier(s1, '/api/reseau', 'POST') || {}).corps === 'alerteJetonVide=1');
 
-  titre('6. Autotune : lancer et arrêter');
+  titre('6. Apprentissage de la plaque (commande « autotune ») : lancer et arrêter');
   {
-    const s2 = creerSocle({ autotune: 0 });
+    const s2 = creerSocle({ autotune: 0, plaqueAApprendre: 1 });
     const q = creerPage(s2);
     await attendre(900);
-    v('le bouton « Arrêter » apparaît quand un autotune tourne',
-      q.$('#sat0') && !q.$('#sat0').hidden && q.$('#at0').hidden);
+    v('une plaque pas encore apprise se dit dans sa carte', (q.html('#zones').match(/plaque à apprendre/g) || []).length === 1);
+    v('le bouton « Arrêter » apparaît quand un apprentissage tourne',
+      q.$('#sat0') && !q.$('#sat0').hidden && q.$('#at0').hidden && q.html('#zones').includes('APPRENTISSAGE'));
+    v('les boutons disent ce qu\'ils font', q.$('#at0').textContent === 'Réapprendre la plaque' && q.$('#sat0').textContent === 'Arrêter l\'apprentissage');
     v('l\'autre zone garde son bouton « Lancer »',
       q.$('#at1') && !q.$('#at1').hidden && q.$('#sat1').hidden);
     // Un autotune démarré ailleurs (console série, application) doit se voir
@@ -586,8 +589,8 @@ const dernier = (socle, chemin, methode) =>
     const q = creerPage(sP, 'http://terrarium.local/');
     await attendre(900);
     const techniques = ['#op', '#ap', '#ua', '#aj', '#uh', '#mh', '#mu', '#mt', '#tz', '#ntp', '#binaire', '#majCible', '#gA', '#gW', '#gV',
-      '#sondes', '#essai', '#fSauv', '#k0', '#I0', '#D0', '#d0', '#E0', '#C0', '#F0', '#k1', '#F1'];
-    const essentiels = ['#nom0', '#j0', '#n0', '#H0', '#N0', '#R0', '#b0', '#m0', '#o0', '#at0', '#j1', '#ssid', '#wpass', '#ssid2', '#wu', '#wp',
+      '#sondes', '#essai', '#fSauv', '#I0', '#D0', '#d0', '#E0', '#C0', '#F0', '#I1', '#F1'];
+    const essentiels = ['#nom0', '#j0', '#n0', '#H0', '#N0', '#R0', '#m0', '#o0', '#at0', '#j1', '#ssid', '#wpass', '#ssid2', '#wu', '#wp',
       '#jet', '#app', '#majAuto', '#majDebut', '#gE', '#gS', '#gP', '#gRA', '#gSo', '#gZP', '#gSA', '#jours'];
     const montres = techniques.filter(id => !cache(q, q.$(id)));
     v('propriétaire : sondes, essais, alimentation, MQTT, alertes, heure, firmware, sauvegarde cachés', !montres.length, montres.join(' ') || techniques.length + ' champs');
@@ -607,7 +610,7 @@ const dernier = (socle, chemin, methode) =>
     q.$('#j0').value = '31.5';
     await q.w.eval('envoyer(0)'); await attendre(200);
     const cfg = dernier(sP, '/api/config', 'POST');
-    v('…enregistrer une zone garde les seuils de l\'atelier', cfg && /jour=31\.5/.test(cfg.corps) && /ki=0\.0006/.test(cfg.corps) && /chuteSeuil=/.test(cfg.corps), cfg && cfg.corps.slice(0, 60));
+    v('…enregistrer une zone garde les seuils de l\'atelier', cfg && /jour=31\.5/.test(cfg.corps) && /inefficaceMin=20/.test(cfg.corps) && /chuteSeuil=/.test(cfg.corps), cfg && cfg.corps.slice(0, 60));
     q.$('#ssid').value = 'Maison 2';
     await q.w.eval('envoyerRes()'); await attendre(200);
     const res = dernier(sP, '/api/reseau', 'POST');

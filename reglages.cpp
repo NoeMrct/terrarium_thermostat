@@ -12,7 +12,7 @@ void reglagesGlobauxParDefaut(ReglagesGlobaux &g) {
   g.puissanceTapisW = 20.0f;
   g.tensionV = 12.0f;
   g.maintenanceMin = 10;
-  g.ecranVeilleMin = 10;
+  g.ecranVeilleMin = 0;  // allumé le jour ; la nuit, voir ecranNuit
   g.saisonActive = false;
   g.saisonDelta = 5.0f;
   g.saisonDescenteJ = 21;
@@ -40,6 +40,7 @@ void reglagesGlobauxParDefaut(ReglagesGlobaux &g) {
   g.hiverDecalage = 2.0f;
   g.hiverRaccourciMin = 60;
   g.saisonTransitionJ = 14;
+  g.revision = REVISION_GLOBAUX;
 }
 
 static const uint8_t JOURS_MOIS[12] = { 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
@@ -196,6 +197,10 @@ bool assainirGlobaux(ReglagesGlobaux &g) {
     g.saisonActive = false;  // cycle indatable : on ne l'applique pas
     corrige = true;
   }
+  // Mémoire d'une version antérieure : ses défauts devenus caducs, sans
+  // parler de correction — rien n'était abîmé.
+  if (g.revision < 1) g.ecranVeilleMin = 0;  // 3.6 : plus de veille de l'écran le jour
+  if (g.revision < REVISION_GLOBAUX) g.revision = REVISION_GLOBAUX;
   return corrige;
 }
 

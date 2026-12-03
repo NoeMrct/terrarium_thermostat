@@ -1,5 +1,6 @@
 #include "sauvegarde.h"
 #include "liaisons.h"
+#include "majauto.h"
 #include "protocole.h"
 #include "reseau.h"
 #include "sondes.h"
@@ -160,7 +161,11 @@ bool restaurer(const char *texte, size_t longueur, char *message, size_t taille)
     g.puissanceTapisW = o["puissanceTapisW"] | g.puissanceTapisW;
     g.tensionV = o["tensionV"] | g.tensionV;
     g.maintenanceMin = o["maintenanceMin"] | g.maintenanceMin;
-    g.ecranVeilleMin = o["ecranVeilleMin"] | g.ecranVeilleMin;
+    // Avant la 3.6, la veille de 10 min était le défaut, rarement un choix :
+    // l'écran d'un socle restauré reste allumé le jour, comme après la mise à jour.
+    const char *de = d["version"] | "";
+    if (MajAuto::comparerVersions(de, "3.6.0") >= 0)
+      g.ecranVeilleMin = o["ecranVeilleMin"] | g.ecranVeilleMin;
     g.saisonActive = o["saisonActive"] | g.saisonActive;
     g.saisonDelta = o["saisonDelta"] | g.saisonDelta;
     g.saisonDescenteJ = o["saisonDescenteJ"] | g.saisonDescenteJ;

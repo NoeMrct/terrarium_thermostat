@@ -110,11 +110,14 @@ test('zone : socle partagé en lecture seule ; chevrons d\'un écran quitté (au
 });
 
 test('réglages : l\'autotune en cours se montre et s\'arrête ; journal en anglais (deux zones à la même minute, jours plus anciens), actualisé', async () => {
-  const h = await ecran({ zones: [zone(0, { ...JOURNEE, autotune: true }), zone(1, JOURNEE)], zone: false });
+  const h = await ecran({ zones: [zone(0, { ...JOURNEE, autotune: true, plaque: false }), zone(1, { ...JOURNEE, plaque: false })], zone: false });
   h.App.panneau('reglages');
   await h.avancer(50);
   assert.ok(h.$('#detail [data-r="zo0"] [data-cmd="stop-autotune"]'));
   assert.ok(h.$('#detail [data-r="zo1"] [data-cmd="autotune"]'));
+  // Plaque pas encore apprise (3.6) : dit à côté du bouton, sauf pendant l'apprentissage.
+  assert.ok(!/pas encore apprise/.test(h.$('#detail [data-r="zo0"]').textContent), 'en cours d\'apprentissage : rien à ajouter');
+  assert.match(h.$('#detail [data-r="zo1"]').textContent, /Réapprendre la plaque Plaque pas encore apprise : elle s'apprend seule/);
   let lent = false;
   const lignes = ['2026-11-20 09:00:00 | [PERIODE] Passage en jour, consigne 32.0 C', '2026-11-20 09:00:00 | [PERIODE] Passage en jour, consigne 27.5 C',
     '2026-10-02 11:00:00 | Mise a jour validee'];

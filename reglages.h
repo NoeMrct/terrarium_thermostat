@@ -20,7 +20,7 @@ struct ReglagesGlobaux {
   float puissanceTapisW;    // puissance d'un tapis
   float tensionV;           // tension d'alimentation des tapis
   uint16_t maintenanceMin;  // durée par défaut d'une coupure d'entretien
-  uint16_t ecranVeilleMin;  // extinction de l'écran (0 = jamais)
+  uint16_t ecranVeilleMin;  // veille sans appui, le jour aussi (0 = jamais, défaut depuis la 3.6)
   // Cyclage saisonnier : descente progressive des consignes, plateau, remontée.
   bool saisonActive;
   float saisonDelta;  // abaissement total, en °C
@@ -67,7 +67,14 @@ struct ReglagesGlobaux {
   float hiverDecalage;
   uint16_t hiverRaccourciMin;
   uint8_t saisonTransitionJ;
+  // Révision des réglages, pour un défaut qui change d'une version à l'autre.
+  // 0 : mémoire d'avant la 3.6, dont la veille de l'écran (10 min) venait de
+  // l'ancien défaut : elle passe à « jamais », l'écran reste allumé le jour.
+  // Sur 4 octets : la structure grandit, et une mémoire plus ancienne le relit
+  // donc à zéro à coup sûr (un octet seul tombait dans le remplissage final).
+  uint32_t revision;
 };
+const uint32_t REVISION_GLOBAUX = 1;
 
 enum EcranNuit : uint8_t { ECRAN_NUIT_ATTENUE = 0, ECRAN_NUIT_NORMAL = 1, ECRAN_NUIT_ETEINT = 2 };
 

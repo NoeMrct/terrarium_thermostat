@@ -66,7 +66,7 @@ const App = (() => {
       notifRetabli: '{nom} — rétabli', notifRetabliCorps: '{zone} est revenue à la normale.',
       notifTropChaud: '{nom} — trop chaud', notifTropChaudCorps: '{zone} : trop chaud sans chauffer — aérer, ombrer.',
       attenteDonnees: 'en attente de données…', zoneN: 'Zone {n}', defautLib: 'DÉFAUT : {d}', cible: 'cible {v} °C',
-      demande: 'demande {v} %', chauffe: 'chauffe', derive: 'dérive', autotune: 'autotune', tropChaud: 'trop chaud',
+      demande: 'demande {v} %', chauffe: 'chauffe', derive: 'dérive', autotune: 'apprentissage', tropChaud: 'trop chaud',
       conseilSonde: 'Sonde absente ou illisible : vérifie son câble et la résistance de 4,7 kΩ. Le tapis reste coupé.',
       conseilSurchauffe: 'La coupure max a été dépassée : vérifie que la sonde est bien en place, puis lève le défaut.',
       conseilFigee: 'La mesure ne bouge plus du tout : sonde débranchée ou abîmée.',
@@ -79,7 +79,7 @@ const App = (() => {
       ongletEtat: 'État', ongletReglages: 'Réglages', ongletCourbes: 'Courbes', ongletAppareil: 'Appareil', ongletService: 'Service',
       toutVaBien: 'tout va bien', defautDans: 'défaut {d} · {z}', jourJusqua: 'jour jusqu\'à {h}', nuitJusqua: 'nuit jusqu\'à {h}',
       plageJusqua: '{p} jusqu\'à {h}', enVacances: 'en vacances',
-      cibleDeg: 'Cible {v}°', chauffePct: 'Chauffe · {p} %', attendPct: 'Attend son tour · {p} %', auRepos: 'Au repos', autotuneEnCours: 'Autoréglage en cours',
+      cibleDeg: 'Cible {v}°', chauffePct: 'Chauffe · {p} %', attendPct: 'Attend son tour · {p} %', auRepos: 'Au repos', autotuneEnCours: 'Apprend sa plaque',
       chauffeCible: 'Chauffe · cible {v}°', attendCible: 'Attend · cible {v}°', reposCible: 'Au repos · cible {v}°',
       rubTemperatures: 'Températures', rubProgrammation: 'Programmation', rubAlertes: 'Alertes', rubSecurite: 'Sécurité', rubMaj: 'Mises à jour',
       rubJournal: 'Journal', rubConso: 'Consommation', sousJournal: 'Ce qui s\'est passé, jour par jour', sousConso: 'Énergie et coût',
@@ -165,11 +165,12 @@ const App = (() => {
       soleilActif: 'Suivre le soleil', latitude: 'Latitude', longitude: 'Longitude', decalageSoleil: 'Décalage (min)',
       sectionsSocle: 'Sections du socle',
       consigneJour: 'Consigne jour (°C)', consigneNuit: 'Consigne nuit (°C)', inchange: 'inchangé', enregistrer: 'Enregistrer',
-      attentePremieresMesures: 'En attente des premières mesures du socle…', arreterAutotune: 'Arrêter l\'autotune', autotuneBtn: 'Autotune',
+      attentePremieresMesures: 'En attente des premières mesures du socle…', arreterAutotune: 'Arrêter l\'apprentissage', autotuneBtn: 'Réapprendre la plaque',
+      plaqueAApprendre: 'Plaque pas encore apprise : elle s\'apprend seule à la prochaine montée en température (quelques impulsions, ~5 min).',
       actions: 'Actions', entretienEnCours: 'Entretien en cours : chauffage coupé, reprise automatique dans {m} min.',
       entretienAide: 'L\'entretien coupe le chauffage le temps de nettoyer, puis la régulation reprend toute seule.',
       reprendre: 'Reprendre maintenant', entretien10: 'Entretien 10 min', leverDefauts: 'Lever les défauts',
-      nomZone: 'Nom de la zone', debutJour: 'Début du jour', debutNuit: 'Début de la nuit', rampe: 'Rampe (min)', bande: 'Bande (°C)',
+      nomZone: 'Nom de la zone', debutJour: 'Début du jour', debutNuit: 'Début de la nuit', rampe: 'Rampe (min)',
       coupureMax: 'Coupure max (°C)', calibration: 'Calibration (°C)',
       aideCoupure: 'La coupure max est une sécurité absolue : au-dessus, la zone se verrouille en défaut. Elle doit rester au-dessus des deux consignes. Un champ vide reste inchangé.',
       attenteReglages: 'En attente des réglages du socle…', etatZoneCourt: '{t}° · cible {c}°',
@@ -194,7 +195,7 @@ const App = (() => {
       majEtapes: { 'en validation': 'en cours de validation', validee: 'installée', 'retour arriere': 'annulée, retour à la version d\'avant', echec: 'échec' },
       actionsCmd: { consigne: 'Consigne changée', zone: 'Réglages d\'une zone changés', globaux: 'Réglages de l\'appareil changés', programme: 'Programmation changée',
         essai: 'Essai de chauffe', redemarrer: 'Redémarrage demandé', maj: 'Mise à jour demandée', vacances: 'Mode vacances', service: 'Accès du support',
-        suivi: 'Suivi rapproché', autotune: 'Réglage automatique', 'effacer-historique': 'Historique effacé', sondes: 'Sondes relues' },
+        suivi: 'Suivi rapproché', autotune: 'Apprentissage de la plaque', 'effacer-historique': 'Historique effacé', sondes: 'Sondes relues' },
       chargementReglages: 'Chargement des réglages de l\'appareil…', alimentation: 'Alimentation',
       aideAlim: 'Ce que le socle a le droit de tirer : il n\'allume jamais plus de tapis que l\'alimentation n\'en supporte.',
       courantDispo: 'Courant disponible (A)', puissanceTapis: 'Puissance d\'un tapis (W)', tension: 'Tension (V)',
@@ -292,7 +293,7 @@ const App = (() => {
       majEtape_en_validation: 'en validation', majEtape_validee: 'validée', majEtape_retour_arriere: 'retour arrière', majEtape_echec: 'échec',
       // mises à jour automatiques (F15)
       majAutoTitre: 'Mises à jour automatiques', majAutoActive: 'Installer seul les nouvelles versions, la nuit',
-      majAutoAide: 'Chaque jour, le socle regarde si une version est publiée. Il l\'installe seul dans la plage choisie, jamais pendant un défaut, un autotune, un essai, un entretien ou un accès support, et seulement si elle est signée. Il prévient avant et revient seul en arrière si elle plante.',
+      majAutoAide: 'Chaque jour, le socle regarde si une version est publiée. Il l\'installe seul dans la plage choisie, jamais pendant un défaut, un apprentissage de la plaque, un essai, un entretien ou un accès support, et seulement si elle est signée. Il prévient avant et revient seul en arrière si elle plante.',
       majPlageDe: 'De (HH:MM)', majPlageA: 'À (HH:MM)', majPlageInvalide: 'Plage : deux heures différentes, au format HH:MM.',
       majAutoDispo: 'Version {v} disponible.', majAutoSecurite: 'Correctif de sécurité.', majAutoPubliee: 'Dernière version publiée : {v}.',
       majAutoReporteeJusqua: 'Reportées jusqu\'au {d}.', majAutoVerifiee: 'Vérifié le {d}.', majAutoErreurVerif: 'Dernière vérification en échec : {m}.',
@@ -311,7 +312,7 @@ const App = (() => {
       majAutoAttente_tentee: 'Déjà tentée cette nuit, nouvel essai la nuit prochaine.',
       majAutoAttente_plage: 'Prévue la nuit, entre {de} et {a}.', majAutoAttente_hors_ligne: 'Socle hors ligne.',
       majAutoAttente_demarrage: 'Socle démarré depuis moins de 10 min.', majAutoAttente_validation: 'L\'image actuelle attend encore sa validation.',
-      majAutoAttente_defaut: 'En attente : une zone est en défaut.', majAutoAttente_autotune: 'En attente : autotune en cours.',
+      majAutoAttente_defaut: 'En attente : une zone est en défaut.', majAutoAttente_autotune: 'En attente : apprentissage de la plaque en cours.',
       majAutoAttente_essai: 'En attente : essai en cours.', majAutoAttente_entretien: 'En attente : entretien en cours.',
       majAutoAttente_support: 'En attente : accès support ouvert.', majAutoAttente_sans_manifeste: 'Ce firmware ne cherche pas de mises à jour.',
       // serveur
@@ -1025,6 +1026,7 @@ const App = (() => {
     const vrai = v => v === true || v === 1 || v === '1';
     if (z.chauffe !== undefined) n.chauffe = vrai(z.chauffe);
     if (z.autotune !== undefined) n.autotune = vrai(z.autotune);
+    if (z.plaque !== undefined) n.plaque = vrai(z.plaque);     // 3.6 : plaque apprise
     if (z.derive !== undefined) n.derive = vrai(z.derive);
     const tropChaud = z.tropChaud !== undefined ? z.tropChaud : z.trop_chaud;
     if (tropChaud !== undefined) n.tropChaud = vrai(tropChaud);
@@ -4017,17 +4019,20 @@ const App = (() => {
       + rond('data-action="panneau" data-nom="reglages"', 'i-reglages', t('avances')));
   }
 
-  // Le bouton d'autotune change avec l'état de la zone : il vit dans sa propre
-  // région, à côté d'Enregistrer, pour ne pas reconstruire le formulaire.
-  const vivantOutils = (z, i) => z.autotune
+  // Le bouton de l'apprentissage de la plaque (commande « autotune ») change avec
+  // l'état de la zone : il vit dans sa propre région, à côté d'Enregistrer, pour
+  // ne pas reconstruire le formulaire. Une plaque pas encore apprise (3.6) le dit.
+  const vivantOutils = (z, i) => (z.autotune
     ? `<button type="button" class="btn btn-danger" data-action="cmd" data-cmd="stop-autotune" data-params='{"z":${i}}'>${t('arreterAutotune')}</button>`
-    : `<button type="button" class="btn btn-secondaire" data-action="cmd" data-cmd="autotune" data-params='{"z":${i}}'>${icone('i-cible')}${t('autotuneBtn')}</button>`;
+    : `<button type="button" class="btn btn-secondaire" data-action="cmd" data-cmd="autotune" data-params='{"z":${i}}'>${icone('i-cible')}${t('autotuneBtn')}</button>`)
+    + (z.plaque === false && !z.autotune ? ` <span class="aide">${t('plaqueAApprendre')}</span>` : '');
 
   // --- Réglages d'une zone, répartis en trois feuilles : températures,
   // programmation, sécurité. Le même formulaire « zone-complet » n'envoie que
   // les champs présents.
   const CHAMPS_ZONE = {
-    temperatures: [['j', 'consigneJour', 'jour'], ['n', 'consigneNuit', 'nuit'], ['b', 'bande', 'bande'], ['o', 'calibration', 'offset']],
+    // (Plus de bande proportionnelle depuis la 3.6 : la régulation apprend la plaque.)
+    temperatures: [['j', 'consigneJour', 'jour'], ['n', 'consigneNuit', 'nuit'], ['o', 'calibration', 'offset']],
     programme: [['H', 'debutJour', 'debutJour', 1], ['K', 'debutNuit', 'debutNuit', 1], ['R', 'rampe', 'rampe', 2]],
     securite: [['m', 'coupureMax', 'max']]
   };
@@ -6164,7 +6169,7 @@ const App = (() => {
       const params = { z: i };
       const nom = /** @type {HTMLInputElement|null} */ (doc.getElementById('N' + i));
       if (nom && nom.value.trim()) params.nom = nom.value.trim();
-      const champs = { j: 'jour', n: 'nuit', R: 'rampe', b: 'bande', m: 'max', o: 'offset' };
+      const champs = { j: 'jour', n: 'nuit', R: 'rampe', m: 'max', o: 'offset' };
       for (const [id, cle] of Object.entries(champs)) {
         const v = champNombre(id + i);
         if (v !== undefined) params[cle] = cle === 'rampe' ? Math.round(v) : v;

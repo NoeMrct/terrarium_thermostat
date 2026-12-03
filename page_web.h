@@ -204,11 +204,11 @@ async function maj(){
   (S.sante&&S.sante.service?`<span class="pill warn">support connecté</span>`:'')+
   `<span class="pill">v${esc(S.version||'?')}</span>`+(TECH?'<span class="pill warn">mode technique</span>':'');
  document.getElementById('zones').innerHTML=S.zones.map((z,i)=>
-  `<div class="card"><div class="zone${i?' z2':''}">${esc(z.nom)}${z.autotune?' · AUTOTUNE':''}</div>
+  `<div class="card"><div class="zone${i?' z2':''}">${esc(z.nom)}${z.autotune?' · APPRENTISSAGE':''}</div>
    <div class="big">${z.defaut?'—':fr(z.temp)+'°'}</div>
    ${z.defaut?`<div class="bad">DÉFAUT : ${esc(z.defaut)}</div><button onclick="post('/api/reset')">Lever</button>`
     :`<div class="et${z.chauffe?' ch':''}${i?' z2':''}">${z.chauffe?'CHAUFFE':'Au repos'} · cible ${fr(z.consigne)}°</div>
-      <div class="g">demande ${z.demande} % · charge ${z.duty} %${z.derive?' · <span class="warn">dérive</span>':''}${z.tropChaud?' · <span class="warn">trop chaud</span>':''}</div>`}
+      <div class="g">demande ${z.demande} % · charge ${z.duty} %${z.derive?' · <span class="warn">dérive</span>':''}${z.tropChaud?' · <span class="warn">trop chaud</span>':''}${z.plaque===false&&!z.autotune?' · plaque à apprendre':''}</div>`}
    </div>`).join('');
  durees(S.histHeures||24);
  // L'OTA ouverte est le defaut de configuration le plus couteux : n'importe qui
@@ -231,7 +231,7 @@ async function maj(){
   av.map(t=>`<div class="avert">${t}</div>`).join('');
  if(!document.getElementById('j0'))formulaires();
  // Les formulaires ne sont construits qu'une fois — les reconstruire effacerait
- // une saisie en cours. Seul l'etat des boutons d'autotune est rafraichi ici.
+ // une saisie en cours. Seul l'etat des boutons d'apprentissage est rafraichi ici.
  S.zones.forEach((z,i)=>{
   const a=document.getElementById('at'+i),b=document.getElementById('sat'+i);
   if(a&&b){a.hidden=!!z.autotune;b.hidden=!z.autotune;}});
@@ -246,8 +246,6 @@ function formulaires(){
    <div><label>Début jour</label><input id="H${i}" value="${z.debutJour}"></div>
    <div><label>Début nuit</label><input id="N${i}" value="${z.debutNuit}"></div>
    <div><label>Rampe (min)</label><input id="R${i}" value="${z.rampe}"></div>
-   <div><label>Bande °C</label><input id="b${i}" value="${z.bande}"></div>
-   <div class="t"><label>Gain intégral</label><input id="k${i}" value="${z.ki}"></div>
    <div><label>Coupure max °C</label><input id="m${i}" value="${z.max}"></div>
    <div><label>Calibration °C</label><input id="o${i}" value="${z.offset}"></div>
    <div class="t"><label>Sans effet (min)</label><input id="I${i}" value="${z.inefficaceMin}"></div>
@@ -258,8 +256,10 @@ function formulaires(){
    <div class="t"><label>Fenêtre chute (s)</label><input id="F${i}" value="${z.chuteSecondes}"></div>
    </div>
    <button onclick="envoyer(${i})">Enregistrer</button>
-   <button class="s" id="at${i}" onclick="post('/api/autotune?z=${i}')">Lancer l'autotune</button>
-   <button class="danger" id="sat${i}" hidden onclick="supprimer('/api/autotune?z=${i}')">Arrêter l'autotune</button></div>`).join('')
+   <button class="s" id="at${i}" onclick="post('/api/autotune?z=${i}')">Réapprendre la plaque</button>
+   <button class="danger" id="sat${i}" hidden onclick="supprimer('/api/autotune?z=${i}')">Arrêter l'apprentissage</button>
+   <div class="g">La régulation apprend seule la plaque (vitesse de chauffe, retard de la sonde) à la première
+    montée en température. À refaire après un changement de tapis ou de substrat.</div></div>`).join('')
   +`<div class="card t"><h3 style="margin-top:0">Sondes</h3>
     <div class="g">Chaque zone suit l'adresse de sa sonde. Pour savoir laquelle est laquelle : « Identifier »,
      puis serrer la sonde voulue dans la main.</div><div id="sondes">…</div>
@@ -283,7 +283,7 @@ function formulaires(){
     <h3>Confort</h3>
     <div class="row">
      <div><label>Entretien par défaut (min)</label><input id="gE"></div>
-     <div><label>Veille écran (min, 0 = jamais)</label><input id="gS"></div>
+     <div><label>Veille écran le jour (min, 0 = jamais)</label><input id="gS"></div>
      <div><label>Écran la nuit</label><select id="gEN"><option value="0">atténué</option><option value="1">normal</option><option value="2">éteint</option></select></div>
      <div><label>LED de la carte</label><select id="gL"><option value="0">allumée</option><option value="1">éteinte</option></select></div>
     </div>
@@ -383,7 +383,7 @@ function formulaires(){
    <button onclick="majDistante()">Télécharger et installer</button></div>
    <div class="card"><h3 style="margin-top:0">Mises à jour automatiques</h3>
    <div class="g">Chaque jour, le socle regarde si une version est publiée. Il l'installe seul la nuit,
-   dans la plage choisie, jamais pendant un défaut, un autotune, un essai, un entretien ou un accès
+   dans la plage choisie, jamais pendant un défaut, un apprentissage de la plaque, un essai, un entretien ou un accès
    support, et seulement si elle est signée. Il prévient avant (alerte) et revient seul en arrière
    si elle plante.</div>
    <div class="g" id="majAutoEtat">…</div>
@@ -479,7 +479,7 @@ const ATTENTES={'a-jour':'à jour','a-verifier':'pas encore vérifié depuis le 
  'pause':'déploiement suspendu par le mainteneur','deploiement':'déploiement progressif : pas encore le tour de ce socle',
  'tentee':'déjà tentée cette nuit','plage':'prévue la nuit, dans la plage','hors-ligne':'hors ligne',
  'demarrage':'socle démarré depuis moins de 10 min','validation':'l\'image actuelle attend sa validation',
- 'defaut':'en attente : une zone est en défaut','autotune':'en attente : autotune en cours','essai':'en attente : essai en cours',
+ 'defaut':'en attente : une zone est en défaut','autotune':'en attente : apprentissage de la plaque en cours','essai':'en attente : essai en cours',
  'entretien':'en attente : entretien en cours','support':'en attente : accès support ouvert','sans-manifeste':'aucun manifeste compilé'};
 async function chargeMajAuto(){
  const m=await J('/api/majauto');if(!m)return;
@@ -575,7 +575,7 @@ async function restaurer(){
 async function lier(rom,z){const r=await F('/api/sondes?rom='+rom+'&z='+z,{method:'POST',headers:H});alert(await r.text());scan();}
 async function envoyer(i){
  const v=id=>encodeURIComponent(document.getElementById(id+i).value);
- const q=`z=${i}&nom=${v('nom')}&jour=${v('j')}&nuit=${v('n')}&bande=${v('b')}&ki=${v('k')}&max=${v('m')}`+
+ const q=`z=${i}&nom=${v('nom')}&jour=${v('j')}&nuit=${v('n')}&max=${v('m')}`+
    `&offset=${v('o')}&debutJour=${v('H')}&debutNuit=${v('N')}&rampe=${v('R')}&inefficaceMin=${v('I')}`+
    `&inefficaceDelta=${v('D')}&deriveSeuil=${v('d')}&deriveMin=${v('E')}`+
    `&chuteSeuil=${v('C')}&chuteSecondes=${v('F')}`;

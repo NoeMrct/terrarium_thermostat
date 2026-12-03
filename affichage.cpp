@@ -15,8 +15,23 @@ namespace {
 Adafruit_SSD1306 ecran(OLED_L, OLED_H, &Wire, -1);
 bool g_present = false;
 bool g_allume = true;
-bool g_attenue = false;
 uint32_t g_derniereActivite = 0;
+
+// L'écran reste allumé le jour : ces dalles marquent quand la même image
+// reste au même endroit à pleine luminosité. Deux parades : la luminosité
+// baisse une minute après le dernier appui (pleine pendant une alerte), et
+// tout le dessin glisse d'un pixel toutes les trois minutes sur un circuit
+// de six positions — un trait d'un pixel s'use ainsi sur six.
+const uint8_t CONTRASTE_PLEIN = 0xCF;  // celui de la bibliothèque à l'allumage
+const uint8_t CONTRASTE_REPOS = 0x50;
+const uint8_t CONTRASTE_NUIT = 0x00;  // la nuit, en mode atténué
+uint8_t g_contraste = CONTRASTE_PLEIN;
+const uint32_t ACTIVITE_MS = 60000;
+const uint32_t GLISSE_MS = 180000;
+const uint8_t GLISSE[][2] = { { 0, 0 }, { 1, 0 }, { 2, 0 }, { 2, 1 }, { 1, 1 }, { 0, 1 } };
+const uint8_t NB_GLISSE = sizeof GLISSE / sizeof GLISSE[0];
+uint8_t g_glisse = 0;
+uint32_t g_glisseDepuis = 0;
 
 // Écran d'appairage : mémorisé, puis redessiné par rafraichir() jusqu'à
 // l'échéance. L'ancienne version tournait sur place pendant 15 à 20 secondes,
@@ -71,6 +86,33 @@ int prochaineTransition() {
 bool cestLaNuit() { return heureFiable() && ctrl.periodeJour(0) == 0; }
 
 bool echu(uint32_t fin) { return fin == 0 || (int32_t)(millis() - fin) >= 0; }
+
+// Envoie l'image dessinée, décalée de la position du moment : vers la droite
+// de 0 à 2 pixels, vers le bas de 0 ou 1 (le tampon est rangé en pages de
+// 8 lignes, un octet par colonne, bit de poids faible en haut).
+void montrer() {
+  const uint32_t maintenant = millis();
+  if (g_glisseDepuis == 0 || maintenant - g_glisseDepuis >= GLISSE_MS) {
+    if (g_glisseDepuis != 0) g_glisse = (uint8_t)((g_glisse + 1) % NB_GLISSE);
+    g_glisseDepuis = maintenant ? maintenant : 1;
+  }
+  const uint8_t dx = GLISSE[g_glisse][0], dy = GLISSE[g_glisse][1];
+  uint8_t *b = ecran.getBuffer();
+  const int pages = (OLED_H + 7) / 8;
+  if (b && dx)
+    for (int p = 0; p < pages; p++) {
+      uint8_t *ligne = b + p * OLED_L;
+      memmove(ligne + dx, ligne, OLED_L - dx);
+      memset(ligne, 0, dx);
+    }
+  if (b && dy)
+    for (int x = 0; x < OLED_L; x++)
+      for (int p = pages - 1; p >= 0; p--) {
+        const uint8_t dessus = p > 0 ? b[(p - 1) * OLED_L + x] : 0;
+        b[p * OLED_L + x] = (uint8_t)((b[p * OLED_L + x] << dy) | (dessus >> (8 - dy)));
+      }
+  ecran.display();
+}
 
 void entete(const char *titre) {
   ecran.clearDisplay();
@@ -424,7 +466,7 @@ void rafraichir() {
         ecran.setCursor(gauche, 28 + l * 9);
         for (uint8_t k = 0; k < 6; k++) ecran.print(g_jetonAffiche[l * 6 + k]);
       }
-      ecran.display();
+      montrer();
       return;
     }
   }
@@ -447,7 +489,7 @@ void rafraichir() {
     ecran.setTextSize(1);
     ecran.setCursor(0, 54);
     ecran.print(F("Etiquette, puis 12V"));
-    ecran.display();
+    montrer();
     return;
   }
 
@@ -459,25 +501,31 @@ void rafraichir() {
   const bool essai = Sondes::zoneEnIdentification() >= 0 || Essai::zoneEnCours() >= 0;
   if (alerte || essai) reveiller();
 
-  // La nuit : écran atténué (défaut), normal ou éteint selon le réglage. Un
-  // appui sur BOOT ou un défaut le rallume quand même.
+  // Le jour, l'écran reste allumé (sauf veille réglée exprès, 0 par
+  // défaut). La nuit : atténué (défaut), normal ou éteint une minute après le
+  // dernier appui, selon le réglage ; il se rallume seul au matin. Un appui
+  // sur BOOT ou un défaut le rallume quand même.
   const ReglagesGlobaux &g = Stockage::globaux();
   const bool nuit = cestLaNuit();
-  const bool attenuer = nuit && g.ecranNuit == ECRAN_NUIT_ATTENUE;
-  if (attenuer != g_attenue) {
-    g_attenue = attenuer;
-    ecran.dim(attenuer);
-  }
-  // Ces dalles marquent quand elles affichent la même image en permanence.
-  const uint16_t veille = g.ecranVeilleMin;
-  const bool eteindreNuit = nuit && g.ecranNuit == ECRAN_NUIT_ETEINT &&
-                            maintenant - g_derniereActivite > 60000UL;
-  if (g_allume && !alerte && !essai &&
-      ((veille > 0 && maintenant - g_derniereActivite > (uint32_t)veille * 60000UL) || eteindreNuit)) {
-    g_allume = false;
-    ecran.ssd1306_command(SSD1306_DISPLAYOFF);
+  const uint32_t calme = maintenant - g_derniereActivite;
+  const bool veille = g.ecranVeilleMin > 0 && calme > (uint32_t)g.ecranVeilleMin * 60000UL;
+  const bool eteindreNuit = nuit && g.ecranNuit == ECRAN_NUIT_ETEINT && calme > ACTIVITE_MS;
+  const bool eteindre = !alerte && !essai && (veille || eteindreNuit);
+  if (eteindre == g_allume) {
+    g_allume = !eteindre;
+    ecran.ssd1306_command(g_allume ? SSD1306_DISPLAYON : SSD1306_DISPLAYOFF);
   }
   if (!g_allume) return;
+  uint8_t contraste = CONTRASTE_PLEIN;
+  if (nuit && g.ecranNuit == ECRAN_NUIT_ATTENUE)
+    contraste = CONTRASTE_NUIT;
+  else if (!alerte && !essai && calme > ACTIVITE_MS)
+    contraste = CONTRASTE_REPOS;
+  if (contraste != g_contraste) {
+    g_contraste = contraste;
+    ecran.ssd1306_command(SSD1306_SETCONTRAST);
+    ecran.ssd1306_command(contraste);
+  }
 
   if (!echu(g_avisFin)) {
     entete("");
@@ -485,13 +533,13 @@ void rafraichir() {
     ecran.print(g_avis1);
     ecran.setCursor(0, 34);
     ecran.print(g_avis2);
-    ecran.display();
+    montrer();
     return;
   }
   g_avisFin = 0;
 
   if (ecranEssai()) {
-    ecran.display();
+    montrer();
     return;
   }
 
@@ -505,7 +553,7 @@ void rafraichir() {
       pageSondes();
     else
       pageSysteme();
-    ecran.display();
+    montrer();
     return;
   }
 
@@ -570,7 +618,7 @@ void rafraichir() {
     ecran.setCursor(16, 56);
     ecran.print(F("Support connecte"));
     ecran.setTextColor(SSD1306_WHITE);
-    ecran.display();
+    montrer();
     return;
   }
   ecran.setCursor(0, 56);
@@ -582,7 +630,7 @@ void rafraichir() {
   if (p >= 0 && 6 + 7 + etat.length() <= 21) ecran.printf(" >%dh%02d", p / 60, p % 60);
   ecran.print(' ');
   ecran.print(etat);
-  ecran.display();
+  montrer();
 }
 
 }  // namespace Affichage

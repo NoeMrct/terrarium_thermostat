@@ -66,7 +66,11 @@
         },
         "autotune": {
           "$ref": "#/$defs/drapeau",
-          "description": "Autotune en cours (firmware 3.5, facultatif)."
+          "description": "Apprentissage de la plaque en cours (commande historique « autotune », firmware 3.5, facultatif)."
+        },
+        "plaque": {
+          "$ref": "#/$defs/drapeau",
+          "description": "Plaque apprise par la régulation (firmware 3.6, facultatif) ; « 0 » : elle s'apprendra à la prochaine montée en température."
         },
         "derive": {
           "$ref": "#/$defs/drapeau",
@@ -451,6 +455,10 @@
         },
         "autotune": {
           "type": "boolean"
+        },
+        "plaque": {
+          "type": "boolean",
+          "description": "Plaque apprise par la régulation (firmware 3.6, facultatif)."
         },
         "derive": {
           "type": "boolean"

@@ -38,7 +38,7 @@ const socle = {
   entretienFin: 0,
   globaux: {
     courantAlimA: 3, puissanceTapisW: 20, tensionV: 12,
-    maintenanceMin: 10, ecranVeilleMin: 10,
+    maintenanceMin: 10, ecranVeilleMin: 0,
     saisonActive: false, saisonDelta: 5,
     saisonDescenteJ: 21, saisonPlateauJ: 60, saisonRemonteeJ: 21, saisonDebutEpoch: 0,
     rapportActif: false, rapportMinutes: 1200, prixKwh: 0, ledEteinte: false, ecranNuit: 0,
@@ -69,12 +69,12 @@ const socle = {
       offset: 0, debutJour: 480, debutNuit: 1200, rampe: 45,
       ki: 0.0006, deriveSeuil: 3, deriveMinutes: 15,
       inefficaceMinutes: 20, inefficaceDelta: 0.3, chuteSeuil: 2, chuteSecondes: 300,
-      temp: 24, defaut: null, demande: 0, chauffe: false, autotune: false },
+      temp: 24, defaut: null, demande: 0, chauffe: false, autotune: false, plaque: true },
     { nom: 'Zone 2', consigneJour: 28, consigneNuit: 24, bande: 2, tempMax: 40,
       offset: 0, debutJour: 480, debutNuit: 1200, rampe: 45,
       ki: 0.0006, deriveSeuil: 3, deriveMinutes: 15,
       inefficaceMinutes: 20, inefficaceDelta: 0.3, chuteSeuil: 2, chuteSecondes: 300,
-      temp: 22, defaut: null, demande: 0, chauffe: false, autotune: false }
+      temp: 22, defaut: null, demande: 0, chauffe: false, autotune: false, plaque: true }
   ]
 };
 
@@ -325,7 +325,7 @@ function publier() {
       chauffe: z.chauffe ? '1' : '0',
       defaut: z.defaut ? '1' : '0',
       defaut_libelle: z.defaut || 'OK',
-      autotune: z.autotune ? '1' : '0',
+      autotune: z.autotune ? '1' : '0', plaque: z.plaque ? '1' : '0',
       derive: '0',
       trop_chaud: '0',
       jour: z.consigneJour,
@@ -425,7 +425,7 @@ client.on('message', (sujet, charge) => {
         zones: socle.zones.map((z, i) => ({
           nom: z.nom, temp: +z.temp.toFixed(2), consigne: +consigne(z).toFixed(2),
           demande: Math.round(z.demande * 100), charge: Math.round(z.demande * 100),
-          chauffe: z.chauffe, autotune: z.autotune, derive: false, defaut: z.defaut,
+          chauffe: z.chauffe, autotune: z.autotune, plaque: z.plaque, derive: false, defaut: z.defaut,
           jour: z.consigneJour, nuit: z.consigneNuit, bande: z.bande, max: z.tempMax,
           offset: z.offset, rampe: z.rampe, debutJour: z.debutJour, debutNuit: z.debutNuit,
           ...P.champsEtat(socle.programme, socle.zones, i, mo, mo.vacances)
@@ -640,7 +640,7 @@ client.on('message', (sujet, charge) => {
       if (!(i >= 0 && i < socle.zones.length)) return repondre(d.req, false, { erreur: 'zone invalide' });
       if (socle.zones[i].defaut) return repondre(d.req, false, { erreur: 'Zone en defaut' });
       socle.zones[i].autotune = true;
-      setTimeout(() => { socle.zones[i].autotune = false; }, 30000);
+      setTimeout(() => { socle.zones[i].autotune = false; socle.zones[i].plaque = true; }, 30000);   // plaque apprise
       return repondre(d.req, true, {});
     }
 

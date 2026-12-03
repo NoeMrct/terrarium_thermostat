@@ -236,9 +236,8 @@ void appliquer(uint8_t z, const ReglagesZone &n) {
   ctrl.cfg[z] = n;
   Stockage::sauverZone(z, n);
   const ReglagesZone &c = ctrl.cfg[z];
-  Serial.printf("%s : jour %.1f  nuit %.1f  %s->%s  bande %.2f  ki %.5f  max %.1f  offset %+.2f\n", c.nom,
-                c.consigneJour, c.consigneNuit, hhmm(c.debutJour).c_str(), hhmm(c.debutNuit).c_str(), c.bande,
-                c.ki, c.tempMax, c.offset);
+  Serial.printf("%s : jour %.1f  nuit %.1f  %s->%s  max %.1f  offset %+.2f\n", c.nom, c.consigneJour,
+                c.consigneNuit, hhmm(c.debutJour).c_str(), hhmm(c.debutNuit).c_str(), c.tempMax, c.offset);
 }
 
 void traiter(String cmd) {
@@ -682,8 +681,8 @@ void traiter(String cmd) {
     ReglagesGlobaux g = Stockage::globaux();
     g.ecranVeilleMin = (uint16_t)j[1].toInt();
     if (!appliquerGlobaux(g)) return;
-    Serial.printf("Veille de l'ecran : %u min%s\n", g.ecranVeilleMin,
-                  g.ecranVeilleMin == 0 ? " (jamais)" : "");
+    Serial.printf("Veille de l'ecran : %u min%s ; la nuit, voir `ecran nuit`\n", g.ecranVeilleMin,
+                  g.ecranVeilleMin == 0 ? " (jamais, allume le jour)" : " sans appui, le jour aussi");
     return;
   }
   if (v == "redemarrer") {
@@ -822,17 +821,38 @@ void traiter(String cmd) {
   const uint8_t z = (uint8_t)(numZ - 1);
   ReglagesZone c = ctrl.cfg[z];
 
-  if (v == "autotune") {
+  // « autotune » : nom historique, gardé pour les habitudes et les scripts.
+  if ((v == "apprendre" || v == "autotune") && !(n >= 3 && j[2] == "stop")) {
     char err[80] = "";
     if (ctrl.lancerAutotune(z, millis(), err, sizeof err))
-      Serial.println(F("Autotune lance : la zone va osciller volontairement pendant ~1 h."));
+      Serial.println(
+          F("Apprentissage de la plaque lance : quelques impulsions de chauffe (~5 min), apres un "
+            "refroidissement si la zone est trop pres de sa consigne."));
     else
       Serial.printf("Refuse : %s\n", err);
     return;
   }
-  if (v == "stop-autotune") {
+  if (v == "apprendre" || v == "autotune" || v == "stop-autotune") {
     ctrl.arreterAutotune(z);
-    Serial.println(F("Autotune arrete."));
+    Serial.println(F("Apprentissage arrete."));
+    return;
+  }
+  if (v == "plaque") {
+    if (n >= 3 && j[2] == "oublier") {
+      ctrl.oublierPlaque(z);
+      Stockage::oublierModele(z);
+      journal("Plaque de %s oubliee depuis la console", ctrl.cfg[z].nom);
+      Serial.println(F("Plaque oubliee : elle sera reapprise a la prochaine montee en temperature."));
+      return;
+    }
+    const ZoneEtat &s = ctrl.zone[z];
+    const ModelePlaque &m = s.regul.modele();
+    Serial.printf(
+        "%s : plaque %s, %.1f C/min a pleine puissance, sonde en retard de %.0f s ;\n"
+        "  la consigne se tient avec %.0f %% de chauffe ; plaque estimee %.2f C, visee %.2f C%s\n",
+        ctrl.cfg[z].nom, m.appris ? "apprise" : "du prototype (pas encore apprise)", (double)(m.gain * 60.0f),
+        (double)m.retard, (double)(s.biais * 100.0f), (double)s.plaque, (double)s.reference,
+        (s.autotune == AT_ATTENTE || s.autotune == AT_OSCILLE) ? " [apprentissage en cours]" : "");
     return;
   }
 
@@ -855,11 +875,10 @@ void traiter(String cmd) {
     c.consigneJour = val;
   else if (v == "nuit")
     c.consigneNuit = val;
-  else if (v == "bande")
-    c.bande = val;
-  else if (v == "ki")
-    c.ki = val;
-  else if (v == "max")
+  else if (v == "bande" || v == "ki") {
+    Serial.println(F("Sans effet depuis la 3.6 : la regulation apprend la plaque elle-meme (`plaque <z>`)."));
+    return;
+  } else if (v == "max")
     c.tempMax = val;
   else if (v == "offset")
     c.offset = val;
@@ -896,55 +915,54 @@ void traiter(String cmd) {
 namespace Console {
 
 void aide() {
-  Serial.println(
-      F("\nCommandes (z = numero de zone) :\n"
-        "  status | stats | version | sante | scan | journal | reseau | jours [n] | help\n"
-        "  appairage                  QR et code d'appairage sur l'ecran (60 s)\n"
-        "  maj [version|url] [forcer] mise a jour tiree depuis GitHub (ou etat de la derniere)\n"
-        "  maj auto|plage|reporter|verifier  mises a jour automatiques (la nuit, signees)\n"
-        "  test usine [oui]           auto-test ecran, sondes, memoire, WiFi ; `oui` = MOSFET aussi\n"
-        "  suivi [<s> [jours]|off]    suivi rapproche : releve complet, journal et alertes sur MQTT\n"
-        "  coredump [effacer]         resume du dernier plantage, ou effacement\n"
-        "  plantages [effacer]        les cinq derniers plantages (heure, etape, cause)\n"
-        "  entretien [min]            coupure temporaire, reprise automatique\n"
-        "  entretien-defaut <min>     duree proposee par defaut\n"
-        "  alim <amperes> [watts] [volts]  puissance disponible -> zones simultanees\n"
-        "  saison <degC> <jDescente> [jPlateau] [jRemontee] | saison off\n"
-        "  plages                     plages horaires, prechauffage, vacances, hiver\n"
-        "  ecran <minutes>            veille de l'afficheur (0 = jamais)\n"
-        "  ecran nuit <attenue|normal|eteint>  l'afficheur la nuit\n"
-        "  led <on|off>               LED d'etat de la carte\n"
-        "  rapport [HH:MM|off|envoyer] rapport quotidien (sans argument : l'afficher)\n"
-        "  prix <EUR par kWh|off>     cout de la chauffe\n"
-        "  soleil <lat> <lon> [min] | soleil off   jour et nuit cales sur le soleil\n"
-        "  priorite <z|off>           zone servie en priorite si l'alimentation manque\n"
-        "  nom <z> <texte>            renommer la zone\n"
-        "  jour <z> <degC>            consigne de jour\n"
-        "  nuit <z> <degC>            consigne de nuit\n"
-        "  heures <z> <HH:MM> <HH:MM> debut de jour, debut de nuit\n"
-        "  rampe <z> <min>            duree de transition jour/nuit\n"
-        "  bande <z> <degC>           bande proportionnelle\n"
-        "  ki <z> <valeur>            gain integral (par seconde et par degC)\n"
-        "  max <z> <degC>             seuil de coupure absolue\n"
-        "  offset <z> <degC>          calibration de la sonde\n"
-        "  derive <z> <degC> [min]    seuil et delai d'alerte de derive\n"
-        "  sanseffet <z> <min> [degC] detection de chauffe sans effet\n"
-        "  chute <z> <degC> [s]       chute brutale : seuil et fenetre d'observation\n"
-        "  autotune <z> | stop-autotune <z>\n"
-        "  lier <index> <z>           associer une sonde du bus a une zone\n"
-        "  identifier <z> | stop      lier la sonde que l'on chauffe dans la main\n"
-        "  essai <z> [banc] | stop    essai de chauffe (verdict) ; banc : atelier, sans l'heure\n"
-        "  calibrer                   sondes cote a cote : aligner sur la zone 1\n"
-        "  wifi <ssid> [mdp] | off    essaie le reseau et l'enregistre s'il repond ; off = l'oublier\n"
-        "  wifi2 <ssid> [mdp] | off   reseau de secours, essaye en alternance\n"
-        "  motdepasse web <mdp> [user] | motdepasse ota <mdp> | motdepasse ap <mdp>\n"
-        "  url alertes <url> | url heartbeat <url>\n"
-        "  url jeton <secret|off>     jeton envoye avec les alertes (Bearer)\n"
-        "  mqtt <hote|off> [port] [user] [mdp] [tls] | mqtt tls <on|off>\n"
-        "  jeton [nouveau]            code d'appairage de cet appareil\n"
-        "  reset                      lever les defauts verrouilles\n"
-        "  off                        tout couper et verrouiller\n"
-        "  effacer-historique | redemarrer\n"));
+  Serial.println(F(
+      "\nCommandes (z = numero de zone) :\n"
+      "  status | stats | version | sante | scan | journal | reseau | jours [n] | help\n"
+      "  appairage                  QR et code d'appairage sur l'ecran (60 s)\n"
+      "  maj [version|url] [forcer] mise a jour tiree depuis GitHub (ou etat de la derniere)\n"
+      "  maj auto|plage|reporter|verifier  mises a jour automatiques (la nuit, signees)\n"
+      "  test usine [oui]           auto-test ecran, sondes, memoire, WiFi ; `oui` = MOSFET aussi\n"
+      "  suivi [<s> [jours]|off]    suivi rapproche : releve complet, journal et alertes sur MQTT\n"
+      "  coredump [effacer]         resume du dernier plantage, ou effacement\n"
+      "  plantages [effacer]        les cinq derniers plantages (heure, etape, cause)\n"
+      "  entretien [min]            coupure temporaire, reprise automatique\n"
+      "  entretien-defaut <min>     duree proposee par defaut\n"
+      "  alim <amperes> [watts] [volts]  puissance disponible -> zones simultanees\n"
+      "  saison <degC> <jDescente> [jPlateau] [jRemontee] | saison off\n"
+      "  plages                     plages horaires, prechauffage, vacances, hiver\n"
+      "  ecran <minutes>            veille sans appui, le jour aussi (0 = jamais, defaut)\n"
+      "  ecran nuit <attenue|normal|eteint>  l'afficheur la nuit\n"
+      "  led <on|off>               LED d'etat de la carte\n"
+      "  rapport [HH:MM|off|envoyer] rapport quotidien (sans argument : l'afficher)\n"
+      "  prix <EUR par kWh|off>     cout de la chauffe\n"
+      "  soleil <lat> <lon> [min] | soleil off   jour et nuit cales sur le soleil\n"
+      "  priorite <z|off>           zone servie en priorite si l'alimentation manque\n"
+      "  nom <z> <texte>            renommer la zone\n"
+      "  jour <z> <degC>            consigne de jour\n"
+      "  nuit <z> <degC>            consigne de nuit\n"
+      "  heures <z> <HH:MM> <HH:MM> debut de jour, debut de nuit\n"
+      "  rampe <z> <min>            duree de transition jour/nuit\n"
+      "  max <z> <degC>             seuil de coupure absolue\n"
+      "  offset <z> <degC>          calibration de la sonde\n"
+      "  derive <z> <degC> [min]    seuil et delai d'alerte de derive\n"
+      "  sanseffet <z> <min> [degC] detection de chauffe sans effet\n"
+      "  chute <z> <degC> [s]       chute brutale : seuil et fenetre d'observation\n"
+      "  plaque <z> [oublier]       plaque apprise (chauffe, retard de la sonde) ; oublier = la reapprendre\n"
+      "  apprendre <z> [stop]       reapprendre la plaque maintenant (~5 min d'impulsions)\n"
+      "  lier <index> <z>           associer une sonde du bus a une zone\n"
+      "  identifier <z> | stop      lier la sonde que l'on chauffe dans la main\n"
+      "  essai <z> [banc] | stop    essai de chauffe (verdict) ; banc : atelier, sans l'heure\n"
+      "  calibrer                   sondes cote a cote : aligner sur la zone 1\n"
+      "  wifi <ssid> [mdp] | off    essaie le reseau et l'enregistre s'il repond ; off = l'oublier\n"
+      "  wifi2 <ssid> [mdp] | off   reseau de secours, essaye en alternance\n"
+      "  motdepasse web <mdp> [user] | motdepasse ota <mdp> | motdepasse ap <mdp>\n"
+      "  url alertes <url> | url heartbeat <url>\n"
+      "  url jeton <secret|off>     jeton envoye avec les alertes (Bearer)\n"
+      "  mqtt <hote|off> [port] [user] [mdp] [tls] | mqtt tls <on|off>\n"
+      "  jeton [nouveau]            code d'appairage de cet appareil\n"
+      "  reset                      lever les defauts verrouilles\n"
+      "  off                        tout couper et verrouiller\n"
+      "  effacer-historique | redemarrer\n"));
 }
 
 void etat() {
@@ -956,12 +974,13 @@ void etat() {
                   Stockage::reseau().apMotDePasse);
   for (uint8_t z = 0; z < NB_ZONES; z++) {
     const ZoneEtat &s = ctrl.zone[z];
-    Serial.printf("  %-12s %6.2f C -> %5.2f C  demande %3d%%  charge %3.0f%%  I=%+.2f  biais %.2f  %s%s\n",
-                  ctrl.cfg[z].nom, s.temperature, s.consigneEff, (int)lroundf(s.demande * 100), ctrl.duty(z),
-                  s.integrale, s.biais, nomDefaut(s.defaut),
-                  (s.autotune == AT_ATTENTE || s.autotune == AT_OSCILLE)
-                      ? "  [autotune]"
-                      : (s.deriveActive ? "  [derive]" : ""));
+    const bool apprend = s.autotune == AT_ATTENTE || s.autotune == AT_OSCILLE;
+    Serial.printf(
+        "  %-12s %6.2f C -> %5.2f C  demande %3d%%  charge %3.0f%%  plaque %5.2f C  tenue %3.0f%%  %s%s%s\n",
+        ctrl.cfg[z].nom, s.temperature, s.consigneEff, (int)lroundf(s.demande * 100), ctrl.duty(z),
+        (double)s.plaque, (double)(s.biais * 100.0f), nomDefaut(s.defaut),
+        apprend ? "  [apprentissage]" : (s.regul.modele().appris ? "" : "  [plaque a apprendre]"),
+        s.deriveActive ? "  [derive]" : "");
   }
 }
 

@@ -388,16 +388,16 @@ function creerApp(adressePage, avantChargement) {
     await attendre(800);
     verifier('l\'état des zones n\'est pas remplacé par des statistiques', !texte('#detail').includes('STATISTIQUES'));
     // Un sujet « etat » au format d'avant la 3.5, sans autotune, ne doit pas
-    // effacer l'autotune appris par la réponse « etat ».
+    // effacer l'apprentissage en cours appris par la réponse « etat ».
     await App.action('autotune', { z: 0 });
-    const enCours = await jusqua(() => texte('#detail').includes('Arrêter l\'autotune'), 8000);
+    const enCours = await jusqua(() => texte('#detail').includes('Arrêter l\'apprentissage'), 8000);
     espion.publish(`terrarium/${ID}/zone1/etat`, JSON.stringify({
       temp: 25, consigne: 32, demande: 50, charge: 50, chauffe: '1', defaut: '0', defaut_libelle: 'OK', jour: 32, nuit: 26
     }));
     await attendre(600);
-    verifier('un sujet « etat » sans autotune ne l\'efface pas', enCours && texte('#detail').includes('Arrêter l\'autotune'));
+    verifier('un sujet « etat » sans autotune ne l\'efface pas', enCours && texte('#detail').includes('Arrêter l\'apprentissage'));
     await App.action('stop-autotune', { z: 0 });
-    await jusqua(() => !texte('#detail').includes('Arrêter l\'autotune'), 8000);
+    await jusqua(() => !texte('#detail').includes('Arrêter l\'apprentissage'), 8000);
     espion.end(true);
   }
 

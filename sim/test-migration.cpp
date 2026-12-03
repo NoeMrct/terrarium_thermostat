@@ -8,6 +8,7 @@
      make migration */
 #include "../reglages.h"
 #include "../majauto.h"
+#include "../regulation.h"
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
@@ -79,8 +80,14 @@ static_assert(offsetof(ReglagesGlobaux, majAutoCoupee) == 61,
 static_assert(offsetof(ReglagesGlobaux, vacancesDebut) == 68,
               "vacances, prechauffage et saisons s'ajoutent apres les mises a jour automatiques");
 static_assert(offsetof(ReglagesGlobaux, saisonTransitionJ) == 94,
-              "la transition des saisons ferme la structure");
-static_assert(sizeof(ReglagesGlobaux) == 96, "taille de ReglagesGlobaux en 3.5 (avec F6, F7, F9)");
+              "la transition des saisons ferme l'image 3.5");
+static_assert(offsetof(ReglagesGlobaux, revision) == 96,
+              "3.6 ajoute la revision apres l'image 3.5 (96 octets)");
+static_assert(sizeof(ReglagesGlobaux) == 100, "taille de ReglagesGlobaux en 3.6");
+// Modèle de la plaque apprise (3.6), écrit tel quel : clé mp<zone>.
+static_assert(offsetof(ModelePlaque, retard) == 4 && offsetof(ModelePlaque, appris) == 8,
+              "gain, retard, appris : places fixes");
+static_assert(sizeof(ModelePlaque) == 12, "taille de ModelePlaque");
 static_assert(sizeof(Plage) == 32 && sizeof(Programme) == 260, "taille du programme de plages (F5)");
 static_assert(sizeof(MajAuto::Etat) == 60, "taille de l'etat des mises a jour automatiques");
 static_assert(sizeof(EtatMaj) == 97, "taille de EtatMaj");
@@ -186,6 +193,29 @@ int main() {
     char e4[100];
     VERIFIE(Stockage::globauxValides(g4, e4, sizeof e4), "…et le tout est valide");
   }
+  // Une mémoire 3.5 complète (96 octets, sans révision), écran en veille au
+  // bout de 10 min (l'ancien défaut) : il reste désormais allumé le jour.
+  {
+    ReglagesGlobaux ancien;
+    Stockage::reglagesGlobauxParDefaut(ancien);
+    ancien.ecranVeilleMin = 10;
+    ancien.revision = 0x5A5A5A5Au;  // hors de l'image : ne doit pas être relu
+    ReglagesGlobaux g5;
+    const size_t l5 = Stockage::relireTolerant((const uint8_t *)&ancien, offsetof(ReglagesGlobaux, revision),
+                                               &g5, sizeof g5);
+    const bool relue = l5 == 96 && g5.revision == 0 && g5.ecranVeilleMin == 10;
+    VERIFIE(
+        relue && !Stockage::assainirGlobaux(g5) && g5.ecranVeilleMin == 0 && g5.revision == REVISION_GLOBAUX,
+        "globaux 3.5 complets : la veille de 10 min passe à « jamais », sans « correction »");
+    g5.ecranVeilleMin = 5;
+    VERIFIE(!Stockage::assainirGlobaux(g5) && g5.ecranVeilleMin == 5 && g5.revision == REVISION_GLOBAUX,
+            "…une veille choisie ensuite est gardée");
+    g5.revision = REVISION_GLOBAUX + 3;
+    VERIFIE(!Stockage::assainirGlobaux(g5) && g5.revision == REVISION_GLOBAUX + 3 && g5.ecranVeilleMin == 5,
+            "…une révision plus récente (retour en arrière) est laissée telle quelle");
+  }
+  VERIFIE(g2.ecranVeilleMin == 0 && g2.revision == REVISION_GLOBAUX,
+          "globaux 3.4 : écran allumé le jour, révision à jour");
   g2.courantAlimA = 1e9f;
   VERIFIE(Stockage::assainirGlobaux(g2) && g2.courantAlimA == 3.0f,
           "une valeur aberrante est ramenée à la valeur par défaut");

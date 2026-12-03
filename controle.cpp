@@ -658,6 +658,22 @@ void Controleur::arreterAutotune(uint8_t z) {
   }
 }
 
+void Controleur::oublierPlaque(uint8_t z) {
+  ZoneEtat &s = zone[z];
+  lacherApprentissage(z);
+  ModelePlaque m;
+  modeleParDefaut(m);
+  s.regul.modele(m);
+  s.autotune = AT_INACTIF;
+  s.modeleModifie = false;
+  s.apprTente = false;  // réapprise dès qu'il y aura de la marge
+  s.msAttenteAppr = 0;
+  s.regul.equilibreConnu(s.biais);
+  s.regul.reinitialiser();
+  notifier(NOTIF_AUTOTUNE, z,
+           "%s : plaque oubliee ; elle sera reapprise a la prochaine montee en temperature.", cfg[z].nom);
+}
+
 // (Les appelants ont vérifié la marge, et qu'aucun autre apprentissage ne
 // tourne ni que la chauffe n'est suspendue.)
 void Controleur::demarrerApprentissage(uint8_t z, uint32_t nowMs) {
