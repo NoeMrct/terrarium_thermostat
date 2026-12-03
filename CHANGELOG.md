@@ -241,6 +241,16 @@ serveur d'avant ignorent ce qu'il ajoute.
   `reseau` et `serveur`), additionnées dans le job `couverture`. Les recoins (jsdom) tournent
   désormais en CI (`npm run recoins`, `npm run recoins:console`). Délibérément hors mesure : la
   copie d'ESP Web Tools, la démonstration construite depuis l'application, les outils de test.
+- **Serveur, sauvegarde qui ne grossit plus avec l'historique, et restauration essayée** :
+  chaque jour passé de l'historique et du suivi n'est archivé qu'une fois (archives `jours-…`,
+  400 jours), le reste chaque nuit (archives `etat-…`, 14 jours) ; chaque archive est relue,
+  et chaque dimanche une restauration complète est essayée à côté et comparée aux données
+  (`restaurer.sh`, le même script qu'une vraie restauration). Le bilan est au tableau de la
+  console ; « À regarder » dit une nuit manquée, une copie dans le bucket ratée ou un essai en
+  échec. Dans le bucket, deux règles de cycle de vie (`etat-` 30 jours, `jours-` 400 jours).
+- **Serveur surveillé lui-même** : `GET /api/sante` donne le nom des problèmes du serveur (disque,
+  sauvegarde), 503 si l'un est urgent ; le workflow « Surveillance du serveur » le vérifie toutes
+  les 30 minutes et prévient par e-mail.
 - Firmware : le code défensif que la couverture a montré inatteignable est retiré (attente entre
   deux tapis jamais lue, gardes redondantes) ou remplacé par une vérification à la compilation
   (deux zones, un tapis par zone).

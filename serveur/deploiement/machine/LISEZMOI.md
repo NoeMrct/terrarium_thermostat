@@ -127,7 +127,7 @@ l'application publiée : « Se connecter » mène droit au compte.
 | `/opt/terrarium/duckdns` (root, 600) | sous-domaine et jeton DuckDNS, si `regler-duckdns.sh` a servi |
 | `/opt/terrarium/acme/acme.json` | certificats |
 | volume Docker `terrarium_donnees` | données du serveur : comptes, historique, journal d'audit, support |
-| `/opt/terrarium/sauvegardes` | archives de chaque nuit, 14 jours |
+| `/opt/terrarium/sauvegardes` | archives `etat-…` de chaque nuit (14 jours) et `jours-…` (chaque jour passé de l'historique et du suivi, une fois, 400 jours), manifeste des jours archivés |
 | `/opt/terrarium/parametres` | domaine et alias, application et autres origines, domaine des clés, e-mail, expéditeur |
 
 ## Au quotidien
@@ -149,7 +149,11 @@ l'application publiée : « Se connecter » mène droit au compte.
   sudo docker compose run --rm terrarium node serveur/serveur.js utilisateur admin <e-mail> oui
   sudo docker compose start terrarium
   ```
-- Sauvegarder à la main et restaurer : voir l'en-tête de `sauvegarder.sh`.
+- Sauvegarder à la main : `sudo bash /opt/terrarium/sauvegarder.sh` (`ESSAI=1` pour
+  essayer aussi la restauration, ce qui se fait seul chaque dimanche). Restaurer : voir
+  l'en-tête de `restaurer.sh`. La console montre au tableau la sauvegarde de la nuit et le
+  dernier essai de restauration ; « À regarder » dit une nuit manquée, une copie ratée ou un
+  essai en échec.
 
 ## Copie des sauvegardes hors de la machine
 
@@ -158,8 +162,11 @@ l'écrit avec son compte de service, grâce au jeton que lui donne le serveur de
 métadonnées de Google Cloud : aucun identifiant n'est stocké sur la machine.
 
 1. Un bucket `<projet>-sauvegardes` : région `us-east1`, classe Standard,
-   accès uniforme, accès public empêché. Une règle de cycle de vie supprime
-   les objets au bout de 30 jours.
+   accès uniforme, accès public empêché. Deux règles de cycle de vie :
+   supprimer les objets dont le nom commence par `etat-` (et `donnees-`, les
+   archives complètes d'avant) au bout de 30 jours, et ceux qui commencent par
+   `jours-` au bout de 400 jours (chaque jour passé n'y est copié qu'une fois :
+   une restauration a besoin de toutes ces archives).
 2. Sur ce bucket seulement, le rôle « Créateur des objets Storage »
    (`roles/storage.objectCreator`) pour `terrarium-machine@<projet>.iam.gserviceaccount.com`.
    Ce rôle permet d'ajouter une archive, mais pas d'en lire, d'en remplacer ni
@@ -174,9 +181,10 @@ métadonnées de Google Cloud : aucun identifiant n'est stocké sur la machine.
 ## Surveillance
 
 `.github/workflows/surveillance.yml` vérifie le serveur toutes les 30 minutes
-depuis GitHub, sans compte ni coût : l'API répond en HTTPS, le MQTT chiffré
-des socles accepte une connexion TLS vérifiée sur 8883, et le certificat vaut
-encore 10 jours au moins. Un échec rend le workflow rouge, et GitHub prévient
+depuis GitHub, sans compte ni coût : l'API répond en HTTPS, le serveur se dit
+en bonne santé (`/api/sante` : ni disque presque plein, ni sauvegarde en échec
+ou manquée), le MQTT chiffré des socles accepte une connexion TLS vérifiée sur
+8883, et le certificat vaut encore 10 jours au moins. Un échec rend le workflow rouge, et GitHub prévient
 par e-mail. Le nom du serveur est dans le fichier (`SERVEUR`). GitHub suspend
 les plannings d'un dépôt public resté 60 jours sans commit : il suffit alors de
 réactiver le workflow dans l'onglet Actions.

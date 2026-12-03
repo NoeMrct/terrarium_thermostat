@@ -112,7 +112,7 @@ shopt -u patsub_replacement 2>/dev/null || true
 MODELE=$(<"$ICI/traefik/dynamique.yml.modele")
 MODELE=${MODELE//__REGLE__/$REGLE}; MODELE=${MODELE//__SANS__/$SANS}; MODELE=${MODELE//__DOMAINE__/$DOMAINE}
 printf '%s\n' "$MODELE" > "$DOSSIER/traefik/dynamique.yml"
-for s in sauvegarder.sh regler-smtp.sh regler-duckdns.sh duckdns.sh essai-bout-en-bout.sh mettre-a-jour.sh; do
+for s in sauvegarder.sh restaurer.sh regler-smtp.sh regler-duckdns.sh duckdns.sh essai-bout-en-bout.sh mettre-a-jour.sh; do
   install -m 700 "$ICI/$s" "$DOSSIER/$s"
 done
 

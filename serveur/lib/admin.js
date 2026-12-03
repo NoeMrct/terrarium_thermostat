@@ -135,8 +135,47 @@ class Admin {
         relancesDues: [...a.support.demandes.values()].filter(d => d.relance && Date.parse(d.relance.quand) <= a.support.maintenant()).length } : null,
       suivi: a.suivi ? { socles: Object.keys(a.suivi.config.socles).length } : null,
       disque: this.disque(),
+      sauvegarde: this.sauvegarde(),
       alertes: this.alertes(socles)
     };
+  }
+
+  // Le bilan de la sauvegarde de la nuit, que sauvegarder.sh (sur la machine)
+  // écrit dans le volume des données : null s'il n'y en a pas (serveur de
+  // développement, première nuit), { illisible: true } s'il ne se relit pas.
+  sauvegarde() {
+    let b;
+    try { b = JSON.parse(fs.readFileSync(path.join(this.api.o.donnees, 'etat-sauvegarde.json'), 'utf8')); }
+    catch (e) { return e.code === 'ENOENT' ? null : { illisible: true }; }
+    if (!b || typeof b.t !== 'string' || !Number.isFinite(Date.parse(b.t))) return { illisible: true };
+    const nb = v => (Number.isFinite(v) ? v : 0);
+    const e = b.etat || {}, j = b.jours || {}, es = b.essai;
+    return {
+      t: b.t, ageH: Math.round((Date.now() - Date.parse(b.t)) / 360000) / 10,
+      etat: { octets: nb(e.octets), fichiers: nb(e.fichiers) },
+      jours: { archives: nb(j.archives), octetsTotal: nb(j.octetsTotal), nouveaux: nb(j.nouveaux) },
+      essai: es && typeof es.t === 'string' ? { t: es.t, ok: typeof es.ok === 'boolean' ? es.ok : null, raison: typeof es.raison === 'string' ? es.raison : null, fichiers: nb(es.fichiers) } : null,
+      bucket: b.bucket && typeof b.bucket.nom === 'string' ? { nom: b.bucket.nom, copie: b.bucket.copie === true } : null
+    };
+  }
+
+  // Ce qui ne va pas sur le serveur lui-même (disque, sauvegarde), du plus grave
+  // au plus doux : repris à « À regarder », et résumé par /api/sante pour la
+  // surveillance extérieure (workflow « Surveillance du serveur »).
+  problemesServeur() {
+    const p = [], pousser = (type, gravite, texte) => p.push({ type, gravite, texte });
+    const d = this.disque();
+    if (d && (d.libre < 1073741824 || d.part < 10)) {
+      pousser('disque', d.libre < 314572800 ? 'urgente' : 'normale', `disque du serveur : ${Math.round(d.libre / 1048576)} Mo libres sur ${Math.round(d.total / 1073741824)} Go (${d.part} %)`);
+    }
+    const s = this.sauvegarde();
+    if (s && s.illisible) pousser('sauvegarde', 'urgente', 'bilan de la sauvegarde illisible (etat-sauvegarde.json)');
+    else if (s) {
+      if (s.essai && s.essai.ok === false) pousser('sauvegarde', 'urgente', `la restauration essayée le ${s.essai.t.slice(0, 10)} a échoué (${s.essai.raison || 'raison inconnue'})`);
+      if (s.ageH > 36) pousser('sauvegarde', 'normale', `dernière sauvegarde il y a ${Math.round(s.ageH)} h`);
+      if (s.bucket && !s.bucket.copie) pousser('sauvegarde', 'normale', `copie de la sauvegarde dans le bucket ${s.bucket.nom} ratée`);
+    }
+    return p;
   }
 
   // La place sur le disque des données (et ce que l'historique y prend) : sous
@@ -182,11 +221,7 @@ class Admin {
         }
       }
     }
-    const d = this.disque();
-    if (d && (d.libre < 1073741824 || d.part < 10)) {
-      alertes.push({ socle: null, type: 'disque', gravite: d.libre < 314572800 ? 'urgente' : 'normale', depuis: null, demande: null, proprietaires: 0,
-        texte: `disque du serveur : ${Math.round(d.libre / 1048576)} Mo libres sur ${Math.round(d.total / 1073741824)} Go (${d.part} %)` });
-    }
+    for (const x of this.problemesServeur()) alertes.push({ socle: null, ...x, depuis: null, demande: null, proprietaires: 0 });
     const ordre = { urgente: 0, normale: 1, faible: 2 };
     return alertes.sort((x, y) => ordre[x.gravite] - ordre[y.gravite]);
   }

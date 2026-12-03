@@ -371,3 +371,34 @@ test('fiche d\'un compte : clé d\'accès non synchronisée et ancienne, retrait
   assert.ok(!c.requetes.some(r => r.cle.startsWith('DELETE /api/admin/suivi/')));
   assert.deepEqual(c.erreurs, []);
 });
+
+test('tableau : la sauvegarde de la nuit (aucune, illisible, complète, copie ratée, essai réussi, en échec ou sauté, raison connue ou non)', async () => {
+  const srv = await serveur();
+  let sauvegarde = null;
+  const tableau = async () => {
+    const t = await (await fetch(`${srv.base}/api/admin/tableau`, { headers: { Authorization: `Bearer ${JETON}` } })).json();
+    return rep(200, { ...t, sauvegarde });
+  };
+  const c = await connectee(srv, { surcharges: { 'GET /api/admin/tableau': tableau } });
+  const infos = () => c.texte('#infos-serveur');
+  assert.ok(await jusqua(() => /Sauvegarde de la nuitaucune vue par le serveur/.test(infos()), 2000));
+  assert.ok(!/Restauration essayée/.test(infos()));
+  const voir = async (s, attendu) => {
+    sauvegarde = s;
+    await c.C.actualiser();
+    assert.ok(await jusqua(() => attendu.every(m => m.test(infos())), 2000), `${JSON.stringify(s)} — « ${infos()} »`);
+  };
+  await voir({ illisible: true }, [/bilan illisible \(etat-sauvegarde\.json\)/]);
+  assert.ok(!/Restauration essayée/.test(infos()));
+  const base = { t: new Date(Date.now() - 3 * 3600000).toISOString(), etat: { octets: 2048, fichiers: 12 }, jours: { archives: 3, octetsTotal: 1048576 } };
+  const quand = new Date(Date.now() - 30 * 3600000).toISOString();
+  await voir({ ...base, bucket: { nom: 'exotic-sauvegardes', copie: true }, essai: { t: quand, ok: true, fichiers: 400 } },
+    [/état 2 Ko ; 3 archive\(s\) de jours, 1 Mo ; bucket exotic-sauvegardes : copiée/, /Restauration essayée.* : revenue entière \(400 fichiers\)/]);
+  await voir({ ...base, bucket: { nom: 'exotic-sauvegardes', copie: false }, essai: { t: quand, ok: false, raison: 'ecarts' } },
+    [/copie ratée/, /: échec \(des fichiers ne sont pas revenus\)/]);
+  await voir({ ...base, bucket: null, essai: null }, [/Restauration essayéepas encore \(chaque dimanche\)/]);
+  assert.ok(!/bucket/.test(infos()));
+  await voir({ ...base, essai: { t: quand, ok: null, raison: 'place' } }, [/: sautée \(place insuffisante\)/]);
+  await voir({ ...base, essai: { t: quand, ok: false, raison: 'disque arraché' } }, [/: échec \(disque arraché\)/]);
+  await voir({ ...base, essai: { t: quand, ok: null, raison: null } }, [/: sautée \(raison inconnue\)/]);
+});

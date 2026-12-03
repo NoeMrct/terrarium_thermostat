@@ -400,6 +400,14 @@ class Api {
       return this.json(res, 200, { serveur: 'terrariums', version: this.o.version, mqtt: { ws: '/mqtt', tunnel: '/mqtt/tunnel', tcp: this.o.portMqttEcoute }, push: !!this.notifications, prefixe: this.broker.prefixe,
         comptes: { email: !!this.courriel, clesAcces: true, carnet: !!(this.courriel && this.carnets) } });
     }
+    // Santé du serveur, pour la surveillance extérieure : le nom des problèmes
+    // seulement (disque, sauvegarde), le détail reste dans la console. 503 si
+    // l'un est urgent, que le workflow de surveillance signale.
+    if (methode === 'GET' && chemin === '/api/sante') {
+      const p = this.admin.problemesServeur();
+      const urgent = p.some(x => x.gravite === 'urgente');
+      return this.json(res, urgent ? 503 : 200, { ok: !p.length, urgent, problemes: [...new Set(p.map(x => x.type))] });
+    }
     if (chemin === '/api/session') {
       if (methode === 'POST') {
         if (this.tropDEssais(ip)) return this.erreur(res, 429, 'trop de tentatives, réessayer dans un quart d\'heure');

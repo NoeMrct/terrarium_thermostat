@@ -445,8 +445,11 @@
     if (!t.audit.ok) items.unshift(h('li', {}, h('span', { texte: `Journal d'audit : ${t.audit.rupture ? t.audit.rupture.raison : 'rupture'}` }), h('span', { texte: '' })));
     remplir($('#a-regarder'), items.length ? items : h('li', {}, h('span', { texte: 'Rien à signaler.' })));
 
-    const sv = t.serveur;
+    const sv = t.serveur, sauv = t.sauvegarde;
     const ligne = (dt, dd) => [h('dt', { texte: dt }), h('dd', {}, dd)];
+    // La sauvegarde de la nuit (sauvegarder.sh, sur la machine) et le dernier essai de restauration (le dimanche).
+    const RAISONS = { place: 'place insuffisante', ecarts: 'des fichiers ne sont pas revenus', restauration: 'une archive ne se restaure pas' };
+    const essai = e => `${date(e.t)} : ${e.ok ? `revenue entière (${nombre(e.fichiers)} fichiers)` : `${e.ok === false ? 'échec' : 'sautée'} (${RAISONS[e.raison] || e.raison || 'raison inconnue'})`}`;
     remplir($('#infos-serveur'),
       ligne('Version', sv.version),
       ligne('Démarré', `${date(sv.demarre)} (${depuis(sv.demarre)})`),
@@ -457,7 +460,12 @@
       ligne('Connexion par e-mail', sv.email ? 'active' : 'non configurée (SMTP_URL)'),
       ligne('Clés d\'accès (RP ID)', sv.rpId || 'domaine de chaque page'),
       ligne('Origines de l\'API', Array.isArray(sv.origines) ? sv.origines.join(', ') : 'toutes'),
-      t.disque ? ligne('Disque des données', `${octets(t.disque.libre)} libres sur ${octets(t.disque.total)} (${dec(t.disque.part, 1)} %)`) : null);
+      t.disque ? ligne('Disque des données', `${octets(t.disque.libre)} libres sur ${octets(t.disque.total)} (${dec(t.disque.part, 1)} %)`) : null,
+      ligne('Sauvegarde de la nuit', !sauv ? 'aucune vue par le serveur (sauvegarder.sh l\'écrit chaque nuit sur la machine)'
+        : sauv.illisible ? 'bilan illisible (etat-sauvegarde.json)'
+          : `${date(sauv.t)} (${depuis(sauv.t)}) — état ${octets(sauv.etat.octets)} ; ${nombre(sauv.jours.archives)} archive(s) de jours, ${octets(sauv.jours.octetsTotal)}`
+            + (sauv.bucket ? ` ; bucket ${sauv.bucket.nom} : ${sauv.bucket.copie ? 'copiée' : 'copie ratée'}` : '')),
+      sauv && !sauv.illisible ? ligne('Restauration essayée', sauv.essai ? essai(sauv.essai) : 'pas encore (chaque dimanche)') : null);
     remplir($('#nom-serveur'), `· serveur ${sv.version}`);
 
     const versions = Object.entries(t.socles.versions).sort((a, b) => b[1] - a[1]);

@@ -108,7 +108,10 @@ autre ; une variable déjà posée dans l'environnement l'emporte sur le fichier
 ## API
 
 Publique : `GET /api/infos`, `POST /api/session {login, motDePasse}` → `{jeton}`,
-`GET /api/push/cle`.
+`GET /api/push/cle`, `GET /api/sante` → `{ok, urgent, problemes}` (le nom des
+problèmes du serveur lui-même — `disque`, `sauvegarde` — sans leur détail,
+qui reste dans la console ; 503 si l'un est urgent : la surveillance
+extérieure s'en sert).
 Comptes en libre-service : `POST /api/compte/code {email}` (un code à six
 chiffres par e-mail, valable 10 minutes ; même réponse que l'adresse ait un
 compte ou non ; trois demandes par adresse et dix par adresse IP et par quart
