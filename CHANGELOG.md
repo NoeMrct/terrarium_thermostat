@@ -329,6 +329,10 @@ serveur d'avant ignorent ce qu'il ajoute.
   (deux zones, un tapis par zone).
 
 ### Corrigé
+- **Serveur, déni de service par les pings WebSocket** : `ws` passe de 8.22.0 à 8.23.1
+  (GHSA-37g9-w4hg-h9qr). N'importe qui, sans compte, pouvait ouvrir le WebSocket du broker
+  (`/mqtt`), envoyer des pings sans lire les réponses : le serveur empilait les pongs jusqu'à
+  manquer de mémoire et s'arrêter. Rien ne change pour l'application ni pour les socles.
 - **Plus de liste coupée sans le dire** : l'export des données d'un compte (droit d'accès)
   s'arrêtait à 5 000 lignes du journal, l'export du journal d'audit à 100 000 : tout part
   désormais. Le bilan du suivi dit combien d'alertes il y a eu (le serveur en rend 200) et
