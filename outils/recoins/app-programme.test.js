@@ -112,6 +112,17 @@ test('programmation : zones sans jour ni nuit, plages coupées, réglages muets,
   assert.equal(maintenant(h), '');
 });
 
+// La période vient du socle (periode, suivanteA) : le titre ne dépend pas de
+// l'heure de la machine qui fait tourner les bancs. Sans ce cas, « Nuit » sans
+// plage nommée n'était couvert que par les bancs lancés le soir.
+test('programmation : nuit en cours sans plage nommée', async () => {
+  const h = await socle({ zones: [zone(0, { periode: 'nuit', suivanteA: 480 }), zone(1)], panneau: 'programme' });
+  assert.match(maintenant(h), /Nuit.*jusqu'à 08:00/);
+  assert.ok(h.$('#detail [data-r="prog-maintenant"] .prog-titre use[href="#i-lune"]'));
+  const en = await socle({ langue: 'en', zones: [zone(0, { periode: 'nuit', suivanteA: 480 }), zone(1)], panneau: 'programme' });
+  assert.match(maintenant(en), /Night/);
+});
+
 test('programmation : jour et nuit des zones (nuit après minuit, zone sans consigne de jour, journée trop courte pour l\'hiver)', async () => {
   const coupees = { actif: false, weekend: false, semaine: brut(SEMAINE), weekEnd: brut(SEMAINE) };
   const h = await socle({ programme: coupees, zones: [zone(0, { debutJour: 480, debutNuit: 60, jour: 30, nuit: 24 }), zone(1)], panneau: 'programme' });
