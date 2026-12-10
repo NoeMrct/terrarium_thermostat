@@ -4,6 +4,8 @@
    =============================================================================
 
    ORGANISATION DU PROJET
+     Ce croquis assemble les modules rangés dans src/, le seul sous-dossier
+     qu'Arduino compile avec lui ; partitions.csv reste ici, à côté.
      controle.h/.cpp   cœur de régulation, sans aucune dépendance Arduino
      regulation.h/.cpp modèle de la plaque, son apprentissage et la commande — idem
      anneau.h/.cpp     index du journal circulaire d'historique — idem, testable sur PC
@@ -49,17 +51,17 @@
      l'air. Vérifier au thermomètre IR avant d'installer un animal.
    ============================================================================= */
 
-#include "config.h"
-#include "stockage.h"
-#include "sondes.h"
-#include "reseau.h"
-#include "affichage.h"
-#include "console.h"
-#include "courant.h"
-#include "essai.h"
-#include "facade.h"
-#include "taches.h"
-#include "traces.h"
+#include "src/config.h"
+#include "src/stockage.h"
+#include "src/sondes.h"
+#include "src/reseau.h"
+#include "src/affichage.h"
+#include "src/console.h"
+#include "src/courant.h"
+#include "src/essai.h"
+#include "src/facade.h"
+#include "src/taches.h"
+#include "src/traces.h"
 
 #include <time.h>
 #include <sys/time.h>

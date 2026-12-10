@@ -761,7 +761,7 @@ const { attendre, jusqua, ConsoleSocle, Broker, SocleBanc, creerAtelier, valider
   // Les seuils dont l'atelier mesure l'avancement sont ceux du firmware.
   const sourceAtelier = fs.readFileSync(path.join(DOSSIER, 'atelier.js'), 'utf8');
   const constante = (texte, nom) => { const m = new RegExp(`\\b${nom}\\s*=\\s*(\\d+(?:\\.\\d+)?)`).exec(texte); return m ? parseFloat(m[1]) : NaN; };
-  const enTete = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  const enTete = f => fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8');
   verifier('seuils de l\'atelier = ceux du firmware (identification, essai)',
     constante(sourceAtelier, 'IDENT_ECART') === constante(enTete('liaisons.h'), 'IDENT_ECART')
     && constante(sourceAtelier, 'ESSAI_HAUSSE') === constante(enTete('essai.h'), 'ESSAI_HAUSSE')

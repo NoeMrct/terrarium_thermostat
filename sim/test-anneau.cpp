@@ -12,7 +12,7 @@
        make test-anneau
    ============================================================================= */
 
-#include "../anneau.h"
+#include "../src/anneau.h"
 #include <stdio.h>
 #include <string.h>
 #include <vector>

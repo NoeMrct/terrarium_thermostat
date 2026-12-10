@@ -16,7 +16,7 @@ socle, c'est fini.
 
 | Dossier | Quoi | Langage |
 |---|---|---|
-| racine (`*.cpp`, `*.h`, `exotic-world.ino`) | firmware du socle ; le dossier du dépôt se nomme `exotic-world`, comme le croquis (exigence d'Arduino) | C++ Arduino (ESP32) |
+| `exotic-world.ino` (racine) et `src/` | firmware du socle : le croquis et `partitions.csv` à la racine, tous les modules dans `src/` (seul sous-dossier qu'Arduino compile) ; le dossier du dépôt se nomme `exotic-world`, comme le croquis (exigence d'Arduino) | C++ Arduino (ESP32) |
 | `sim/` | bancs d'essai du firmware sur PC (`make -C sim test`) | C++ |
 | `app/` | application (`index.html`, `app.js`), atelier (`atelier.*`), pages légales, aide | JS sans framework, CSS |
 | `serveur/` | serveur « Terrariums » : broker MQTT, comptes, historique, push, console, support, atelier | Node ≥ 20 |
@@ -60,7 +60,7 @@ branches de `app/*.js`, `serveur/console/console.js` et `serveur/lib/**`.
    qui relit aussi une image de chaque version ; `stockage.cpp` relit une image
    plus courte champ par champ (`offsetof`).
 6. **Un fichier généré se régénère, il ne se retouche pas** : `app/demo.html`,
-   `app/aide*.html`, `page_web_gz.h`, `app/icones/`.
+   `app/aide*.html`, `src/page_web_gz.h`, `app/icones/`.
 7. **Tout HTML passe par `html()` / `peindre()`** (Trusted Types, CSP stricte) ;
    tout ce qui vient du socle, du serveur ou de l'utilisateur passe par `esc()` /
    `attr()`. Dans l'atelier et la console : `h()` / `s()`, jamais `innerHTML`.
@@ -101,11 +101,13 @@ branches de `app/*.js`, `serveur/console/console.js` et `serveur/lib/**`.
   `Historique`, `Support`…), dépendances **injectées au constructeur** (dont
   `maintenant = () => Date.now()` pour les tests), `module.exports = { … }`,
   fichiers NDJSON par socle et par mois.
-- **Firmware** : un `namespace` par module (`Facade`, `Taches`, `Liaisons`…),
-  `demarrer()` / `boucle(maintenant)` non bloquantes (l'heure est passée en
-  paramètre), watchdog nourri pendant les opérations longues, tampons fixes et
-  `snprintf` dans les chemins fréquents ; **tout** le C++ suit `.clang-format`
-  (vérifié en CI et par le hook de pré-commit).
+- **Firmware** : un module par paire `src/module.h` / `.cpp` (les noms de
+  fichiers du firmware cités ici sont dans `src/`), un `namespace` par module
+  (`Facade`, `Taches`, `Liaisons`…), `demarrer()` / `boucle(maintenant)` non
+  bloquantes (l'heure est passée en paramètre), watchdog nourri pendant les
+  opérations longues, tampons fixes et `snprintf` dans les chemins fréquents ;
+  **tout** le C++ suit `.clang-format` (vérifié en CI et par le hook de
+  pré-commit).
 
 ## Langue et nommage
 

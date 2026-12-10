@@ -273,7 +273,7 @@ Les horaires (`debutJour`, `debutNuit`) sont en minutes depuis minuit :
 Chaque jour (trois minutes après la connexion, puis toutes les 24 h, six
 heures après un échec), le socle lit le **manifeste** de la dernière release,
 `https://github.com/NoeMrct/terrarium_thermostat/releases/latest/download/terrarium-version.json`
-(`MAJ_MANIFESTE` dans `config.h`), joint par le workflow de publication :
+(`MAJ_MANIFESTE` dans `src/config.h`), joint par le workflow de publication :
 
 ```json
 {"version":"3.6.0","date":"2026-11-20","notes":"…","securite":false,

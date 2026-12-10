@@ -44,7 +44,7 @@ jobs:
         run: |
           export SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)
           mkdir -p build/exotic-world
-          cp *.ino *.h *.cpp partitions.csv build/exotic-world/
+          cp -r *.ino src partitions.csv build/exotic-world/
           arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=custom \
             --build-property "compiler.cpp.extra_flags=-DFW_COMMIT=\"${GITHUB_SHA::7}\"" \
             --export-binaries build/exotic-world
@@ -55,7 +55,7 @@ jobs:
           SOCLE_UTILISATEUR: ${{ vars.SOCLE_UTILISATEUR }}
           SOCLE_MOT_DE_PASSE: ${{ secrets.SOCLE_MOT_DE_PASSE }}
         run: |
-          VERSION=$(sed -n 's/#define FW_VERSION "\(.*\)"/\1/p' config.h)
+          VERSION=$(sed -n 's/#define FW_VERSION "\(.*\)"/\1/p' src/config.h)
           node outils/test-materiel.js --port "$PORT_SERIE" --version "$VERSION" \
             --flasher build/exotic-world/build/esp32.esp32.esp32 \
             ${SOCLE_URL:+--ota "$SOCLE_URL" --utilisateur "$SOCLE_UTILISATEUR" --mot-de-passe "$SOCLE_MOT_DE_PASSE"}

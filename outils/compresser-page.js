@@ -2,8 +2,8 @@
 /* =============================================================================
    Compresse les pages web embarquées du socle.
    -----------------------------------------------------------------------------
-   page_web.h (l'interface) et page_wifi.h (le portail captif) restent les
-   sources, lisibles et testées (test-page-web.js). Ce script en extrait le
+   src/page_web.h (l'interface) et src/page_wifi.h (le portail captif) restent
+   les sources, lisibles et testées (test-page-web.js). Ce script en extrait le
    HTML, le compresse en gzip et écrit page_web_gz.h et page_wifi_gz.h : des
    tableaux d'octets en flash programme, que le firmware sert tels quels avec
    « Content-Encoding: gzip ». Trois fois moins de flash qu'en clair, et des
@@ -25,7 +25,7 @@ const PAGES = [
   ['page_web.h', 'page_web_gz.h', 'PAGE_HTML_GZ', 'PAGE_WEB_GZ_H'],
   ['page_wifi.h', 'page_wifi_gz.h', 'PAGE_WIFI_GZ', 'PAGE_WIFI_GZ_H']
 ];
-const chemin = f => path.join(__dirname, '..', f);
+const chemin = f => path.join(__dirname, '..', 'src', f);
 
 function html(source) {
   const src = fs.readFileSync(chemin(source), 'utf8');

@@ -1,4 +1,4 @@
-# Guidelines — firmware du socle (racine du dépôt)
+# Guidelines — firmware du socle (`exotic-world.ino` et `src/`)
 
 Le firmware tourne sur un ESP32 DevKitC, compilé par l'IDE Arduino ou par la CI
 (binaire reproductible, signé). Il doit pouvoir réguler **seul**, des années,
@@ -13,6 +13,14 @@ secondaire à la régulation et à la sécurité.
 | **Matériel et système** | `sondes`, `stockage`, `courant`, `affichage`, `facade`, `sauvegarde`, `essai`, `taches` | branchent le cœur sur le bus 1-Wire, la NVS/LittleFS, l'écran, le bouton |
 | **Réseau** | `reseau` (Wi-Fi, page locale, MQTT, OTA, alertes), `console` (série), `signature` | ne prennent aucune décision de régulation |
 | **Point d'entrée** | `exotic-world.ino` | `setup()` / `loop()` : appelle les `demarrer()` puis les `boucle(maintenant)` |
+
+À la racine ne restent que le croquis `exotic-world.ino` et `partitions.csv`
+(le cœur ESP32 le cherche à côté du croquis) ; **tous les modules vivent dans
+`src/`**, le seul sous-dossier qu'Arduino compile avec le croquis (décision
+`0013`). Un module nouveau y va aussi : le croquis l'inclut par
+`#include "src/module.h"`, les modules entre eux par `#include "module.h"`.
+Un module du cœur pur rejoint en plus les listes de `sim/Makefile` et
+l'analyse `cppcheck` de la CI.
 
 Une règle de décision nouvelle (seuil, transition, validation d'une saisie)
 s'écrit **dans le cœur pur**, avec son banc `sim/test-*.cpp`, puis le module
@@ -90,8 +98,8 @@ void boucle(uint32_t maintenant);
 - `FW_VERSION` (`config.h`) change à chaque publication ; `PROTO_VERSION` change
   quand une application plus ancienne ne comprendrait plus.
 - Le croquis s'appelle `exotic-world.ino`, et son dossier `exotic-world` : Arduino
-  exige le même nom pour les deux (la CI recopie les sources dans
-  `build/exotic-world/`). Le dépôt GitHub garde son nom, `terrarium_thermostat`,
+  exige le même nom pour les deux (la CI recopie le croquis, `src/` et
+  `partitions.csv` dans `build/exotic-world/`). Le dépôt GitHub garde son nom, `terrarium_thermostat`,
   comme les adresses des mises à jour et les fichiers publiés
   (`terrarium-X.Y.Z-firmware.bin`).
 - Le nom de projet écrit dans chaque image (`MAJAUTO_PROJET`, `majauto.h`,
@@ -107,8 +115,9 @@ void boucle(uint32_t maintenant);
 ## 6. Textes du socle
 
 L'écran OLED et la console série n'ont pas d'accents fiables : textes courts,
-en ASCII (« Pret a expedier »). La page locale embarquée (`page_web.h`) suit les
-règles de l'application ; `page_web_gz.h` se **régénère** (`npm run page:gz`).
+en ASCII (« Pret a expedier »). La page locale embarquée (`src/page_web.h`) suit
+les règles de l'application ; `src/page_web_gz.h` se **régénère**
+(`npm run page:gz`).
 
 ## 7. Tests
 

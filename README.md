@@ -120,8 +120,9 @@ Dans l'IDE Arduino :
 
 ## Étape 2 — Ouvrir le projet
 
-Ouvre `exotic-world.ino`. Les autres fichiers apparaissent
-automatiquement en onglets. L'IDE Arduino exige que le dossier porte le même
+Ouvre `exotic-world.ino`. Il assemble les modules rangés dans `src/`, que
+l'IDE compile avec lui sans les afficher en onglets : pour les lire, ouvre le
+dossier dans un éditeur comme VS Code. L'IDE Arduino exige que le dossier porte le même
 nom que le croquis : clone le dépôt dans un dossier `exotic-world`
 (`git clone https://github.com/NoeMrct/terrarium_thermostat exotic-world`).
 
@@ -635,7 +636,7 @@ publie sa progression sur le sujet MQTT `maj`. Même chose depuis l'onglet
 Réseau de l'interface locale, la commande série `maj 3.4.0` (ou `maj
 https://github.com/NoeMrct/terrarium_thermostat/releases/download/…`), ou
 `POST /api/maj-distante?version=3.4.0`. Seules les releases du dépôt sont
-acceptées comme origine (`MAJ_ORIGINES_AUTORISEES` dans `config.h`) : un code
+acceptées comme origine (`MAJ_ORIGINES_AUTORISEES` dans `src/config.h`) : un code
 d'appairage volé ne permet pas de faire charger un binaire hébergé ailleurs.
 
 ## Depuis l'onglet Réseau de l'interface web, mode technique (rien à installer)
@@ -999,7 +1000,7 @@ l'écriture réelle en flash. Ces parties sont relues et compilées, pas exercé
 | Défaut « SONDE » à répétition | Mauvais contact, fil trop long, ou alimentation parasite |
 | `terraXXXXXX.local` inaccessible | Certains réseaux bloquent le mDNS : utiliser l'adresse IP affichée à l'écran |
 | Écran « AP », socle hors ligne dans l'application | Le Wi-Fi n'a pas répondu : le réseau `terrarium-config-XXXXXX` est rouvert ; `wifi <ssid> <mdp>` au série essaie tout de suite |
-| « hote non autorise » à la mise à jour | Seules les releases du dépôt sont acceptées (`MAJ_ORIGINES_AUTORISEES`) ; un fork adapte `config.h` |
+| « hote non autorise » à la mise à jour | Seules les releases du dépôt sont acceptées (`MAJ_ORIGINES_AUTORISEES`) ; un fork adapte `src/config.h` |
 | L'appareil redémarre tout seul | Consulter le journal : la cause du redémarrage y est écrite |
 | Les alertes n'arrivent pas | Vérifier l'URL ; le journal indique les abandons après 8 tentatives |
 | L'apprentissage de la plaque échoue | Sonde loin du tapis, ou qui bouge pendant les impulsions ; la zone garde son modèle et réessaie à la prochaine montée (`apprendre 1` pour le relancer) |
@@ -1052,25 +1053,28 @@ défaut.
 
 # 14. Les fichiers du projet
 
+Le croquis et `partitions.csv` sont à la racine ; les modules du firmware, dans
+`src/`, le seul sous-dossier qu'Arduino compile avec le croquis.
+
 | Fichier | Rôle |
 |---|---|
 | `exotic-world.ino` | Assemble les modules, boucle principale, pilotage des sorties |
-| `controle.h` / `.cpp` | Le cerveau : zones, partage de l'alimentation, diagnostics, apprentissage de la plaque. Sans dépendance Arduino |
-| `regulation.h` / `.cpp` | La régulation par modèle : estimateur de la plaque, trajectoire d'approche, commande, apprentissage par impulsions. Sans dépendance Arduino |
-| `anneau.h` / `.cpp` | Index du journal circulaire d'historique. Sans dépendance Arduino, donc testable sur PC |
-| `format.h` / `.cpp` | Échappement JSON et horaires, partagés par le web, la console et MQTT. Idem |
-| `reglages.h` / `.cpp` | Les structures de réglages et leur validation, sans dépendance Arduino : décalages figés, relecture tolérante d'une version à l'autre |
-| `protocole.h` / `.cpp` | Le canal de commandes MQTT (actions, rejeu, réponses), sans dépendance Arduino — le socle réel l'implémente dans `reseau.cpp`, le banc PC avec un socle factice |
-| `stockage.h` / `.cpp` | Réglages en NVS, historique, journal, file d'alertes, état de la dernière mise à jour |
-| `sondes.h` / `.cpp` | Bus des DS18B20, association sonde ↔ zone |
-| `reseau.h` / `.cpp` | WiFi, point d'accès et portail captif, mDNS, serveur web et sessions, OTA (reçue et tirée), MQTT, alertes, métriques |
-| `affichage.h` / `.cpp` | Écran OLED, dont l'écran d'appairage avec son QR code |
-| `qr.h` / `.cpp` | Encodeur QR (version 2, alphanumérique) de l'écran d'appairage. Sans dépendance Arduino, testé sur PC et relu par un décodeur indépendant |
-| `courant.h` / `.cpp` | Mesure de courant INA219 facultative (`INA219_ACTIF`) : tapis coupé, MOSFET passant, kWh réels |
-| `console.h` / `.cpp` | Commandes série, Improv Wi-Fi, auto-test usine |
-| `page_web.h` | L'interface web embarquée, lisible et testée — la source |
-| `page_web_gz.h` | La même, compressée pour la flash — **fichier généré**, voir `outils/compresser-page.js` |
-| `config.h` | Brochage, cadences, version du firmware et du protocole, clé publique OTA, origine des mises à jour tirées |
+| `src/controle.h` / `.cpp` | Le cerveau : zones, partage de l'alimentation, diagnostics, apprentissage de la plaque. Sans dépendance Arduino |
+| `src/regulation.h` / `.cpp` | La régulation par modèle : estimateur de la plaque, trajectoire d'approche, commande, apprentissage par impulsions. Sans dépendance Arduino |
+| `src/anneau.h` / `.cpp` | Index du journal circulaire d'historique. Sans dépendance Arduino, donc testable sur PC |
+| `src/format.h` / `.cpp` | Échappement JSON et horaires, partagés par le web, la console et MQTT. Idem |
+| `src/reglages.h` / `.cpp` | Les structures de réglages et leur validation, sans dépendance Arduino : décalages figés, relecture tolérante d'une version à l'autre |
+| `src/protocole.h` / `.cpp` | Le canal de commandes MQTT (actions, rejeu, réponses), sans dépendance Arduino — le socle réel l'implémente dans `reseau.cpp`, le banc PC avec un socle factice |
+| `src/stockage.h` / `.cpp` | Réglages en NVS, historique, journal, file d'alertes, état de la dernière mise à jour |
+| `src/sondes.h` / `.cpp` | Bus des DS18B20, association sonde ↔ zone |
+| `src/reseau.h` / `.cpp` | WiFi, point d'accès et portail captif, mDNS, serveur web et sessions, OTA (reçue et tirée), MQTT, alertes, métriques |
+| `src/affichage.h` / `.cpp` | Écran OLED, dont l'écran d'appairage avec son QR code |
+| `src/qr.h` / `.cpp` | Encodeur QR (version 2, alphanumérique) de l'écran d'appairage. Sans dépendance Arduino, testé sur PC et relu par un décodeur indépendant |
+| `src/courant.h` / `.cpp` | Mesure de courant INA219 facultative (`INA219_ACTIF`) : tapis coupé, MOSFET passant, kWh réels |
+| `src/console.h` / `.cpp` | Commandes série, Improv Wi-Fi, auto-test usine |
+| `src/page_web.h` | L'interface web embarquée, lisible et testée — la source |
+| `src/page_web_gz.h` | La même, compressée pour la flash — **fichier généré**, voir `outils/compresser-page.js` |
+| `src/config.h` | Brochage, cadences, version du firmware et du protocole, clé publique OTA, origine des mises à jour tirées |
 | `NOTICE.md` | Licences des composants embarqués, distribués ou installés |
 | `partitions.csv` | Découpage de la mémoire flash |
 | `PROTOCOLE.md` | Pilotage à distance : sujets MQTT, commandes, sécurité |

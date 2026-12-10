@@ -1,7 +1,7 @@
 /* =============================================================================
    test-regulation.cpp — LE MODULE DE RÉGULATION SEUL, SUR PC
    -----------------------------------------------------------------------------
-   ../regulation.cpp sans le Controleur : le filtre et la commande face à une
+   ../src/regulation.cpp sans le Controleur : le filtre et la commande face à une
    plaque qui suit exactement leur modèle, puis à une plaque qui s'en écarte ;
    l'apprentissage par impulsions, l'écoute d'une montée (SUIVI), et chacun de
    leurs garde-fous (sonde qui dérive, réponse noyée dans le bruit, lectures
@@ -11,7 +11,7 @@
        make regulation
    ============================================================================= */
 
-#include "../regulation.h"
+#include "../src/regulation.h"
 
 #include <math.h>
 #include <stdio.h>

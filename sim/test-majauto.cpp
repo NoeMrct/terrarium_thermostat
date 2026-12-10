@@ -1,7 +1,7 @@
 /* =============================================================================
    test-majauto.cpp — MISES À JOUR : VERSIONS, IMAGES, DÉPLOIEMENT, DÉCISION
    -----------------------------------------------------------------------------
-   Le vrai code de ../majauto.cpp, sur PC : comparaison de versions et
+   Le vrai code de ../src/majauto.cpp, sur PC : comparaison de versions et
    anti-retour (S4), en-tête d'une image ESP32 telle que le firmware l'écrit
    (version_image.cpp), remorque de signature (S5), manifeste et déploiement
    progressif (V9), et la décision d'installer seul la nuit (F15), condition
@@ -10,7 +10,7 @@
        make majauto
    ============================================================================= */
 
-#include "../majauto.h"
+#include "../src/majauto.h"
 #include <stdio.h>
 #include <string.h>
 

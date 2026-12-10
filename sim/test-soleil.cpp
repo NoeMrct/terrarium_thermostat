@@ -1,13 +1,13 @@
 /* =============================================================================
    test-soleil.cpp — LEVER ET COUCHER DU SOLEIL, SUR PC
    -----------------------------------------------------------------------------
-   Compare ../soleil.cpp aux éphémérides de Paris (48,857° N, 2,352° E) à
+   Compare ../src/soleil.cpp aux éphémérides de Paris (48,857° N, 2,352° E) à
    quelques dates, et vérifie les cas limites (jour polaire, valeurs absurdes).
 
        make soleil
    ============================================================================= */
 
-#include "../soleil.h"
+#include "../src/soleil.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>

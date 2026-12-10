@@ -28,9 +28,9 @@ let n = 0;
 for (const c of commandes) {
   const fichier = path.resolve(c.directory, c.file);
   if (!fichier.startsWith(dossierSketch) || !fichier.endsWith('.cpp')) continue;
-  const original = path.join(sources, path.basename(fichier));
+  const original = path.join(sources, path.relative(dossierSketch, fichier));
   // Le .ino.cpp n'existe que dans le dossier de compilation ; les autres ont
-  // leur original dans le dépôt.
+  // leur original dans le dépôt, au même chemin relatif (src/…).
   const cible = fichier.endsWith('.ino.cpp') || !fs.existsSync(original) ? fichier : original;
   const args = c.arguments.map(a => (path.resolve(c.directory, a) === fichier ? cible : a));
   console.log(`${path.relative(process.cwd(), cible)}`);

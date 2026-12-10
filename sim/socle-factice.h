@@ -5,7 +5,7 @@
 #ifndef SOCLE_FACTICE_H
 #define SOCLE_FACTICE_H
 
-#include "../protocole.h"
+#include "../src/protocole.h"
 #include <cstdio>
 #include <cstring>
 #include <string>

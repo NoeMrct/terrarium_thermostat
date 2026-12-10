@@ -67,7 +67,7 @@ jobs:
                    --suppress=missingIncludeSystem --suppress=unusedFunction \
                    --suppress=checkersReport --suppress=memsetClassFloat \
                    --suppress=unmatchedSuppression --suppress=useStlAlgorithm \
-                   --quiet controle.cpp anneau.cpp format.cpp qr.cpp protocole.cpp reglages.cpp liaisons.cpp soleil.cpp signature.cpp majauto.cpp suivi.cpp traces.cpp
+                   --quiet src/controle.cpp src/anneau.cpp src/format.cpp src/qr.cpp src/protocole.cpp src/reglages.cpp src/liaisons.cpp src/soleil.cpp src/signature.cpp src/majauto.cpp src/suivi.cpp src/traces.cpp
           make -C sim tidy
 
       - name: Couverture des modules C++ (llvm-cov), 100 % exigés de chacun (régions, fonctions, lignes, branches)
@@ -83,7 +83,7 @@ jobs:
       - name: Mise en forme (clang-format sur tout le C++, sauf l'en-tête généré)
         run: |
           sudo apt-get install -y -qq clang-format
-          clang-format --dry-run --Werror $(ls *.cpp *.h *.ino sim/*.cpp sim/*.h | grep -v '_gz\.h$')
+          clang-format --dry-run --Werror $(ls *.ino src/*.cpp src/*.h sim/*.cpp sim/*.h | grep -v '_gz\.h$')
 
   reseau:
     name: Protocole, application et interface web
@@ -407,7 +407,7 @@ jobs:
         run: |
           export SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)
           mkdir -p build/exotic-world
-          cp *.ino *.h *.cpp partitions.csv build/exotic-world/
+          cp -r *.ino src partitions.csv build/exotic-world/
           arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=custom \
             --build-property "compiler.cpp.extra_flags=-DFW_COMMIT=\"${GITHUB_SHA::7}\"" \
             --warnings all --export-binaries build/exotic-world 2>&1 | tee sortie.txt
@@ -430,7 +430,7 @@ jobs:
           export SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)
           cp build/exotic-world/build/esp32.esp32.esp32/exotic-world.ino.bin premiere.bin
           rm -rf build && mkdir -p build/exotic-world
-          cp *.ino *.h *.cpp partitions.csv build/exotic-world/
+          cp -r *.ino src partitions.csv build/exotic-world/
           arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=custom --warnings all \
             --build-property "compiler.cpp.extra_flags=-DFW_COMMIT=\"${GITHUB_SHA::7}\"" \
             --export-binaries build/exotic-world > /dev/null 2>&1
