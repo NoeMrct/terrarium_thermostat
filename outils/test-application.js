@@ -618,7 +618,7 @@ function creerApp(adressePage, avantChargement) {
     App.ouvrir(ID);
     App.panneau('maj');
     await attendre(600);
-    verifier('sans version publiée connue, la carte le dit', texte('#detail').includes('Mise à jour du firmware') && texte('#detail').includes('publiée'));
+    verifier('sans version publiée connue, la carte le dit', texte('#detail').includes('Mise à jour du socle') && texte('#detail').includes('publiée'));
     // Une version publiée plus récente que celle du socle : le bouton apparaît.
     App._versionPubliee({ version: '9.9.9', firmware: { version: '9.9.9', date: '2026-10-13' } });
     await attendre(600);

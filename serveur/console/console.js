@@ -2103,7 +2103,7 @@
     const corps = ouvrirFiche(pii(x.login));
     corps.append(
       h('span', { class: 'badges' }, badge(x.type === 'email' ? 'compte par e-mail' : 'compte à mot de passe', 'neutre'), x.admin ? badge('administrateur', 'warn') : null,
-        x.support ? badge('support', 'warn') : null, x.atelier && !x.admin ? badge('atelier', 'warn') : null, moiMeme ? badge('vous', 'ok') : null),
+        x.support ? badge('support', 'warn') : null, x.atelier && !x.admin ? badge('atelier', 'warn') : null, moiMeme ? badge('toi', 'ok') : null),
       stat([['créé', date(x.cree)], ['dernière connexion', depuis(x.derniereConnexion)], ['sessions ouvertes', nombre(x.sessions)],
         ['clés d\'accès', nombre(x.cles)], ['téléphones notifiés', nombre(x.notificationsPush.length)], ['référence au journal', x.reference]]),
       section('Socles',
@@ -2240,7 +2240,7 @@
       if (!await confirmer({ titre: 'Fermer toutes les sessions ?', texte: 'Le compte devra se reconnecter sur chacun de ses appareils.', bouton: 'Fermer les sessions' })) return;
       const r = await admin('POST', `/api/admin/utilisateurs/${encodeURIComponent(login)}/sessions/fermer`);
       message(`${r.fermees} session(s) fermée(s).`);
-      if (etat.session && etat.session.type === 'compte' && etat.session.qui.toLowerCase() === login.toLowerCase()) { sortir('Vos sessions ont été fermées.'); return; }
+      if (etat.session && etat.session.type === 'compte' && etat.session.qui.toLowerCase() === login.toLowerCase()) { sortir('Tes sessions ont été fermées.'); return; }
       await actualiser();
     },
     async 'basculer-admin'(el) {
