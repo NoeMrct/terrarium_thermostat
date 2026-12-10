@@ -15,7 +15,6 @@ void reveiller();  // sort l'écran de veille (activité, défaut, commande)
 // NE BLOQUE PAS : l'écran est rendu par rafraichir(), la régulation, le réseau
 // et la console continuent de tourner pendant ce temps.
 void appairage(const char *identifiant, const char *jeton, uint32_t secondes);
-bool appairageEnCours();
 // Mire de test (plein, puis damier) pendant `ms` ; false sans écran.
 bool mire(uint32_t ms);
 // Bouton BOOT : page suivante (zones, courbes des 6 dernières heures, réseau,

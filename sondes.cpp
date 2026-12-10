@@ -354,6 +354,4 @@ uint16_t identificationRestanteS() {
   return ecoule >= IDENTIFICATION_S ? 0 : (uint16_t)(IDENTIFICATION_S - ecoule);
 }
 
-const char *dernierResultatIdentification() { return g_identResultat; }
-
 }  // namespace Sondes

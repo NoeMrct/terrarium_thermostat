@@ -333,6 +333,9 @@ serveur d'avant ignorent ce qu'il ajoute.
   règles CSS qui ne s'appliquaient plus à rien (Consommation, cadre du rodage, compteur des
   rubriques de la console). Les recoins le gardent à zéro : `textes.test.js` refuse un texte que
   rien n'affiche, `styles.test.js` une classe que rien n'emploie.
+- **Firmware, accesseurs jamais appelés retirés** : `Reseau::mqttConnecte()`,
+  `Reseau::nomHote()`, `Affichage::appairageEnCours()` et
+  `Sondes::dernierResultatIdentification()`. Rien ne change à l'exécution.
 
 ### Corrigé
 - **Serveur, déni de service par les pings WebSocket** : `ws` passe de 8.22.0 à 8.23.1

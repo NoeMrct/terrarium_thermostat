@@ -3345,8 +3345,6 @@ const char *etatCourtMqtt() {
   }
 }
 
-bool mqttConnecte() { return mqtt.connected(); }
-
 void publierRapport(const String &texte) {
   if (!mqtt.connected()) return;
   mqtt.publish((sujetBase() + "/rapport").c_str(), texte.c_str(), true);
@@ -3381,7 +3379,6 @@ String adresse() {
   return g_connecte ? WiFi.localIP().toString() : String("hors ligne");
 }
 
-String nomHote() { return g_id + ".local"; }
 String ssidConfiguration() { return ssidPointAcces(); }
 
 void mettreAJour(const String &cible, bool forcer, char *erreur, size_t taille) {
