@@ -5,11 +5,13 @@ matériel, vérifier le protocole et le serveur, préparer les étiquettes des
 socles, provisionner un socle en fin de ligne et tester une vraie carte.
 
 ```
-npm install
+npm ci
 ```
 
-Les versions sont figées dans `package.json`. MQTT.js n'y sert qu'au socle
-simulé et aux tests : l'application, elle, a son propre client (`app/mqtt.js`).
+Les versions sont figées par `package-lock.json` : `npm ci` installe exactement
+celles-là (`npm install` pourrait en prendre de plus récentes). MQTT.js n'y sert
+qu'au socle simulé et aux tests : l'application, elle, a son propre client
+(`app/mqtt.js`).
 
 | Raccourci | Effet |
 |---|---|
@@ -57,7 +59,7 @@ l'application dans un navigateur (`test-navigateur`, `test-accessibilite`,
 `navigateur`, `accessibilite`, `visuel`, `charge` (pour l'interface),
 `lighthouse`, `icones`, `captures` et `pdf` ont besoin de Playwright (et
 d'axe-core, de Lighthouse CI), volontairement absents de `package.json` pour
-garder `npm install` léger :
+garder `npm ci` léger :
 `npm install --no-save playwright@1.56.0 axe-core @lhci/cli && npx playwright install chromium`.
 La CI les installe ainsi ; la version de Playwright est épinglée parce que les
 références visuelles dépendent du rendu de son Chromium.

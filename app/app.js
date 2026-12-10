@@ -59,7 +59,7 @@ const App = (() => {
       connexion: 'connexion…', connecte: 'connecté', reconnexion: 'reconnexion…', horsLigne: 'hors ligne',
       nonConnecte: 'non connecté', erreurLien: 'erreur : {m}', silencieux: 'silencieux depuis {m} min',
       brokerAffiche: 'Broker : {h}', sauverImpossible: 'Impossible d\'enregistrer la configuration sur cet appareil.',
-      pasDeConnexion: 'pas de connexion au broker', socleInconnu: 'socle inconnu', pasDeReponse: 'le socle n\'a pas répondu',
+      pasDeConnexion: 'pas de connexion au serveur', socleInconnu: 'socle inconnu', pasDeReponse: 'le socle n\'a pas répondu',
       refuse: 'refusé par le socle',
       notifDerive: '{nom} — dérive', notifDeriveCorps: '{zone} s\'éloigne de sa consigne.',
       notifDefaut: '{nom} — DÉFAUT', notifDefautCorps: '{zone} : {d}. Chauffage coupé.',
@@ -73,7 +73,7 @@ const App = (() => {
       conseilInefficace: 'Le tapis chauffe sans faire monter sa sonde : sondes inversées le plus souvent, sinon tapis débranché ou sonde hors de la zone.',
       aucunSocle: 'Aucun socle pour l\'instant', aucunSocleAide: 'Installe ton premier socle : l\'application te guide pas à pas, de l\'étiquette au Wi-Fi.',
       entretienMin: 'entretien : {m} min',
-      alertesAttente: '{n} alerte(s) en attente', majAppli: 'mets à jour l\'application', majSocle: 'firmware à mettre à jour',
+      alertesAttente: '{n} alerte(s) en attente', majAppli: 'mets à jour l\'application', majSocle: 'mise à jour du socle conseillée',
       socleSilencieux: 'Ce socle est annoncé en ligne mais n\'a rien publié depuis {m} min. Vérifie son réseau.',
       ongletCourbes: 'Courbes', ongletAppareil: 'Appareil', ongletService: 'Service',
       toutVaBien: 'tout va bien', defautDans: 'défaut {d} · {z}', jourJusqua: 'jour jusqu\'à {h}', nuitJusqua: 'nuit jusqu\'à {h}',
@@ -107,7 +107,7 @@ const App = (() => {
       defSonde: 'Sonde', defSurchauffe: 'Surchauffe', defFigee: 'Sonde figée', defInefficace: 'Chauffe sans effet',
       sousTemperatures: 'Jour {j} · nuit {n}', sousProgrammation: 'Jour à {j} · nuit à {n}', sousSoleil: 'Au rythme du soleil',
       sousCourbes: 'Dernières 24 h, 7 et 30 jours', aucuneAlerte: 'Aucune alerte en cours', defautEnCours: 'Un défaut demande ton attention',
-      sousSecurite: 'Coupure à {v}°', sousSecuriteAlim: 'Coupure à {v}° · bloc de {a} A', sousAppareil: 'Wi-Fi {r} dBm, signal {q}',
+      sousSecurite: 'Coupure à {v}°', sousSecuriteAlim: 'Coupure à {v}° · bloc de {a} A', sousAppareil: 'Signal Wi-Fi : {q}',
       sousService: 'Sondes, essai, journal, sauvegarde', sousServiceClient: 'Demander de l\'aide au support', versionX: 'Version {v}', majDispoCourt: 'Version {v} disponible',
       zones: 'Zones', commandesRapides: 'Commandes rapides', retourAccueil: 'Retour à l\'accueil du socle', entretienCourt: 'Entretien', reprendreCourt: 'Reprendre',
       attention1: '1 socle demande ton attention', attentionN: '{n} socles demandent ton attention',
@@ -139,7 +139,7 @@ const App = (() => {
       alNtfy: 'Alerte envoyée par le socle', alNtfyAide: 'Sujet ntfy privé : elle arrive même application fermée, même sans serveur',
       alAutresAdresses: 'Autre adresse, heartbeat', alAucune: 'Aucune alerte en cours', alUneEnCours: 'Une alerte en cours', alNEnCours: '{n} alertes en cours',
       alEssai: 'Envoyer une alerte de test', alEssaiEnvoye: 'Alerte de test envoyée : elle arrive en quelques secondes sur les téléphones abonnés.',
-      alEssaiParti: 'Alerte de test envoyée à {h}', alNtfyFirmware: 'Le socle doit avoir le firmware 3.5 pour être réglé d\'ici.',
+      alEssaiParti: 'Alerte de test envoyée à {h}', alNtfyFirmware: 'Ce socle doit être mis à jour (version 3.5 ou plus) pour être réglé d\'ici.',
       alNtfy1: 'Installe l\'application gratuite ntfy sur ce téléphone (ou garde la page ouverte).',
       alNtfy2: 'Abonne-toi au sujet {s} : « Ouvrir dans ntfy » le fait pour toi.',
       alNtfyOuvrir: 'Ouvrir dans ntfy', alNtfyCopier: 'Copier le sujet', alNtfyCopie: 'Sujet copié.',
@@ -164,12 +164,12 @@ const App = (() => {
       attenteReglages: 'En attente des réglages du socle…', etatZoneCourt: '{t}° · cible {c}°',
       dureeH: '{h} h', dureeJ: '{j} j', ariaCourbes: 'Courbes de température des deux zones', chargement: 'Chargement…',
       nbPoints: '{n} point(s) · trait plein : température, pointillés : consigne', aucunPoint: 'Aucun point sur cette période.',
-      aideHistorique: 'L\'historique reste sur le socle : il n\'est jamais recopié sur le broker. Au-delà de 24 h, les points que cette application a enregistrés en passant complètent les siens.',
-      aideHistoriqueCourt: 'L\'historique reste sur le socle : il n\'est jamais recopié sur le broker.',
+      aideHistorique: 'Ces courbes viennent du socle, qui garde son propre historique. Au-delà de 24 h, les points que cette application a enregistrés en passant complètent les siens.',
+      aideHistoriqueCourt: 'Ces courbes viennent du socle, qui garde son propre historique.',
       exporterCsv: 'Exporter en CSV', vueEntiere: 'Vue entière', zoomAide: 'Molette ou pincement pour zoomer, glisser pour déplacer, double-clic pour revenir.',
       minMaxJour: 'Min / max par jour', date: 'Date',
       exporterMinute: 'Exporter à la minute (CSV)', envoyerPeriode: 'Envoyer cette période au support',
-      envoyerPeriodeTitre: 'Envoyer cette période au support ?', envoyerPeriodeTexte: 'Le support verra les courbes de votre socle du {de} au {a}, à la minute. Vous pourrez préciser ce qui vous inquiète dans la conversation (Aide).',
+      envoyerPeriodeTitre: 'Envoyer cette période au support ?', envoyerPeriodeTexte: 'Le support verra les courbes de ton socle du {de} au {a}, à la minute. Tu pourras préciser ce qui t\'inquiète dans la conversation (Aide).',
       periodeEnvoyee: 'Période envoyée au support : la conversation est dans Aide.', periodeTexte: 'Période envoyée depuis les courbes : du {de} au {a}.{z}',
       periodeZone: ' {z} : de {min} à {max} °C.',
       legendeChauffe: 'Bandes sous la courbe : tapis alimentés (plus foncé : plus longtemps). Repères : ce qui s\'est passé.',
@@ -178,7 +178,7 @@ const App = (() => {
       evPlantage: 'Redémarrage inattendu{c}', evDefaut: '{z} : défaut{d}', evTropChaud: '{z} : trop chaud, sans chauffer', evDerive: '{z} : s\'éloigne de sa consigne',
       evRetabli: '{z} : revenue à la normale', evMaj: 'Mise à jour {v} : {e}', evMajDispo: 'Mise à jour {v} disponible',
       evNotification: 'Notification : « {c} »', evCommande: '{a}, par {q} : {r}',
-      quiVous: 'vous', quiAutre: 'un autre compte', quiSupport: 'le support', quiEquipe: 'l\'équipe', quiServeur: 'le serveur',
+      quiToi: 'toi', quiAutre: 'un autre compte', quiSupport: 'le support', quiEquipe: 'l\'équipe', quiServeur: 'le serveur',
       cmdAcceptee: 'acceptée', cmdRefusee: 'refusée ({e})', cmdSilence: 'sans réponse du socle',
       majEtapes: { 'en validation': 'en cours de validation', validee: 'installée', 'retour arriere': 'annulée, retour à la version d\'avant', echec: 'échec' },
       actionsCmd: { consigne: 'Consigne changée', zone: 'Réglages d\'une zone changés', globaux: 'Réglages de l\'appareil changés', programme: 'Programmation changée',
@@ -201,7 +201,7 @@ const App = (() => {
       horsPlage: 'du temps hors plage',
       pasAssezHist: 'Pas encore 24 h d\'historique.',
       cumulService: 'Depuis la mise en service : {h} h de chauffe · {k} kWh',
-      defautsCompte: 'Défauts depuis le démarrage : sonde {s} · surchauffe {c} · sonde figée {f}', firmware: 'Firmware {v}',
+      defautsCompte: 'Défauts depuis le démarrage : sonde {s} · surchauffe {c} · sonde figée {f}', firmware: 'Version {v}',
       sante: 'Santé du socle', signalWifi: 'Signal Wi-Fi', memoireLibre: 'Mémoire libre', plusGrandBloc: 'plus grand bloc {b} Ko',
       dernierRedemarrage: 'Dernier redémarrage', enService: 'En service depuis', majValidation: 'Mise à jour en cours de validation',
       protocole: 'Protocole', sigExcellent: 'excellent', sigBon: 'bon', sigFaible: 'faible', sigTresFaible: 'très faible', inconnu: 'inconnu',
@@ -264,14 +264,14 @@ const App = (() => {
       // verrouillage
       verrouillee: 'verrouillée', cryptoIndispo: 'Chiffrement indisponible dans ce navigateur (il faut HTTPS).',
       codeFaux: 'Code incorrect.', codeFauxAttente: 'Code incorrect — nouvel essai dans {s} s.',
-      definirCode: 'Code de verrouillage', aideCode: 'Au moins 4 caractères. Il chiffre le mot de passe du broker et les codes d\'appairage sur cet appareil ; il ne peut pas être retrouvé.',
+      definirCode: 'Code de verrouillage', aideCode: 'Au moins 4 caractères. Il chiffre tes identifiants de connexion et les codes d\'appairage sur cet appareil ; il ne peut pas être retrouvé.',
       nouveauCode: 'Nouveau code', confirmerCode: 'Confirme le code', codeTropCourt: '4 caractères au minimum.', codesDifferents: 'Les deux codes ne sont pas identiques.',
       codeDefini: 'Code défini : la configuration est chiffrée.', codeImpossible: 'Impossible de chiffrer : {m}', codeRetire: 'Code retiré : la configuration est de nouveau en clair.',
-      retirerCodeQ: 'Retirer le code de verrouillage ?', retirerCodeTexte: 'Les codes d\'appairage et le mot de passe du broker seront stockés en clair sur cet appareil.', retirer: 'Retirer',
-      effacerToutQ: 'Tout effacer ?', effacerToutTexte: 'Broker, socles et historique local disparaissent de cet appareil. Les socles continuent de chauffer ; leurs codes d\'appairage sont sur leur écran (commande jeton).', effacerTout: 'Tout effacer',
+      retirerCodeQ: 'Retirer le code de verrouillage ?', retirerCodeTexte: 'Les codes d\'appairage et tes identifiants de connexion seront stockés en clair sur cet appareil.', retirer: 'Retirer',
+      effacerToutQ: 'Tout effacer ?', effacerToutTexte: 'La connexion, les socles et l\'historique local disparaissent de cet appareil. Les socles continuent de chauffer ; leurs codes d\'appairage sont sur leur étiquette.', effacerTout: 'Tout effacer',
       // mise à jour du firmware
-      majTitre: 'Mise à jour du firmware', majInconnue: 'Firmware {v}. La version publiée n\'est pas connue ici (application hors ligne ou de développement).',
-      majAJour: 'Firmware {v} : à jour.', majDisponible: 'Version {v} disponible (installée : {a}). Le socle la télécharge lui-même, signature vérifiée, et revient en arrière seul si elle plante avant validation.',
+      majTitre: 'Mise à jour du socle', majInconnue: 'Version {v}. La version publiée n\'est pas connue ici (application hors ligne ou de développement).',
+      majAJour: 'Version {v} : à jour.', majDisponible: 'Version {v} disponible (installée : {a}). Le socle la télécharge lui-même, signature vérifiée, et revient en arrière seul si elle plante avant validation.',
       majInstaller: 'Mettre à jour vers {v}', majQ: 'Mettre à jour vers {v} ?', majTexte: 'Le chauffage continue pendant le téléchargement, puis s\'arrête quelques secondes, le temps de vérifier l\'image et de redémarrer. Ne coupe pas l\'alimentation du socle.', majTexteAncien: 'Le chauffage est coupé le temps de l\'écriture (moins d\'une minute), puis le socle redémarre. Ne coupe pas son alimentation.', majOk: 'Mettre à jour',
       majLancee: 'Téléchargement lancé sur le socle.', majRefusee: 'Mise à jour refusée : {m}', majTelechargement: 'Téléchargement en cours : {p} %', majRedemarre: 'Image écrite, le socle redémarre.',
       majErreur: 'Mise à jour en échec : {m}', interfaceLocale: 'interface locale (sur le même réseau)',
@@ -285,11 +285,11 @@ const App = (() => {
       majAutoReporter: 'Reporter de 7 jours', majAutoAnnulerReport: 'Annuler le report', majAutoVerifier: 'Vérifier maintenant',
       majAutoEnregistre: 'Mises à jour automatiques enregistrées.', majAutoReporteMsg: 'Mises à jour reportées de 7 jours.',
       majAutoReportAnnule: 'Report annulé.', majAutoVerifMsg: 'Vérification demandée au socle.',
-      majAutoAttente_prete: 'Installation en cours.', majAutoAttente_a_jour: 'Firmware à jour.',
+      majAutoAttente_prete: 'Installation en cours.', majAutoAttente_a_jour: 'Socle à jour.',
       majAutoAttente_a_verifier: 'Pas encore vérifié depuis le démarrage du socle.',
       majAutoAttente_refusee: 'Cette version est revenue en arrière sur ce socle : elle ne s\'installera plus seule.',
       majAutoAttente_desactivee: 'Désactivées : l\'installation se lance ici, à la main.',
-      majAutoAttente_non_signee: 'Ce firmware n\'exige pas d\'images signées : rien ne s\'installe seul, la mise à jour se lance ici.',
+      majAutoAttente_non_signee: 'Ce socle n\'installe pas ses mises à jour tout seul : lance la mise à jour ici.',
       majAutoAttente_echecs: 'Trois tentatives ratées : la mise à jour se lance ici, à la main.',
       majAutoAttente_heure: 'En attente de l\'heure (réseau).', majAutoAttente_reportee: 'Reportées.',
       majAutoAttente_pause: 'Déploiement suspendu par le fabricant.',
@@ -299,7 +299,7 @@ const App = (() => {
       majAutoAttente_demarrage: 'Socle démarré depuis moins de 10 min.', majAutoAttente_validation: 'L\'image actuelle attend encore sa validation.',
       majAutoAttente_defaut: 'En attente : une zone est en défaut.', majAutoAttente_autotune: 'En attente : apprentissage de la plaque en cours.',
       majAutoAttente_essai: 'En attente : essai en cours.', majAutoAttente_entretien: 'En attente : entretien en cours.',
-      majAutoAttente_support: 'En attente : accès support ouvert.', majAutoAttente_sans_manifeste: 'Ce firmware ne cherche pas de mises à jour.',
+      majAutoAttente_support: 'En attente : accès support ouvert.', majAutoAttente_sans_manifeste: 'Cette version du socle ne cherche pas de mises à jour.',
       // serveur
       serveur: 'Serveur', serveurAbsent: 'aucun serveur Terrariums derrière ce broker', socleRattache: 'Socle rattaché à ton compte sur le serveur.',
       rattachementRefuse: 'Rattachement refusé par le serveur : {m}', reessayer: 'Réessayer',
@@ -1935,14 +1935,14 @@ const App = (() => {
   /** @param {boolean} avecVides */
   function ordreAffichage(avecVides) {
     /** @type {Array<{type: string, socle?: any, nom?: string}>} */
-    const items = config.socles.filter(s => !groupeDe(s)).map(s => ({ type: 'socle', socle: s }));
+    const ordre = config.socles.filter(s => !groupeDe(s)).map(s => ({ type: 'socle', socle: s }));
     groupesConfig().forEach(g => {
       const membres = config.socles.filter(s => groupeDe(s) === g);
       if (!membres.length && !avecVides) return;
-      items.push({ type: 'groupe', nom: g });
-      membres.forEach(s => items.push({ type: 'socle', socle: s }));
+      ordre.push({ type: 'groupe', nom: g });
+      membres.forEach(s => ordre.push({ type: 'socle', socle: s }));
     });
-    return items;
+    return ordre;
   }
   function vueCompacte() {
     try { return localStorage.getItem(CLE_COMPACTE) === '1'; } catch (e) { return false; }
@@ -2169,13 +2169,13 @@ const App = (() => {
         <p class="aide" role="status" aria-live="polite" data-r="resultat"></p>`)}`;
   }
   function vivantOrdre() {
-    const items = ordreAffichage(true);
-    let h = groupesConfig().length ? (items[0] && items[0].type === 'socle' ? `<h3 class="titre-section">${t('orgSansGroupe')}</h3>` : '')
+    const ordre = ordreAffichage(true);
+    let h = groupesConfig().length ? (ordre[0] && ordre[0].type === 'socle' ? `<h3 class="titre-section">${t('orgSansGroupe')}</h3>` : '')
       : `<h3 class="titre-section">${t('orgOrdreNoms')}</h3>`;
     let n = 0;
-    items.forEach((it, k) => {
+    ordre.forEach((it, k) => {
       if (it.type === 'groupe') {
-        const vide = !(items[k + 1] && items[k + 1].type === 'socle');
+        const vide = !(ordre[k + 1] && ordre[k + 1].type === 'socle');
         h += `<div class="ligne-groupe"><label class="titre-section" for="grp-${k}">${t('orgGroupe', { g: esc(it.nom) })}</label>
           <div class="ligne-groupe-champ"><input id="grp-${k}" class="champ-groupe" data-groupe="${attr(it.nom)}" value="${attr(it.nom)}" maxlength="40" aria-label="${attr(t('orgNomGroupe'))}">
           ${vide ? `<button type="button" class="rond rond-petit" data-action="orgSupprimerGroupe" data-groupe="${attr(it.nom)}" aria-label="${attr(t('orgSupprimerGroupe', { g: it.nom }))}">${icone('i-corbeille')}</button>` : ''}</div>
@@ -2188,7 +2188,7 @@ const App = (() => {
       h += `<div class="ligne-ordre"><span class="rang" aria-hidden="true">${n}</span>
         <input class="champ-nom" data-id="${attr(s.id)}" value="${attr(nom)}" maxlength="40" aria-label="${attr(t('orgNomSocle', { n: nom }))}">
         <button type="button" class="rond rond-petit" data-action="orgMonter" data-id="${attr(s.id)}" aria-label="${attr(t('orgMonter', { n: nom }))}"${k === 0 ? ' disabled' : ''}>${icone('i-haut')}</button>
-        <button type="button" class="rond rond-petit" data-action="orgDescendre" data-id="${attr(s.id)}" aria-label="${attr(t('orgDescendre', { n: nom }))}"${k === items.length - 1 ? ' disabled' : ''}>${icone('i-bas')}</button></div>`;
+        <button type="button" class="rond rond-petit" data-action="orgDescendre" data-id="${attr(s.id)}" aria-label="${attr(t('orgDescendre', { n: nom }))}"${k === ordre.length - 1 ? ' disabled' : ''}>${icone('i-bas')}</button></div>`;
     });
     return h;
   }
@@ -2210,11 +2210,11 @@ const App = (() => {
     texte(r('resultat'), orgResultat);
   }
   function deplacerSocle(id, sens) {
-    const items = ordreAffichage(true);
-    const k = items.findIndex(it => it.type === 'socle' && it.socle.id === id);
-    const voisin = items[k + sens];
+    const ordre = ordreAffichage(true);
+    const k = ordre.findIndex(it => it.type === 'socle' && it.socle.id === id);
+    const voisin = ordre[k + sens];
     if (k < 0 || !voisin) return;
-    const s = items[k].socle;
+    const s = ordre[k].socle;
     if (voisin.type === 'socle') {
       const i = config.socles.indexOf(s), j = config.socles.indexOf(voisin.socle);
       config.socles[i] = voisin.socle; config.socles[j] = s;
@@ -2360,14 +2360,14 @@ const App = (() => {
       const a = dst.zones[z] || {}, b = src.zones[z] || {};
       const nomZ = a.nom || t('zoneN', { n: z + 1 });
       const params = {}, avant = {};
-      const changes = CHAMPS_TR.filter(c => c.zone && tr.cats[c.cat] && b[c.cle] !== undefined && b[c.cle] !== null && !egalTr(a[c.cle], b[c.cle]));
-      if (!changes.length) continue;
+      const changements = CHAMPS_TR.filter(c => c.zone && tr.cats[c.cat] && b[c.cle] !== undefined && b[c.cle] !== null && !egalTr(a[c.cle], b[c.cle]));
+      if (!changements.length) continue;
       if (ed.zones && ed.zones[z] && ed.zones[z].defaut) {
         lignes.push({ cle: 'defaut' + z, lib: nomZ, defaut: true });
         notes.push(t('trNoteDefaut', { n: nomSocleTr(tr.vers), z: nomZ }));
         continue;
       }
-      changes.forEach(c => {
+      changements.forEach(c => {
         params[c.cmd] = b[c.cle]; avant[c.cmd] = a[c.cle];
         lignes.push({ cle: c.cle + '|' + formatTr(c.f, a[c.cle]) + '|' + formatTr(c.f, b[c.cle]), lib: `${nomZ}, ${t(c.lib)}`, libSeul: majuscule(t(c.lib)),
           avant: formatTr(c.f, a[c.cle]), apres: formatTr(c.f, b[c.cle]) });
@@ -3093,7 +3093,7 @@ const App = (() => {
         return g ? t('sousSecuriteAlim', { v, a: deg(g.amperes) }) : t('sousSecurite', { v });
       }
       case 'general': return e.sante && typeof e.sante.rssi === 'number'
-        ? t('sousAppareil', { r: e.sante.rssi, q: t(qualiteSignal(e.sante.rssi)) }) : '';
+        ? t('sousAppareil', { q: t(qualiteSignal(e.sante.rssi)) }) : '';
       case 'service': return t(estEquipe() ? 'sousService' : 'sousServiceClient');
       case 'journal': return t('sousJournal');
       default: {
@@ -4106,7 +4106,7 @@ const App = (() => {
   const bascule = (id, cle, actif) => `<label class="interrupteur mt" for="${id}">${t(cle)}
     <input type="checkbox" id="${id}" role="switch"${actif ? ' checked' : ''}></label>`;
   const optionG = (v, lib, actuel) => `<option value="${v}"${actuel === v ? ' selected' : ''}>${lib}</option>`;
-  const formGeneraux = (g, interieur) => g ? `<form class="pile" data-form="generaux">${interieur}</form>`
+  const formulaireGeneraux = (g, interieur) => g ? `<form class="pile" data-form="generaux">${interieur}</form>`
     : `<section class="carte"><div class="squelette-bloc" aria-busy="true"><span class="sr-only">${t('chargementReglages')}</span>
       <span class="os os-1"></span><span class="os os-3"></span><span class="os os-3"></span></div></section>`;
   const soumettre = () => `<div class="boutons"><button class="btn" type="submit">${t('enregistrer')}</button></div>`;
@@ -4114,7 +4114,7 @@ const App = (() => {
   // L'alimentation se lit ici ; elle se règle à l'atelier, ou dans Service
   // (U20) : un courant trop haut laisserait deux tapis tirer plus que le bloc.
   function carteAlim(g) {
-    if (!g) return formGeneraux(g, '');
+    if (!g) return formulaireGeneraux(g, '');
     const deux = 2 * (+g.watts || 0) / (+g.volts || 12);
     const ensemble = deux <= (+g.amperes || 0) + 1e-6;
     // Le bloc d'alimentation (réglé à l'atelier) ne regarde que l'équipe.
@@ -4123,14 +4123,14 @@ const App = (() => {
         <small>${t(ensemble ? 'alimEnsemble' : 'alimTourDeRole', { i: decimal(Math.round(deux * 10) / 10), w: decimal(g.watts) })}</small></span>
         <span class="verrou-atelier">${icone('i-cadenas')}${t('atelier')}</span></div>
       <p class="aide">${t('aideAlimAtelier')}</p></section>` : ''}
-      ${g.zonePrioritaire === undefined ? '' : formGeneraux(g, `<section class="carte"><h2>${t('zonePrioritaire')}</h2>
+      ${g.zonePrioritaire === undefined ? '' : formulaireGeneraux(g, `<section class="carte"><h2>${t('zonePrioritaire')}</h2>
         <div class="rangee"><div><label for="gZP">${t('zonePrioritaire')}</label><select id="gZP">${optionG(0, t('aucune'), g.zonePrioritaire)}${optionG(1, t('zoneN', { n: 1 }), g.zonePrioritaire)}${optionG(2, t('zoneN', { n: 2 }), g.zonePrioritaire)}</select></div></div>
         <p class="aide">${t('aideZonePrio')}</p>${soumettre()}</section>`)}`;
   }
 
   function carteSoleil(g) {
     if (g && g.soleilActif === undefined) return '';       // firmware d'avant la 3.5
-    return formGeneraux(g, g && `<section class="carte"><h2>${t('soleil')}</h2><p class="aide">${t('aideSoleil')}</p>
+    return formulaireGeneraux(g, g && `<section class="carte"><h2>${t('soleil')}</h2><p class="aide">${t('aideSoleil')}</p>
       ${bascule('gSO', 'soleilActif', g.soleilActif)}
       <div class="rangee">${champG('gLat', t('latitude'), g.latitude)}${champG('gLon', t('longitude'), g.longitude)}${champG('gSDec', t('decalageSoleil'), g.soleilDecalageMin, 'numeric')}</div>
       ${soumettre()}</section>`);
@@ -4139,7 +4139,7 @@ const App = (() => {
   function structureGeneral(s) {
     const g = generaux[s.id];
     // La santé du socle (signal, mémoire, redémarrages) ne regarde que l'équipe.
-    return (estEquipe() ? `<section class="carte" data-r="sante"></section>` : '') + formGeneraux(g, g && `${g.prixKwh === undefined ? '' : `<section class="carte">
+    return (estEquipe() ? `<section class="carte" data-r="sante"></section>` : '') + formulaireGeneraux(g, g && `${g.prixKwh === undefined ? '' : `<section class="carte">
         <h2>${t('ecranCout')}</h2>
         <div class="rangee">
           <div><label for="gEN">${t('ecranNuit')}</label><select id="gEN">${optionG(0, t('ecranAttenue'), g.ecranNuit)}${optionG(1, t('ecranNormal'), g.ecranNuit)}${optionG(2, t('ecranEteint'), g.ecranNuit)}</select></div></div>
@@ -4468,7 +4468,7 @@ const App = (() => {
       case 'maj disponible': return t('evMajDispo', { v: e.version || '?' });
       case 'notification': return t('evNotification', { c: e.corps || '' });
       case 'commande': {
-        const qui = { vous: 'quiVous', 'autre compte': 'quiAutre', support: 'quiSupport', 'équipe': 'quiEquipe', serveur: 'quiServeur' }[e.qui] || 'quiServeur';
+        const qui = { vous: 'quiToi', 'autre compte': 'quiAutre', support: 'quiSupport', 'équipe': 'quiEquipe', serveur: 'quiServeur' }[e.qui] || 'quiServeur';
         const r = e.sansReponse ? t('cmdSilence') : e.ok === false ? t('cmdRefusee', { e: e.erreur || '?' }) : t('cmdAcceptee');
         return t('evCommande', { a: t('actionsCmd')[e.action] || e.action, q: t(qui), r });
       }

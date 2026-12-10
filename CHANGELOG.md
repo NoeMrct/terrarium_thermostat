@@ -336,6 +336,21 @@ serveur d'avant ignorent ce qu'il ajoute.
 - **Firmware, accesseurs jamais appelés retirés** : `Reseau::mqttConnecte()`,
   `Reseau::nomHote()`, `Affichage::appairageEnCours()` et
   `Sondes::dernierResultatIdentification()`. Rien ne change à l'exécution.
+- **Application, ni jargon ni vouvoiement côté client** : « broker », « firmware » et « dBm »
+  ne s'affichent plus à un client (il lit serveur, socle, version, signal Wi-Fi, identifiants
+  de connexion) ; l'envoi d'une période au support et le journal (« par toi ») tutoient ;
+  l'effacement complet renvoie à l'étiquette du socle plutôt qu'à une commande série. Ce que
+  voit l'équipe ne change pas. En anglais de même.
+- **Console d'administration, tutoiement partout** : « Tes sessions ont été fermées », badge
+  « toi » sur son propre compte, comme le reste de la console.
+- **Documentation d'installation des outils** : `npm ci` plutôt que `npm install`, qui pouvait
+  prendre des versions plus récentes que celles de `package-lock.json`.
+- **Croquis renommé `exotic-world.ino`** (le projet porte le nom de la marque) : le dossier du
+  dépôt doit s'appeler pareil, Arduino l'exige
+  (`git clone https://github.com/NoeMrct/terrarium_thermostat exotic-world`). Les workflows
+  compilent dans `build/exotic-world/`. Ne changent pas : le dépôt GitHub, les adresses des
+  mises à jour, les noms des fichiers publiés (`terrarium-X.Y.Z-firmware.bin`) et le nom de
+  projet que les socles en service vérifient (`MAJAUTO_PROJET`).
 
 ### Corrigé
 - **Serveur, déni de service par les pings WebSocket** : `ws` passe de 8.22.0 à 8.23.1
@@ -427,6 +442,8 @@ serveur d'avant ignorent ce qu'il ajoute.
 - **Manuel en anglais** : il décrivait encore la rubrique « Energy use » (consommation du mois,
   prix du kWh), retirée de l'application et déjà absente du manuel en français ; les deux
   manuels ont de nouveau la même section 9.
+- **Service (équipe), socle trop ancien** : le message renvoyait à l'onglet Appareil pour la
+  mise à jour ; elle se fait dans la rubrique Mises à jour.
 
 ## [3.5.2] — 2026-11-21
 

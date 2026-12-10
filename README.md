@@ -120,8 +120,10 @@ Dans l'IDE Arduino :
 
 ## Étape 2 — Ouvrir le projet
 
-Ouvre `terrarium_thermostat.ino`. Les autres fichiers apparaissent
-automatiquement en onglets.
+Ouvre `exotic-world.ino`. Les autres fichiers apparaissent
+automatiquement en onglets. L'IDE Arduino exige que le dossier porte le même
+nom que le croquis : clone le dépôt dans un dossier `exotic-world`
+(`git clone https://github.com/NoeMrct/terrarium_thermostat exotic-world`).
 
 ## Étape 3 — Les réglages de la carte
 
@@ -639,7 +641,7 @@ d'appairage volé ne permet pas de faire charger un binaire hébergé ailleurs.
 ## Depuis l'onglet Réseau de l'interface web, mode technique (rien à installer)
 
 1. Dans l'IDE Arduino, **Croquis → Exporter les binaires compilés** : un fichier
-   `terrarium_thermostat.ino.bin` apparaît à côté du croquis.
+   `exotic-world.ino.bin` apparaît à côté du croquis.
 2. Ouvrir l'interface web du socle en mode technique
    (`http://terraXXXXXX.local/#technique`), onglet **Réseau**, section
    « Mise à jour du firmware », choisir ce fichier, téléverser.
@@ -883,7 +885,7 @@ Côté réseau et interfaces, `outils/` complète la couverture sans matériel :
 
 ```
 cd outils
-npm install
+npm ci
 node test-page-web.js       l'interface web embarquée, dans un DOM sans navigateur
 node construire-demo.js && node test-demo.js
 node socle-simule.js &      un faux socle sur un vrai broker MQTT
@@ -1052,7 +1054,7 @@ défaut.
 
 | Fichier | Rôle |
 |---|---|
-| `terrarium_thermostat.ino` | Assemble les modules, boucle principale, pilotage des sorties |
+| `exotic-world.ino` | Assemble les modules, boucle principale, pilotage des sorties |
 | `controle.h` / `.cpp` | Le cerveau : zones, partage de l'alimentation, diagnostics, apprentissage de la plaque. Sans dépendance Arduino |
 | `regulation.h` / `.cpp` | La régulation par modèle : estimateur de la plaque, trajectoire d'approche, commande, apprentissage par impulsions. Sans dépendance Arduino |
 | `anneau.h` / `.cpp` | Index du journal circulaire d'historique. Sans dépendance Arduino, donc testable sur PC |

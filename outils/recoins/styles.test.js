@@ -50,13 +50,17 @@ const FEUILLES = [
   }
 ];
 
+// Un nom de classe devient un motif : tout caractère spécial y est échappé, pas
+// seulement le tiret (CodeQL, « Incomplete string escaping »).
+const echapperRegex = s => s.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&');
+
 for (const { feuille, sources, prefixes } of FEUILLES) {
   test(`${feuille} : chaque classe sert`, () => {
     const texte = sources.map(lire).join('\n');
     const toutes = classes(feuille);
     assert.ok(toutes.size > 50, `${toutes.size} classes seulement : l'analyse de ${feuille} a-t-elle échoué ?`);
     const mortes = [...toutes].filter(c => !prefixes.some(p => c.startsWith(p))
-      && !new RegExp(`(?<![\\w-])${c.replace(/[-]/g, '\\-')}(?![\\w-])`).test(texte));
+      && !new RegExp(`(?<![\\w-])${echapperRegex(c)}(?![\\w-])`).test(texte));
     assert.deepEqual(mortes, [], `classes sans usage dans ${sources.join(', ')}`);
   });
 }

@@ -110,7 +110,7 @@ test('lecture seule, firmware d\'avant, réglage pas encore lu, socle muet', asy
   assert.match(ntfy(lecture), /lecture seule/);
   assert.equal(lecture.$('#al-ntfy').disabled, true);
   const ancien = await alertes({ proto: 3 });
-  assert.match(ntfy(ancien), /firmware 3\.5/);
+  assert.match(ntfy(ancien), /version 3\.5/);
   const lent = await alertes({ reseau: null });
   assert.match(ntfy(lent), /\S/);
   const muet = await alertes({ repondre: (id, c) => (c.action === 'reseau' ? { ok: false, erreur: 'muet' } : undefined) });

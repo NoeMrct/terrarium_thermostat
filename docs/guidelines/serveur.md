@@ -33,7 +33,11 @@ deploiement/        scripts de machine (installation, DuckDNS…)
   }
   ```
 
-  `maintenant` est toujours injectable : un test avance l'horloge sans attendre.
+  Une classe dont un test doit avancer l'horloge reçoit `maintenant` (`Atelier`,
+  `Audit`, `Support`, `Suivi`, `Historique`, `Commandes`) ; une fonction pure le
+  prend en paramètre (`tourner(maintenant = Date.now())`). Du code plus ancien
+  (comptes, API, broker) lit encore `Date.now()` : toute logique de délai
+  nouvelle, ou retouchée, passe par `maintenant`.
   Pas de `require` d'un autre domaine pour « aller chercher » un objet : on le
   reçoit.
 - `serveur.js` est le seul endroit qui lit `process.env` et assemble les classes.

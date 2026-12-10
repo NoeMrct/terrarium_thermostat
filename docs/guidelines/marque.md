@@ -33,7 +33,10 @@ marque prendra la racine (voir `site-marque.md`).
 - **Tutoiement** dans l'application, l'aide, les notifications et le site
   (cohérence avec l'application). **Vouvoiement** dans les mentions légales, la
   politique de confidentialité, les conditions de vente, la conformité et les
-  échanges officiels (fournisseurs, administration).
+  échanges officiels (fournisseurs, administration). L'étiquette imprimée sur
+  le socle vouvoie aussi (« Scannez pour installer »), comme les mentions
+  réglementaires qu'elle porte ; l'atelier et la console, réservés à l'équipe,
+  tutoient.
 - Phrases courtes, verbe d'action en tête sur les boutons (« Installer un
   socle », « Demander de l'aide »), et un bouton nomme toujours son geste.
 - Ce qui rassure avant ce qui impressionne : sécurité (coupure automatique,

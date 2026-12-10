@@ -60,7 +60,7 @@ cd outils && node construire-demo.js
 
 ```
 cd outils
-npm install mqtt qrcode jsdom
+npm ci
 ```
 
 ## Démarrer le broker
@@ -209,7 +209,10 @@ de cette section sert à compiler soi-même.
 
 ## Les réglages de la carte
 
-Ouvrir `terrarium_thermostat.ino` — les autres fichiers apparaissent en onglets.
+Ouvrir `exotic-world.ino` — les autres fichiers apparaissent en onglets. Le
+dossier doit porter le même nom que le croquis (`exotic-world`), sans quoi l'IDE
+Arduino propose de déplacer le seul `.ino` : cloner avec
+`git clone https://github.com/NoeMrct/terrarium_thermostat exotic-world`.
 
 | Réglage | Valeur |
 |---|---|

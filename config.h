@@ -179,7 +179,7 @@ uint8_t chauffeCodee(uint8_t partPct);
 int16_t chauffeDecodee(uint8_t code);  // -1 : inconnue
 
 // Mise à jour du firmware : la boucle principale ne tourne plus pendant qu'une
-// image s'écrit. Régime du chauffage pendant ce temps (terrarium_thermostat.ino).
+// image s'écrit. Régime du chauffage pendant ce temps (exotic-world.ino).
 enum RegimeMaj : uint8_t {
   REGIME_NORMAL = 0,  // pas d'image en cours : la boucle régule
   REGIME_FLUX,        // blocs en cours de réception : un tour de régulation par bloc

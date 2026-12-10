@@ -47,6 +47,9 @@ bool cibleAcceptable(const char *url, const char *version, const char *courante,
 // segment (8), puis le descripteur d'application, version en 0x30 et nom du
 // projet en 0x50 (32 octets chacun).
 const size_t TAILLE_ENTETE_IMAGE = 0x70;
+// Nom de projet écrit dans chaque image (version_image.cpp). Il ne change
+// jamais, même depuis que le croquis s'appelle exotic-world.ino : un socle en
+// service refuse une image d'un autre projet, et ne recevrait plus rien.
 #define MAJAUTO_PROJET "terrarium_thermostat"
 // true : image ESP32 (magie 0xE9) qui porte un descripteur d'application
 // (magie 0xABCD5432). Version et projet en sortent, vides s'ils ne sont pas

@@ -12,7 +12,7 @@ secondaire à la régulation et à la sécurité.
 | **Cœur pur** (sans Arduino) | `controle`, `regulation`, `anneau`, `format`, `liaisons`, `traces`, `protocole`, `qr`, `soleil`, `majauto`, `suivi`, `reglages` | `stdint.h` / `stddef.h` / `math.h` seulement ; ni `millis()`, ni `Serial`, ni GPIO, ni fichier. Tout entre par paramètres, tout sort par accesseurs. Testé sur PC dans `sim/`. |
 | **Matériel et système** | `sondes`, `stockage`, `courant`, `affichage`, `facade`, `sauvegarde`, `essai`, `taches` | branchent le cœur sur le bus 1-Wire, la NVS/LittleFS, l'écran, le bouton |
 | **Réseau** | `reseau` (Wi-Fi, page locale, MQTT, OTA, alertes), `console` (série), `signature` | ne prennent aucune décision de régulation |
-| **Point d'entrée** | `terrarium_thermostat.ino` | `setup()` / `loop()` : appelle les `demarrer()` puis les `boucle(maintenant)` |
+| **Point d'entrée** | `exotic-world.ino` | `setup()` / `loop()` : appelle les `demarrer()` puis les `boucle(maintenant)` |
 
 Une règle de décision nouvelle (seuil, transition, validation d'une saisie)
 s'écrit **dans le cœur pur**, avec son banc `sim/test-*.cpp`, puis le module
@@ -89,6 +89,15 @@ void boucle(uint32_t maintenant);
   simulé, `PROTOCOLE.md`).
 - `FW_VERSION` (`config.h`) change à chaque publication ; `PROTO_VERSION` change
   quand une application plus ancienne ne comprendrait plus.
+- Le croquis s'appelle `exotic-world.ino`, et son dossier `exotic-world` : Arduino
+  exige le même nom pour les deux (la CI recopie les sources dans
+  `build/exotic-world/`). Le dépôt GitHub garde son nom, `terrarium_thermostat`,
+  comme les adresses des mises à jour et les fichiers publiés
+  (`terrarium-X.Y.Z-firmware.bin`).
+- Le nom de projet écrit dans chaque image (`MAJAUTO_PROJET`, `majauto.h`,
+  repris par `version_image.cpp`) **ne change jamais**, même si le croquis ou le
+  dépôt sont renommés : un socle en service refuse une image qui porte un autre
+  nom, et ne recevrait plus aucune mise à jour.
 - Commandes de réglage signées (HMAC-SHA256 du code d'appairage, horodatées) :
   le code ne circule jamais en clair sur le broker.
 - Publication sur changement (décision `0006`) : une zone est republiée dès que

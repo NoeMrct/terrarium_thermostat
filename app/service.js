@@ -21,7 +21,7 @@
 
 const TEXTES = {
   fr: {
-    protoAncien: 'Ces outils demandent le firmware 3.5 (protocole 4). Mets le socle à jour depuis l\'onglet Appareil.',
+    protoAncien: 'Ces outils demandent le firmware 3.5 (protocole 4). Mets le socle à jour depuis la rubrique Mises à jour.',
     horsLigne: 'Le socle est hors ligne : ces outils reviennent avec lui.',
     chargement: 'Chargement…',
     sondes: 'Sondes', aideSondes: 'Chaque zone suit l\'adresse de sa sonde. Après avoir branché une sonde, relis le bus.',
@@ -98,7 +98,7 @@ const TEXTES = {
     statuts: { nouvelle: 'reçue', 'en cours': 'en cours', 'attente client': 'réponse du support', 'résolue': 'résolue' }
   },
   en: {
-    protoAncien: 'These tools need firmware 3.5 (protocol 4). Update the base from the Device tab.',
+    protoAncien: 'These tools need firmware 3.5 (protocol 4). Update the base from the Updates section.',
     horsLigne: 'The base is offline: these tools come back with it.',
     chargement: 'Loading…',
     sondes: 'Probes', aideSondes: 'Each zone follows its probe\'s address. After plugging a probe in, rescan the bus.',

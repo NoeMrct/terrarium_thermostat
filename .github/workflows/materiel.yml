@@ -43,11 +43,11 @@ jobs:
       - name: Compiler
         run: |
           export SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)
-          mkdir -p build/terrarium_thermostat
-          cp *.ino *.h *.cpp partitions.csv build/terrarium_thermostat/
+          mkdir -p build/exotic-world
+          cp *.ino *.h *.cpp partitions.csv build/exotic-world/
           arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=custom \
             --build-property "compiler.cpp.extra_flags=-DFW_COMMIT=\"${GITHUB_SHA::7}\"" \
-            --export-binaries build/terrarium_thermostat
+            --export-binaries build/exotic-world
       - name: Flasher, démarrer, auto-test, repos, mise à jour
         env:
           PORT_SERIE: ${{ vars.PORT_SERIE }}
@@ -57,5 +57,5 @@ jobs:
         run: |
           VERSION=$(sed -n 's/#define FW_VERSION "\(.*\)"/\1/p' config.h)
           node outils/test-materiel.js --port "$PORT_SERIE" --version "$VERSION" \
-            --flasher build/terrarium_thermostat/build/esp32.esp32.esp32 \
+            --flasher build/exotic-world/build/esp32.esp32.esp32 \
             ${SOCLE_URL:+--ota "$SOCLE_URL" --utilisateur "$SOCLE_UTILISATEUR" --mot-de-passe "$SOCLE_MOT_DE_PASSE"}

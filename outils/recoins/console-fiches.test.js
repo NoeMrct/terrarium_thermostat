@@ -13,6 +13,8 @@ const { jusqua, rep, serveur, connectee } = require('./console-outils');
 const il = s => new Date(Date.now() - s * 1000).toISOString();
 const ouverte = c => jusqua(() => c.$('#fiche').open, 2000);
 const fiche = c => c.texte('#fiche-corps');
+// Le badge « toi » marque son propre compte (les badges se suivent sans espace dans le texte).
+const badgeToi = c => { const f = c.$('#fiche-corps'); return !!f && [...f.querySelectorAll('.badge')].some(x => x.textContent === 'toi'); };
 
 const SOCLE_RICHE = {
   id: 'terraX1X1X1', enLigne: true, vu: il(20), plantage: true, maj: { etape: 'retour arrière' },
@@ -281,7 +283,7 @@ test('fiche d\'un compte : la sienne (administrateur, sessions), un support-atel
   // La sienne : pas de retrait de ses droits, pas d'effacement, « Fermer toutes mes sessions ».
   await c.ficheCompte('chef');
   assert.ok(await ouverte(c));
-  assert.ok(await jusqua(() => /vous/.test(fiche(c)), 2000));
+  assert.ok(await jusqua(() => badgeToi(c), 2000));
   assert.match(fiche(c), /Fermer toutes mes sessions \(dont celle-ci\)/);
   assert.ok(!c.$('#fiche [data-action="basculer-admin"]') && !c.$('#fiche [data-action="supprimer-compte"]'));
   // Un compte support et atelier, avec une clé d'accès (fiche du serveur, complétée) ; sans journal.
@@ -379,9 +381,9 @@ test('fiche d\'un compte : la sienne (administrateur, sessions), un support-atel
   await c.bouton('telecharger-lecture');
   // Fermer toutes ses propres sessions : la console se referme.
   await c.ficheCompte('chef');
-  assert.ok(await jusqua(() => /vous/.test(fiche(c)), 2000));
+  assert.ok(await jusqua(() => badgeToi(c), 2000));
   const moi = c.bouton('fermer-sessions', { 'data-login': 'chef' }, 0);
   await c.confirmer(true);
   await moi;
-  assert.ok(await jusqua(() => /Vos sessions ont été fermées/.test(c.texte('#connexion-erreur')), 2000));
+  assert.ok(await jusqua(() => /Tes sessions ont été fermées/.test(c.texte('#connexion-erreur')), 2000));
 });

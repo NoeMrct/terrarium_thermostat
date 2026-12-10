@@ -612,7 +612,7 @@
         h('button', { type: 'button', class: 'btn btn-fantome btn-petit', 'data-action': 'reponse-supprimer', 'data-id': x.id, texte: 'Supprimer' }))))
       : h('li', {}, h('span', { class: 'aide', texte: 'Aucune réponse type.' })));
   }
-  function viderFormReponse() {
+  function viderFormulaireReponse() {
     /** @type {HTMLInputElement} */ ($('#rt-id')).value = '';
     /** @type {HTMLInputElement} */ ($('#rt-titre')).value = '';
     /** @type {HTMLTextAreaElement} */ ($('#rt-texte')).value = '';
@@ -1876,7 +1876,7 @@
       stat([['tâche', p.tache], ['adresse', p.pc], ['cause', `${p.cause} — ${CAUSES_XTENSA[p.cause] || 'voir le code d\'exception Xtensa'}`],
         ['redémarrage', sa.reset || '—'], ['firmware', sa.version || '—']]),
       h('p', { class: 'aide', texte: `Pile : ${p.pile.join(' ') || '—'}. Pour lire les fonctions en cause, avec le fichier .elf de la version ${sa.version || 'du socle'} :` }),
-      h('pre', { class: 'bloc-texte', texte: `xtensa-esp32-elf-addr2line -pfiaC -e terrarium_thermostat.ino.elf ${adresses}` }),
+      h('pre', { class: 'bloc-texte', texte: `xtensa-esp32-elf-addr2line -pfiaC -e exotic-world.ino.elf ${adresses}` }),
       h('p', { class: 'aide', texte: 'Le coredump complet se télécharge sur la page locale du socle (/api/coredump).' }));
   }
 
@@ -2103,7 +2103,7 @@
     const corps = ouvrirFiche(pii(x.login));
     corps.append(
       h('span', { class: 'badges' }, badge(x.type === 'email' ? 'compte par e-mail' : 'compte à mot de passe', 'neutre'), x.admin ? badge('administrateur', 'warn') : null,
-        x.support ? badge('support', 'warn') : null, x.atelier && !x.admin ? badge('atelier', 'warn') : null, moiMeme ? badge('vous', 'ok') : null),
+        x.support ? badge('support', 'warn') : null, x.atelier && !x.admin ? badge('atelier', 'warn') : null, moiMeme ? badge('toi', 'ok') : null),
       stat([['créé', date(x.cree)], ['dernière connexion', depuis(x.derniereConnexion)], ['sessions ouvertes', nombre(x.sessions)],
         ['clés d\'accès', nombre(x.cles)], ['téléphones notifiés', nombre(x.notificationsPush.length)], ['référence au journal', x.reference]]),
       section('Socles',
@@ -2240,7 +2240,7 @@
       if (!await confirmer({ titre: 'Fermer toutes les sessions ?', texte: 'Le compte devra se reconnecter sur chacun de ses appareils.', bouton: 'Fermer les sessions' })) return;
       const r = await admin('POST', `/api/admin/utilisateurs/${encodeURIComponent(login)}/sessions/fermer`);
       message(`${r.fermees} session(s) fermée(s).`);
-      if (etat.session && etat.session.type === 'compte' && etat.session.qui.toLowerCase() === login.toLowerCase()) { sortir('Vos sessions ont été fermées.'); return; }
+      if (etat.session && etat.session.type === 'compte' && etat.session.qui.toLowerCase() === login.toLowerCase()) { sortir('Tes sessions ont été fermées.'); return; }
       await actualiser();
     },
     async 'basculer-admin'(el) {
@@ -2336,7 +2336,7 @@
       remplir($('#rt-titre-form'), `Modifier « ${r.titre} »`);
       $('#rt-titre').focus();
     },
-    'reponse-vider'() { viderFormReponse(); },
+    'reponse-vider'() { viderFormulaireReponse(); },
     async 'reponse-supprimer'(el) {
       const r = etat.reponses.find(x => String(x.id) === el.dataset.id);
       if (!r || !await confirmer({ titre: `Supprimer « ${r.titre} » ?`, texte: 'La réponse type disparaît pour toute l\'équipe.', bouton: 'Supprimer' })) return;
@@ -2785,7 +2785,7 @@
       if (!titre || !texte) { message('Un titre et un texte.', true); return; }
       admin('POST', `/api/admin/support/reponses${id ? `/${id}` : ''}`, { titre, texte }).then(async () => {
         message(id ? 'Réponse type modifiée.' : 'Réponse type ajoutée.');
-        viderFormReponse();
+        viderFormulaireReponse();
         await chargerReponses();
       }).catch(echec);
     } else if (f.dataset.form === 'relance') {
