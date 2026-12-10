@@ -399,8 +399,6 @@ void appairage(const char *identifiant, const char *jeton, uint32_t secondes) {
   rafraichir();  // visible sans attendre la seconde suivante
 }
 
-bool appairageEnCours() { return g_appairageFin != 0; }
-
 void expedition(const char *identifiant) {
   snprintf(g_idExpedition, sizeof g_idExpedition, "%s", identifiant ? identifiant : "");
   g_expedition = true;

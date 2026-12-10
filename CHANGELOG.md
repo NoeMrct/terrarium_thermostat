@@ -327,6 +327,15 @@ serveur d'avant ignorent ce qu'il ajoute.
 - Firmware : le code défensif que la couverture a montré inatteignable est retiré (attente entre
   deux tapis jamais lue, gardes redondantes) ou remplacé par une vérification à la compilation
   (deux zones, un tapis par zone).
+- **Application, textes et styles morts retirés** : 62 textes que plus rien n'affichait (ancien
+  onglet Consommation, anciens onglets État et Réglages, anciennes actions d'entretien…), en
+  français et en anglais, 7 traductions de la page d'accueil sans élément à traduire, et les
+  règles CSS qui ne s'appliquaient plus à rien (Consommation, cadre du rodage, compteur des
+  rubriques de la console). Les recoins le gardent à zéro : `textes.test.js` refuse un texte que
+  rien n'affiche, `styles.test.js` une classe que rien n'emploie.
+- **Firmware, accesseurs jamais appelés retirés** : `Reseau::mqttConnecte()`,
+  `Reseau::nomHote()`, `Affichage::appairageEnCours()` et
+  `Sondes::dernierResultatIdentification()`. Rien ne change à l'exécution.
 
 ### Corrigé
 - **Serveur, déni de service par les pings WebSocket** : `ws` passe de 8.22.0 à 8.23.1
@@ -411,6 +420,13 @@ serveur d'avant ignorent ce qu'il ajoute.
   jour par jour) ; elle dit 0 %. Une sonde en défaut sans libellé était « en cause (undefined) »
   sous le schéma du câblage ; elle est « en cause (défaut) ». Une erreur imprévue au dessin
   d'une courbe (fiche d'un socle, courbes de la flotte) laissait « Chargement… » ; elle se dit.
+- **Aide et page locale du socle, couleur de la barre du navigateur** : elle reprenait les gris
+  de l'ancienne palette (`#f3f5f7`, `#0f1115`) au-dessus d'une page blanche (ou quasi noire en
+  sombre) ; c'est désormais le fond de la page, `#ffffff` et `#0d0e10`, comme l'application et
+  l'atelier. Aide régénérée, page locale recompressée.
+- **Manuel en anglais** : il décrivait encore la rubrique « Energy use » (consommation du mois,
+  prix du kWh), retirée de l'application et déjà absente du manuel en français ; les deux
+  manuels ont de nouveau la même section 9.
 
 ## [3.5.2] — 2026-11-21
 

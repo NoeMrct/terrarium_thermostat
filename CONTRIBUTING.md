@@ -14,6 +14,9 @@ montre l'ordre dans lequel tout s'enchaîne.
 
 ## Règles du dépôt
 
+Le résumé de toutes les conventions (et de ce que Claude doit respecter) est dans
+`CLAUDE.md` ; le détail par partie, dans `docs/guidelines/`.
+
 - **Un fichier généré se régénère, il ne se retouche pas** : `app/demo.html`
   (`construire-demo.js`), `app/aide.html` et `app/aide.en.html`
   (`construire-aide.js`, depuis `docs/manuel.md` et `docs/manuel.en.md` — les
@@ -41,8 +44,8 @@ montre l'ordre dans lequel tout s'enchaîne.
   s'ouvrir vite sur un téléphone en 4G. Lighthouse le vérifie en CI (performance
   ≥ 90) ; `outils/budget.js` affiche ce que pèse chaque fichier, pour information.
   Les outils peuvent avoir des dépendances.
-- Les fichiers C++ nouveaux suivent `.clang-format` ; les anciens gardent leur mise
-  en forme (ils passeront au formateur dans un commit dédié, sans autre changement).
+- Tout le C++ suit `.clang-format`, sauf les en-têtes générés `*_gz.h` : la CI
+  (`clang-format --dry-run --Werror`) et le hook de pré-commit le vérifient.
 - Chaque changement visible va dans `CHANGELOG.md`, section *Non publié*.
 
 ## Publier une version

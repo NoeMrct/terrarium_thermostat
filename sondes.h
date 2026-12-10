@@ -51,7 +51,6 @@ bool lancerIdentification(uint8_t zone, char *message, size_t taille);
 void annulerIdentification();
 int8_t zoneEnIdentification();  // -1 : aucune en cours
 uint16_t identificationRestanteS();
-const char *dernierResultatIdentification();
 
 }  // namespace Sondes
 

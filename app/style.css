@@ -856,32 +856,6 @@ main.page > * + * { margin-top: 14px; }
 .journal-texte small { font-size: 13px; color: var(--texte-2); overflow-wrap: anywhere; }
 .journal-fin { margin-top: 14px; text-align: center; }
 
-/* ---- consommation ------------------------------------------------------------ */
-.conso-tete { display: flex; flex-direction: column; gap: 4px; padding-top: 6px; }
-.conso-total { display: flex; align-items: baseline; flex-wrap: wrap; gap: 12px; }
-.conso-total > span:last-child { font-size: 16px; color: var(--texte-2); font-variant-numeric: tabular-nums; }
-.conso-barres { margin-top: 22px; }
-.conso-barres > svg:first-child { display: block; width: 100%; height: 130px; }
-.conso-barres rect { fill: var(--texte); }
-.conso-barres rect.en-cours { fill: var(--ligne-forte); }
-.conso-jours { display: block; width: 100%; height: auto; margin-top: 4px; }
-.conso-jours text { font-size: 9px; fill: var(--texte-2); text-anchor: middle; font-variant-numeric: tabular-nums; }
-.conso-legende { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; }
-.conso-titre { margin: 24px 0 6px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
-.conso-lignes { border-bottom: 1px solid var(--ligne); margin-bottom: 18px; }
-.conso-ligne { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 0; border-top: 1px solid var(--ligne); }
-.pastille.socle { background: var(--texte-3); }
-.conso-texte { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.conso-texte > span { font-size: 16px; overflow-wrap: anywhere; }
-.conso-texte small { font-size: 13px; color: var(--texte-2); }
-.conso-valeur { font-size: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.conso-prix { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 20px; }
-.conso-prix label { display: flex; flex-direction: column; gap: 2px; margin: 0; }
-.conso-prix label > span { font-size: 16px; color: var(--texte); font-weight: 400; }
-.conso-prix small { font-size: 13px; color: var(--texte-2); }
-.champ-euro { display: flex; align-items: center; gap: 6px; }
-.champ-euro input { width: 84px; text-align: right; }
-
 /* ----------------------------------------------------------------- liste : groupes et vue compacte (U9) */
 .titre-groupe { grid-column: 1 / -1; margin: 10px 2px 0; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--texte-2); }
 #socles.compacte { display: block; border: 1px solid var(--ligne); border-radius: 16px; overflow: hidden; }

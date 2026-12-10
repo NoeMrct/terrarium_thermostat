@@ -19,15 +19,13 @@ bool connecte();
 // Connexion MQTT, en clair pour la console : « connecte », « desactive »,
 // ou la raison du dernier échec (mot de passe refusé, TLS…).
 String etatMqtt();
-const char *etatCourtMqtt();  // « MQTT MDP? », « MQTT TLS »… ou vide si tout va bien
-bool mqttConnecte();
+const char *etatCourtMqtt();               // « MQTT MDP? », « MQTT TLS »… ou vide si tout va bien
 void publierRapport(const String &texte);  // sujet retenu <base>/rapport
 void modeConfiguration();                  // point d'accès de configuration, à la demande
 String ssidConnecte();
 int rssi();
 bool modePointAcces();
 String adresse();
-String nomHote();            // « terraA1B2C3.local » : l'interface locale de CE socle
 String ssidConfiguration();  // SSID du point d'accès de configuration de ce socle
 // Mise à jour tirée depuis une URL https (ou une version X.Y.Z, résolue par
 // MAJ_URL_MODELE). Ne revient qu'en cas de refus, avec `erreur` renseignée :

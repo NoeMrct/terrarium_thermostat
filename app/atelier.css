@@ -231,7 +231,6 @@ main.atelier > * + * { margin-top: 14px; }
 .ligne-coffre p { margin: 0; }
 .rapport-rodage { margin-top: 12px; }
 .rapport-rodage h4 { margin: 0 0 6px; font-size: 14px; }
-.cadre-rodage { overflow-x: auto; }
 .courbe-rodage { width: 100%; min-width: 420px; height: auto; display: block; background: var(--fond); border-radius: 10px; }
 .courbe-rodage polyline { fill: none; stroke-width: 1.7; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .courbe-rodage .z1, .courbe-rodage .c1 { stroke: var(--zone-1); }
