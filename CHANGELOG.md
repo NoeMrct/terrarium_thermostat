@@ -417,6 +417,10 @@ serveur d'avant ignorent ce qu'il ajoute.
   jour par jour) ; elle dit 0 %. Une sonde en défaut sans libellé était « en cause (undefined) »
   sous le schéma du câblage ; elle est « en cause (défaut) ». Une erreur imprévue au dessin
   d'une courbe (fiche d'un socle, courbes de la flotte) laissait « Chargement… » ; elle se dit.
+- **Aide et page locale du socle, couleur de la barre du navigateur** : elle reprenait les gris
+  de l'ancienne palette (`#f3f5f7`, `#0f1115`) au-dessus d'une page blanche (ou quasi noire en
+  sombre) ; c'est désormais le fond de la page, `#ffffff` et `#0d0e10`, comme l'application et
+  l'atelier. Aide régénérée, page locale recompressée.
 
 ## [3.5.2] — 2026-11-21
 

@@ -19,8 +19,8 @@ static const char PAGE_HTML[] PROGMEM = R"HTML(<!doctype html><html lang="fr"><h
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Terrarium</title><link rel="manifest" href="/manifest.json">
-<meta name="theme-color" content="#f3f5f7" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d0e10" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="/icone.svg"><style>
 :root{color-scheme:light dark;--f:#fff;--c:#f6f6f4;--k:#efefec;--l:#e6e6e3;--t:#121315;--g:#5f6368;--g3:#6b7075;--a:#121315;--at:#fff;--ad:#e8f3ed;--ok:#17683f;--w:#9a4a07;--wd:#fdf1df;--d:#b42318;--dd:#fbedeb;--z1:#e0661c;--z2:#2f6fdb}
 @media(prefers-color-scheme:dark){:root{--f:#0d0e10;--c:#17181b;--k:#232428;--l:#2a2b30;--t:#f2f2f0;--g:#a7abb0;--g3:#93989e;--a:#f2f2f0;--at:#121315;--ad:#173327;--ok:#3ccf8e;--w:#fbbf24;--wd:#332a12;--d:#f97066;--dd:#3a1d1d;--z1:#f08a4b;--z2:#6c9cf0}}
