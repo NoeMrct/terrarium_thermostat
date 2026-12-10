@@ -1,13 +1,13 @@
 /* =============================================================================
    test-liaisons.cpp — RÈGLES DE LIAISON SONDE <-> ZONE, SUR PC
    -----------------------------------------------------------------------------
-   Compile le vrai ../liaisons.cpp. Une erreur ici, c'est un tapis qui chauffe
+   Compile le vrai ../src/liaisons.cpp. Une erreur ici, c'est un tapis qui chauffe
    en lisant la sonde d'une autre zone : chaque règle a son cas.
 
        make liaisons
    ============================================================================= */
 
-#include "../liaisons.h"
+#include "../src/liaisons.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>

@@ -6,9 +6,9 @@
    l'exécution (relecture d'une image 3.2 octet par octet).
 
      make migration */
-#include "../reglages.h"
-#include "../majauto.h"
-#include "../regulation.h"
+#include "../src/reglages.h"
+#include "../src/majauto.h"
+#include "../src/regulation.h"
 #include <cstddef>
 #include <cstdio>
 #include <cstring>

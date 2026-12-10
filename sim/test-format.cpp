@@ -9,7 +9,7 @@
        make test-format
    ============================================================================= */
 
-#include "../format.h"
+#include "../src/format.h"
 #include <stdio.h>
 #include <string.h>
 #include <initializer_list>

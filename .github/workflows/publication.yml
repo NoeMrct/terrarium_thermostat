@@ -10,7 +10,7 @@
 #
 # Secrets facultatifs :
 #   CLE_SIGNATURE_FIRMWARE   clé privée PEM (outils/signer-firmware.js --generer-cles) ;
-#                            la clé publique correspondante doit être dans config.h
+#                            la clé publique correspondante doit être dans src/config.h
 #   NETLIFY_BUILD_HOOK       URL du hook de build Netlify, pour redéployer le site
 #                            avec le nouveau firmware sans attendre un commit
 name: Publication
@@ -42,20 +42,20 @@ jobs:
       - name: La version du tag est celle du firmware et du changelog
         run: |
           TAG="${GITHUB_REF_NAME#v}"
-          grep -q "#define FW_VERSION \"$TAG\"" config.h || { echo "::error::config.h n'est pas en $TAG"; exit 1; }
+          grep -q "#define FW_VERSION \"$TAG\"" src/config.h || { echo "::error::src/config.h n'est pas en $TAG"; exit 1; }
           grep -q "^## \[$TAG\]" CHANGELOG.md || { echo "::error::CHANGELOG.md n'a pas de section [$TAG]"; exit 1; }
 
       # Signature (S5) : une clé publique compilée exige des images signées. Sans
       # le secret, la release ne servirait à aucun socle flashé avec cette clé :
       # on s'arrête. Sans clé compilée, on publie, mais on le dit.
-      - name: Clé de signature cohérente avec config.h
+      - name: Clé de signature cohérente avec src/config.h
         run: |
           set +e
-          node outils/signer-firmware.js --etat --config config.h
+          node outils/signer-firmware.js --etat --config src/config.h
           ETAT=$?
           set -e
           if [ "$ETAT" = 0 ] && [ -z "$CLE_SIGNATURE" ]; then
-            echo "::error::config.h exige des images signées mais le secret CLE_SIGNATURE_FIRMWARE est absent"; exit 1
+            echo "::error::src/config.h exige des images signées mais le secret CLE_SIGNATURE_FIRMWARE est absent"; exit 1
           elif [ "$ETAT" = 3 ]; then
             echo "::warning::Aucune clé compilée (OTA_CLE_PUBLIQUE vide) : images non signées acceptées par les socles, pas d'installation automatique (S5, docs/publication.md)"
           elif [ "$ETAT" != 0 ]; then
@@ -75,7 +75,7 @@ jobs:
         run: |
           export SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)
           mkdir -p build/exotic-world
-          cp *.ino *.h *.cpp partitions.csv build/exotic-world/
+          cp -r *.ino src partitions.csv build/exotic-world/
           arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=custom --warnings all \
             --build-property "compiler.cpp.extra_flags=-DFW_COMMIT=\"${GITHUB_SHA::7}\"" \
             --export-binaries build/exotic-world 2>&1 | tee sortie.txt
@@ -94,7 +94,7 @@ jobs:
           cp "$(arduino-cli config get directories.data)"/packages/esp32/hardware/esp32/*/tools/partitions/boot_app0.bin "sortie/terrarium-$TAG-boot_app0.bin"
           (cd sortie && sha256sum * > "terrarium-$TAG-SHA256SUMS.txt")
 
-      - name: Signer l'image (si la clé est configurée), vérifier contre config.h
+      - name: Signer l'image (si la clé est configurée), vérifier contre src/config.h
         if: ${{ env.CLE_SIGNATURE != '' }}
         run: |
           TAG="${GITHUB_REF_NAME#v}"
@@ -105,8 +105,8 @@ jobs:
           rm -f "$RUNNER_TEMP/cle-privee.pem"
           # Une clé privée qui ne correspond pas à la clé publique compilée
           # donnerait des images que tous les socles refusent : on le voit ici.
-          if node outils/signer-firmware.js --etat --config config.h > /dev/null; then
-            node outils/signer-firmware.js --verifier --config config.h --entree "sortie/terrarium-$TAG-firmware.signe.bin"
+          if node outils/signer-firmware.js --etat --config src/config.h > /dev/null; then
+            node outils/signer-firmware.js --verifier --config src/config.h --entree "sortie/terrarium-$TAG-firmware.signe.bin"
           fi
           (cd sortie && sha256sum "terrarium-$TAG-firmware.signe.bin" >> "terrarium-$TAG-SHA256SUMS.txt")
 

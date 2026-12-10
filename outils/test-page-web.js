@@ -19,7 +19,7 @@ const path = require('path');
 const vm = require('vm');
 const { JSDOM, VirtualConsole } = require('jsdom');
 
-const SOURCE = path.join(__dirname, '..', 'page_web.h');
+const SOURCE = path.join(__dirname, '..', 'src', 'page_web.h');
 let ok = 0, ko = 0;
 const v = (q, c, d = '') => {
   console.log(`   ${c ? '[ OK ]' : '[ECHEC]'} ${q.padEnd(58)} ${d}`);
@@ -527,7 +527,7 @@ const dernier = (socle, chemin, methode) =>
   {
     // Faux socle en point d'accès : recherche asynchrone, essai, issue.
     const p = { envois: [], etat: { id: 'terraA1B2C3', etat: 'libre', ssid: '' }, recherches: 0, issue: null };
-    const src = fs.readFileSync(path.join(__dirname, '..', 'page_wifi.h'), 'utf8');
+    const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'page_wifi.h'), 'utf8');
     const html = src.split('R"HTML(')[1].split(')HTML"')[0];
     const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://192.168.4.1/', pretendToBeVisual: true });
     const w = dom.window;
@@ -826,7 +826,7 @@ const dernier = (socle, chemin, methode) =>
     // Un faux socle en point d'accès, réglable ; les attentes de la page (1,5 s, 3 s) pressées.
     const portail = (o = {}) => {
       const p = { envois: [], etat: o.etat || { id: 'terraA1B2C3', etat: 'libre', ssid: '' }, issue: null, pannes: new Set(o.pannes || []), reseaux: o.reseaux || [], refus: null };
-      const src = fs.readFileSync(path.join(__dirname, '..', 'page_wifi.h'), 'utf8');
+      const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'page_wifi.h'), 'utf8');
       const dom = new JSDOM(src.split('R"HTML(')[1].split(')HTML"')[0], { runScripts: 'outside-only', url: 'http://192.168.4.1/', pretendToBeVisual: true });
       const w = dom.window;
       const st = w.setTimeout.bind(w);

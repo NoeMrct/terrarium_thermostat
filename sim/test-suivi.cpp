@@ -1,13 +1,13 @@
 /* =============================================================================
    test-suivi.cpp — SUIVI RAPPROCHÉ, SUR PC
    -----------------------------------------------------------------------------
-   Compile le vrai ../suivi.cpp : réglage et échéance du suivi, compteurs de la
+   Compile le vrai ../src/suivi.cpp : réglage et échéance du suivi, compteurs de la
    santé, file des lignes du journal en attente de publication.
 
        make suivi
    ============================================================================= */
 
-#include "../suivi.h"
+#include "../src/suivi.h"
 #include <stdio.h>
 #include <string.h>
 

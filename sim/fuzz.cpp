@@ -14,13 +14,13 @@
 
      make fuzz            # 60 s par cible, échoue au premier problème
      make fuzz DUREE=600  # plus longtemps */
-#include "../format.h"
-#include "../anneau.h"
-#include "../qr.h"
-#include "../controle.h"
-#include "../liaisons.h"
-#include "../soleil.h"
-#include "../majauto.h"
+#include "../src/format.h"
+#include "../src/anneau.h"
+#include "../src/qr.h"
+#include "../src/controle.h"
+#include "../src/liaisons.h"
+#include "../src/soleil.h"
+#include "../src/majauto.h"
 #include "socle-factice.h"
 #include <cstdint>
 #include <cstring>

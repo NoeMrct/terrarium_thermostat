@@ -4,7 +4,7 @@
    Exigence (Noé, 03/12/2026) : au moins 95 % du temps à ±0,5 °C de la consigne,
    et jamais plus de 1 °C au-dessus.
 
-   Le VRAI Controleur (../controle.cpp, ../regulation.cpp) pilote ici deux
+   Le VRAI Controleur (../src/controle.cpp, ../src/regulation.cpp) pilote ici deux
    plaques simulées finement (plante.h : tapis, plaque, reste de la plaque,
    sonde) : boucle toutes les 50 ms comme sur la carte, sonde DS18B20 lue toutes
    les 2 s (conversion de 750 ms, quantification de 0,0625 °C, bruit),
@@ -33,7 +33,7 @@
        ./banc-precision --mc 1 --tirage 23 --scenario jour_nuit --trace --pas-trace 2
    ============================================================================= */
 
-#include "../controle.h"
+#include "../src/controle.h"
 #include "plante.h"
 
 #include <algorithm>

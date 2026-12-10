@@ -7,7 +7,7 @@
 | chaque `git push` | CI complète (`verification.yml`) : bancs PC (sanitizers, couverture, clang-tidy, fuzzing), lint, types, protocole, application dans jsdom et Chromium, accessibilité, régression visuelle, charge, serveur, Lighthouse, compilation ESP32 reproductible et taille, matrice WebKit/Firefox |
 | chaque `git push`, et le lundi | `codeql.yml` : CodeQL JavaScript et C++ du firmware (compilation arduino-cli observée) ; périmètre dans `.github/codeql/codeql-config.yml` |
 | déploiement Netlify (chaque push sur `main`) | `npm ci --prefix outils --omit=dev && node outils/preparer-publication.js` : `version.json` (commit de l'application **et** dernière version du firmware publiée), nom de cache de l'agent de service = commit, minification de `app.js`/`mqtt.js`/`sw.js` par terser avec cartes de sources, binaires de la dernière release copiés pour l'atelier, qui les installe |
-| étiquette `vX.Y.Z` | `publication.yml` : clé de signature contrôlée contre `config.h`, compilation reproductible, signature vérifiée si la clé est configurée, manifeste des mises à jour automatiques (`terrarium-version.json`), attestation de provenance, PDF de la documentation, release GitHub avec les binaires, les PDF et les notes du changelog, redéploiement du site si le hook est configuré |
+| étiquette `vX.Y.Z` | `publication.yml` : clé de signature contrôlée contre `src/config.h`, compilation reproductible, signature vérifiée si la clé est configurée, manifeste des mises à jour automatiques (`terrarium-version.json`), attestation de provenance, PDF de la documentation, release GitHub avec les binaires, les PDF et les notes du changelog, redéploiement du site si le hook est configuré |
 | à la main (onglet Actions) | `deploiement.yml` : déploiement progressif d'une release — `pause`, `reprendre`, `tous`, `etaler` sur N jours (voir « Mises à jour automatiques ») |
 | toutes les 30 minutes | `surveillance.yml` : le serveur en ligne répond en HTTPS, le MQTT chiffré des socles (8883) accepte une connexion TLS vérifiée, le certificat vaut encore 10 jours ; un échec prévient par e-mail (voir `serveur/deploiement/machine/LISEZMOI.md`) |
 | exécuteur auto-hébergé avec une carte | `materiel.yml` : flashage et test de fumée par port série (`outils/test-materiel.js`) — à la demande ou à chaque étiquette |
@@ -19,10 +19,10 @@ renouvelle à chaque déploiement sans intervention ; l'utilisateur voit
 
 ## Sortir une version du firmware
 
-1. `config.h` : `FW_VERSION "X.Y.Z"` (et `PROTO_VERSION` si le protocole change ;
+1. `src/config.h` : `FW_VERSION "X.Y.Z"` (et `PROTO_VERSION` si le protocole change ;
    `protocole.schema.json` et `PROTOCOLE.md` suivent).
 2. `CHANGELOG.md` : déplacer *Non publié* sous `## [X.Y.Z] — AAAA-MM-JJ`.
-3. `node outils/compresser-page.js` si `page_web.h` a changé ;
+3. `node outils/compresser-page.js` si `src/page_web.h` a changé ;
    `node outils/construire-aide.js` si un manuel a changé ; `npm test` dans
    `outils/` et `make test` dans `sim/`.
 4. Commit, puis :
@@ -64,7 +64,7 @@ une mise à jour de dépendance est un commit, jamais un hasard de la CI.
 Un socle en service se met à jour depuis l'application : il télécharge
 `terrarium-X.Y.Z-firmware.bin` (ou `.signe.bin` s'il exige des images signées)
 sur la release, en HTTPS. Il n'accepte comme origine que
-`MAJ_ORIGINES_AUTORISEES` de `config.h` (les releases de ce dépôt) : un fork
+`MAJ_ORIGINES_AUTORISEES` de `src/config.h` (les releases de ce dépôt) : un fork
 doit y mettre son propre dépôt, ainsi que dans `MAJ_URL_MODELE` et
 `MAJ_URL_MODELE_SIGNE`. `outils/verifier-taille-firmware.js` fait échouer la
 publication si le binaire dépasse 95 % de l'emplacement de `partitions.csv`.
@@ -105,20 +105,20 @@ mainteneur, jamais dans le dépôt ni dans une conversation** :
 1. Sur son ordinateur, hors du dossier du dépôt (l'outil refuse d'écrire la clé
    privée dedans, et n'écrase jamais une clé existante) :
    ```
-   node outils/signer-firmware.js --generer-cles <dossier sûr>/terrarium-privee.pem --config config.h
+   node outils/signer-firmware.js --generer-cles <dossier sûr>/terrarium-privee.pem --config src/config.h
    ```
-   La clé publique s'écrit dans `config.h` (`OTA_CLE_PUBLIQUE`, au format que
+   La clé publique s'écrit dans `src/config.h` (`OTA_CLE_PUBLIQUE`, au format que
    vérifie clang-format) ; `node outils/signer-firmware.js --etat` le confirme.
 2. GitHub → Settings → Secrets and variables → Actions → New repository
    secret : `CLE_SIGNATURE_FIRMWARE`, valeur = tout le fichier PEM.
 3. Deux copies hors ligne de la clé privée (gestionnaire de mots de passe, clé
    USB chiffrée), puis l'effacer du disque de travail. La perdre oblige à
    reflasher chaque socle par câble pour changer de clé ; la voir volée aussi.
-4. Commiter `config.h`, publier une version, et flasher **par câble** les
+4. Commiter `src/config.h`, publier une version, et flasher **par câble** les
    socles existants avec elle : ils n'acceptent plus ensuite que des images
    signées par cette clé.
 
-Le workflow de publication s'arrête si `config.h` exige des images signées
+Le workflow de publication s'arrête si `src/config.h` exige des images signées
 sans que le secret existe, et vérifie l'image signée contre la clé compilée :
 une clé privée qui ne correspondrait pas donnerait une release que tous les
 socles refusent. Sans clé compilée, il publie avec un avertissement.
@@ -126,7 +126,7 @@ socles refusent. Sans clé compilée, il publie avec un avertissement.
 ## Secrets du dépôt (Settings → Secrets and variables → Actions)
 
 - `CLE_SIGNATURE_FIRMWARE` : clé privée PEM (voir « Signature des images »
-  ci-dessus). Dès que la clé publique est dans `config.h`, `/api/maj`, la mise
+  ci-dessus). Dès que la clé publique est dans `src/config.h`, `/api/maj`, la mise
   à jour tirée et l'installation automatique n'acceptent plus qu'une image
   signée (`.signe.bin`).
 - `NETLIFY_BUILD_HOOK` : Netlify → Site configuration → Build hooks → nouvelle

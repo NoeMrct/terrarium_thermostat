@@ -20,14 +20,14 @@ Le résumé de toutes les conventions (et de ce que Claude doit respecter) est d
 - **Un fichier généré se régénère, il ne se retouche pas** : `app/demo.html`
   (`construire-demo.js`), `app/aide.html` et `app/aide.en.html`
   (`construire-aide.js`, depuis `docs/manuel.md` et `docs/manuel.en.md` — les
-  deux manuels gardent la même structure de sections), `page_web_gz.h`
+  deux manuels gardent la même structure de sections), `src/page_web_gz.h`
   (`compresser-page.js`), `app/icones/` (`generer-icones.js`). La CI vérifie
   qu'ils sont à jour.
-- **Les structures persistées ne grandissent que par la fin** (`reglages.h` :
+- **Les structures persistées ne grandissent que par la fin** (`src/reglages.h` :
   `ReglagesReseau`, `ReglagesGlobaux`…) : une mémoire écrite par l'ancienne
   version doit rester lisible. Les décalages sont figés par `static_assert`, et
   `sim/test-migration.cpp` relit une image de chaque version.
-- **Le canal de commandes vit dans `protocole.cpp`**, sans Arduino : une action
+- **Le canal de commandes vit dans `src/protocole.cpp`**, sans Arduino : une action
   nouvelle s'ajoute là, avec son cas dans `sim/test-protocole.cpp` et son entrée
   dans `protocole.schema.json`, puis son implémentation dans `SocleReel`
   (`reseau.cpp`) et dans `outils/socle-simule.js`.
@@ -41,20 +41,22 @@ Le résumé de toutes les conventions (et de ce que Claude doit respecter) est d
   l'autre.
 - **Le protocole est un contrat** : `PROTOCOLE.md` l'explique, `protocole.schema.json`
   le vérifie. Un changement qu'une application plus ancienne ne comprendrait pas
-  incrémente `PROTO_VERSION` dans `config.h`.
+  incrémente `PROTO_VERSION` dans `src/config.h`.
 - **Les textes de l'application passent par `t()`** dans `app/app.js` ; le
   français est la référence, l'anglais vient du même dictionnaire.
 - **Pas de dépendance nouvelle dans l'application** sans bonne raison : elle doit
   s'ouvrir vite sur un téléphone en 4G. Lighthouse le vérifie en CI (performance
   ≥ 90) ; `outils/budget.js` affiche ce que pèse chaque fichier, pour information.
   Les outils peuvent avoir des dépendances.
+- Le firmware vit dans `src/` ; à la racine ne restent que le croquis
+  `exotic-world.ino` et `partitions.csv` (décision 0013).
 - Tout le C++ suit `.clang-format`, sauf les en-têtes générés `*_gz.h` : la CI
   (`clang-format --dry-run --Werror`) et le hook de pré-commit le vérifient.
 - Chaque changement visible va dans `CHANGELOG.md`, section *Non publié*.
 
 ## Publier une version
 
-1. Mettre à jour `FW_VERSION` dans `config.h` et déplacer *Non publié* vers une
+1. Mettre à jour `FW_VERSION` dans `src/config.h` et déplacer *Non publié* vers une
    section `## [X.Y.Z] — date` du `CHANGELOG.md`.
 2. `git tag vX.Y.Z && git push --tags`. Le workflow *Publication* compile
    (reproductible, attesté), signe si la clé est configurée, imprime la

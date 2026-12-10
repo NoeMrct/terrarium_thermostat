@@ -1,7 +1,7 @@
 /* =============================================================================
    simulateur.cpp — BANC D'ESSAI SUR PC
    -----------------------------------------------------------------------------
-   Compile le VRAI cœur de régulation (../controle.cpp) avec un modèle thermique
+   Compile le VRAI cœur de régulation (../src/controle.cpp) avec un modèle thermique
    simplifié de terrarium, et rejoue des scénarios en accéléré. Permet de tester
    l'ordonnanceur, le PI, l'autotune et les diagnostics sans toucher au matériel
    ni attendre des heures.
@@ -15,7 +15,7 @@
    sur le matériel.
    ============================================================================= */
 
-#include "../controle.h"
+#include "../src/controle.h"
 #include <stdio.h>
 #include <string.h>
 #include <math.h>

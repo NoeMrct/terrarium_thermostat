@@ -3,7 +3,7 @@
 
      ./test-qr                       vérifications
      ./test-qr --pbm "TEXTE"         image PBM (P1) du code, avec zone de silence */
-#include "../qr.h"
+#include "../src/qr.h"
 #include <cstdio>
 #include <cstring>
 

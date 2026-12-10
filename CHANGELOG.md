@@ -351,6 +351,11 @@ serveur d'avant ignorent ce qu'il ajoute.
   compilent dans `build/exotic-world/`. Ne changent pas : le dépôt GitHub, les adresses des
   mises à jour, les noms des fichiers publiés (`terrarium-X.Y.Z-firmware.bin`) et le nom de
   projet que les socles en service vérifient (`MAJAUTO_PROJET`).
+- **Firmware rangé dans `src/`** (décision 0013) : les 52 modules quittent la racine, où ne
+  restent que le croquis, `partitions.csv`, la documentation d'entrée et les réglages des outils.
+  Le croquis les inclut par `src/…` ; l'IDE Arduino les compile sans les afficher en onglets.
+  Les bancs (`sim/`), les outils, le hook et les workflows suivent ; `config.h` devient
+  `src/config.h` dans les commandes de publication. Rien ne change pour les socles.
 
 ### Corrigé
 - **Serveur, déni de service par les pings WebSocket** : `ws` passe de 8.22.0 à 8.23.1

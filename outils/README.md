@@ -35,7 +35,7 @@ qu'au socle simulé et aux tests : l'application, elle, a son propre client
 | `npm run couverture` | Bilan c8 de ce que les bancs ont relevé dans `couverture-v8/` : 100 % exigés des lignes, fonctions et branches de `app/*.js`, de `serveur/console/console.js` et des scripts des pages du socle (`pages-extraites/`). Pour relever : `NODE_V8_COVERAGE=$PWD/../couverture-v8 NODE_OPTIONS="--require $PWD/couverture-navigateur.js"`, puis les bancs (broker et socle simulé lancés), `npm run recoins` et `npm run recoins:console`. La CI le fait dans les jobs `reseau` et `serveur`, et additionne le tout dans le job `couverture` (`couverture-v8.js`). Hors mesure, délibérément : `app/installateur/` (copie d'ESP Web Tools), `app/demo.html` (construite depuis l'application), les outils de ce dossier |
 | `npm run test:qr` | L'encodeur QR du firmware relu par jsQR |
 | `npm run lighthouse` | Lighthouse CI : performance, accessibilité, bonnes pratiques, SEO ≥ seuils de `.lighthouserc.json` |
-| `npm run page:gz` | Régénère `page_web_gz.h` après une modification de `page_web.h` |
+| `npm run page:gz` | Régénère `src/page_web_gz.h` après une modification de `src/page_web.h` |
 | `npm run aide` | Régénère `app/aide.html` et `app/aide.en.html` depuis `docs/guide.md` et `docs/guide.en.md` |
 | `npm run pdf` | Imprime en PDF le manuel, en français et en anglais (`pdf/`, joints à chaque release) (Playwright) |
 | `npm run hooks` | Active le hook de pré-commit du dépôt (`.githooks/pre-commit` : lint, types, générateurs à jour) |
@@ -43,7 +43,7 @@ qu'au socle simulé et aux tests : l'application, elle, a son propre client
 | `npm run captures` | Photographie la démonstration en clair/sombre, téléphone/ordinateur (Playwright) ; `captures:manifest` écrit aussi les captures du manifeste |
 | `npm run qr -- --id … --jeton …` | Étiquette d'appairage |
 | `npm run publication` | Ce que Netlify exécute au déploiement : `version.json` (commit et dernière version du firmware), nom de cache de l'agent de service, minification par terser avec cartes de sources (`--sans-minifier` pour l'éviter), firmware de la dernière release |
-| `node signer-firmware.js` | Clés et signature des images de mise à jour : `--generer-cles <hors du dépôt> --config config.h` (une fois, chez le mainteneur), `--etat`, `--cle … --entree …`, `--verifier --config config.h --entree …` (voir `docs/publication.md`) |
+| `node signer-firmware.js` | Clés et signature des images de mise à jour : `--generer-cles <hors du dépôt> --config src/config.h` (une fois, chez le mainteneur), `--etat`, `--cle … --entree …`, `--verifier --config src/config.h --entree …` (voir `docs/publication.md`) |
 | `node manifeste-version.js` | Manifeste des mises à jour automatiques (`terrarium-version.json`) écrit à la publication ; `--modifier … --action pause\|reprendre\|tous\|etaler` pour le déploiement progressif (workflow « Déploiement du firmware ») |
 | `node verifier-taille-firmware.js <bin>` | Échoue au-delà de 95 % de l'emplacement d'application — courant (1,69 Mo) et ancien (1,5 Mo, socles flashés avant 3.4) |
 | `node provisionner.js --port … [--serveur … --admin …]` | Fin de ligne : lit l'identifiant et le code sur la console, lance `test usine`, crée le compte sur le serveur et configure le socle, écrit l'étiquette QR et une fiche (dans `provisionnement/`, ignoré par git). La page Atelier du site fait la même chose dans le navigateur, plus les sondes, l'essai de chauffe, le rodage et le registre (`docs/atelier.md`) |
@@ -178,7 +178,7 @@ est vraie en JavaScript.
 
 ## 5. Le test de l'interface web embarquée
 
-`test-page-web.js` extrait la page servie par l'ESP32 de `page_web.h`, la charge
+`test-page-web.js` extrait la page servie par l'ESP32 de `src/page_web.h`, la charge
 dans un DOM sans navigateur et lui répond à la place du socle.
 
 ```
@@ -302,12 +302,12 @@ Mosquitto avec un fichier de comptes pour cela.
 
 ## 7. La page embarquée compressée
 
-`compresser-page.js` extrait le HTML de `page_web.h`, le compresse en gzip et
-écrit `page_web_gz.h`, que le firmware sert tel quel avec
+`compresser-page.js` extrait le HTML de `src/page_web.h`, le compresse en gzip et
+écrit `src/page_web_gz.h`, que le firmware sert tel quel avec
 `Content-Encoding: gzip` : 24 Ko en clair deviennent 8,5 Ko en flash.
 
 ```
-node compresser-page.js             # après toute modification de page_web.h
+node compresser-page.js             # après toute modification de src/page_web.h
 node compresser-page.js --verifier  # ce que fait la CI
 ```
 

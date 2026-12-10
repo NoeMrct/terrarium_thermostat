@@ -31,8 +31,8 @@ if printf '%s\n' "$fichiers" | grep -qE '^app/.*\.js$' && [ -f outils/node_modul
 fi
 
 # Fichiers générés : page compressée, aide, démonstration.
-if printf '%s\n' "$fichiers" | grep -q '^page_web\.h$'; then
-  node outils/compresser-page.js --verifier || { echo "pre-commit : node outils/compresser-page.js puis indexer page_web_gz.h"; echec=1; }
+if printf '%s\n' "$fichiers" | grep -qE '^src/page_(web|wifi)\.h$'; then
+  node outils/compresser-page.js --verifier || { echo "pre-commit : node outils/compresser-page.js puis indexer src/page_*_gz.h"; echec=1; }
 fi
 if printf '%s\n' "$fichiers" | grep -qE '^docs/manuel(\.en)?\.md$|^outils/construire-aide\.js$'; then
   node outils/construire-aide.js --verifier || { echo "pre-commit : node outils/construire-aide.js puis indexer app/aide*.html"; echec=1; }

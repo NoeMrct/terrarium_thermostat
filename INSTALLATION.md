@@ -209,8 +209,8 @@ de cette section sert à compiler soi-même.
 
 ## Les réglages de la carte
 
-Ouvrir `exotic-world.ino` — les autres fichiers apparaissent en onglets. Le
-dossier doit porter le même nom que le croquis (`exotic-world`), sans quoi l'IDE
+Ouvrir `exotic-world.ino` : il assemble les modules rangés dans `src/`, que
+l'IDE compile avec lui sans les afficher en onglets. Le dossier doit porter le même nom que le croquis (`exotic-world`), sans quoi l'IDE
 Arduino propose de déplacer le seul `.ino` : cloner avec
 `git clone https://github.com/NoeMrct/terrarium_thermostat exotic-world`.
 

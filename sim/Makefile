@@ -36,15 +36,19 @@ SEUIL_COUVERTURE ?= 100
 LLVM_PROFDATA ?= llvm-profdata
 LLVM_COV ?= llvm-cov
 
+# Les modules du firmware, rangés dans src/ à côté du croquis (le seul
+# sous-dossier qu'Arduino compile).
+FW = ../src
+
 # ArduinoJson pour le PC : même version que outils/bibliotheques.txt.
 ARDUINOJSON_VERSION = 7.4.2
 ARDUINOJSON_INC ?= tiers/arduinojson/src
-INC = -I.. -I$(ARDUINOJSON_INC)
+INC = -I$(FW) -I$(ARDUINOJSON_INC)
 
 BANCS = simulateur banc-precision test-regulation test-anneau test-format test-qr test-protocole test-migration test-liaisons test-soleil test-majauto test-suivi test-traces test-recoins
-SRC_PROTOCOLE = ../protocole.cpp ../format.cpp ../controle.cpp ../regulation.cpp ../reglages.cpp ../signature.cpp ../majauto.cpp ../suivi.cpp
+SRC_PROTOCOLE = $(FW)/protocole.cpp $(FW)/format.cpp $(FW)/controle.cpp $(FW)/regulation.cpp $(FW)/reglages.cpp $(FW)/signature.cpp $(FW)/majauto.cpp $(FW)/suivi.cpp
 MOD_RECOINS = anneau format qr soleil signature suivi liaisons traces reglages controle regulation majauto
-SRC_RECOINS = $(addprefix ../,$(addsuffix .cpp,$(MOD_RECOINS)))
+SRC_RECOINS = $(addprefix $(FW)/,$(addsuffix .cpp,$(MOD_RECOINS)))
 
 all: $(BANCS)
 
@@ -52,44 +56,44 @@ $(ARDUINOJSON_INC)/ArduinoJson.h:
 	mkdir -p tiers
 	git clone --quiet --depth 1 --branch v$(ARDUINOJSON_VERSION) https://github.com/bblanchon/ArduinoJson tiers/arduinojson
 
-simulateur: simulateur.cpp ../controle.cpp ../controle.h ../regulation.cpp ../regulation.h
-	$(CXX) $(CXXFLAGS) -o $@ simulateur.cpp ../controle.cpp ../regulation.cpp -lm
+simulateur: simulateur.cpp $(FW)/controle.cpp $(FW)/controle.h $(FW)/regulation.cpp $(FW)/regulation.h
+	$(CXX) $(CXXFLAGS) -o $@ simulateur.cpp $(FW)/controle.cpp $(FW)/regulation.cpp -lm
 
-banc-precision: precision.cpp plante.h ../controle.cpp ../controle.h ../regulation.cpp ../regulation.h
-	$(CXX) $(CXXFLAGS) -o $@ precision.cpp ../controle.cpp ../regulation.cpp -lm
+banc-precision: precision.cpp plante.h $(FW)/controle.cpp $(FW)/controle.h $(FW)/regulation.cpp $(FW)/regulation.h
+	$(CXX) $(CXXFLAGS) -o $@ precision.cpp $(FW)/controle.cpp $(FW)/regulation.cpp -lm
 
-test-regulation: test-regulation.cpp ../regulation.cpp ../regulation.h
-	$(CXX) $(CXXFLAGS) -o $@ test-regulation.cpp ../regulation.cpp -lm
+test-regulation: test-regulation.cpp $(FW)/regulation.cpp $(FW)/regulation.h
+	$(CXX) $(CXXFLAGS) -o $@ test-regulation.cpp $(FW)/regulation.cpp -lm
 
-test-anneau: test-anneau.cpp ../anneau.cpp ../anneau.h
-	$(CXX) $(CXXFLAGS) -o $@ test-anneau.cpp ../anneau.cpp
+test-anneau: test-anneau.cpp $(FW)/anneau.cpp $(FW)/anneau.h
+	$(CXX) $(CXXFLAGS) -o $@ test-anneau.cpp $(FW)/anneau.cpp
 
-test-format: test-format.cpp ../format.cpp ../format.h
-	$(CXX) $(CXXFLAGS) -o $@ test-format.cpp ../format.cpp
+test-format: test-format.cpp $(FW)/format.cpp $(FW)/format.h
+	$(CXX) $(CXXFLAGS) -o $@ test-format.cpp $(FW)/format.cpp
 
-test-qr: test-qr.cpp ../qr.cpp ../qr.h
-	$(CXX) $(CXXFLAGS) -o $@ test-qr.cpp ../qr.cpp
+test-qr: test-qr.cpp $(FW)/qr.cpp $(FW)/qr.h
+	$(CXX) $(CXXFLAGS) -o $@ test-qr.cpp $(FW)/qr.cpp
 
-test-protocole: test-protocole.cpp socle-factice.h $(SRC_PROTOCOLE) ../protocole.h ../reglages.h ../signature.h ../majauto.h $(ARDUINOJSON_INC)/ArduinoJson.h
+test-protocole: test-protocole.cpp socle-factice.h $(SRC_PROTOCOLE) $(FW)/protocole.h $(FW)/reglages.h $(FW)/signature.h $(FW)/majauto.h $(ARDUINOJSON_INC)/ArduinoJson.h
 	$(CXX) $(CXXFLAGS) $(INC) -o $@ test-protocole.cpp $(SRC_PROTOCOLE) -lm
 
-test-migration: test-migration.cpp ../reglages.cpp ../reglages.h ../controle.cpp ../regulation.cpp
-	$(CXX) $(CXXFLAGS) $(INC) -o $@ test-migration.cpp ../reglages.cpp ../controle.cpp ../regulation.cpp -lm
+test-migration: test-migration.cpp $(FW)/reglages.cpp $(FW)/reglages.h $(FW)/controle.cpp $(FW)/regulation.cpp
+	$(CXX) $(CXXFLAGS) $(INC) -o $@ test-migration.cpp $(FW)/reglages.cpp $(FW)/controle.cpp $(FW)/regulation.cpp -lm
 
-test-liaisons: test-liaisons.cpp ../liaisons.cpp ../liaisons.h
-	$(CXX) $(CXXFLAGS) $(INC) -o $@ test-liaisons.cpp ../liaisons.cpp -lm
+test-liaisons: test-liaisons.cpp $(FW)/liaisons.cpp $(FW)/liaisons.h
+	$(CXX) $(CXXFLAGS) $(INC) -o $@ test-liaisons.cpp $(FW)/liaisons.cpp -lm
 
-test-soleil: test-soleil.cpp ../soleil.cpp ../soleil.h
-	$(CXX) $(CXXFLAGS) $(INC) -o $@ test-soleil.cpp ../soleil.cpp -lm
+test-soleil: test-soleil.cpp $(FW)/soleil.cpp $(FW)/soleil.h
+	$(CXX) $(CXXFLAGS) $(INC) -o $@ test-soleil.cpp $(FW)/soleil.cpp -lm
 
-test-majauto: test-majauto.cpp ../majauto.cpp ../majauto.h $(ARDUINOJSON_INC)/ArduinoJson.h
-	$(CXX) $(CXXFLAGS) $(INC) -o $@ test-majauto.cpp ../majauto.cpp
+test-majauto: test-majauto.cpp $(FW)/majauto.cpp $(FW)/majauto.h $(ARDUINOJSON_INC)/ArduinoJson.h
+	$(CXX) $(CXXFLAGS) $(INC) -o $@ test-majauto.cpp $(FW)/majauto.cpp
 
-test-suivi: test-suivi.cpp ../suivi.cpp ../suivi.h
-	$(CXX) $(CXXFLAGS) $(INC) -o $@ test-suivi.cpp ../suivi.cpp
+test-suivi: test-suivi.cpp $(FW)/suivi.cpp $(FW)/suivi.h
+	$(CXX) $(CXXFLAGS) $(INC) -o $@ test-suivi.cpp $(FW)/suivi.cpp
 
-test-traces: test-traces.cpp ../traces.cpp ../traces.h
-	$(CXX) $(CXXFLAGS) $(INC) -o $@ test-traces.cpp ../traces.cpp
+test-traces: test-traces.cpp $(FW)/traces.cpp $(FW)/traces.h
+	$(CXX) $(CXXFLAGS) $(INC) -o $@ test-traces.cpp $(FW)/traces.cpp
 
 test-recoins: test-recoins.cpp $(SRC_RECOINS) $(ARDUINOJSON_INC)/ArduinoJson.h
 	$(CXX) $(CXXFLAGS) $(INC) -o $@ test-recoins.cpp $(SRC_RECOINS) -lm
@@ -140,27 +144,27 @@ recoins: test-recoins
 	./test-recoins
 
 sanitize: $(ARDUINOJSON_INC)/ArduinoJson.h
-	$(CXX) $(SANFLAGS) -o san_simulateur simulateur.cpp ../controle.cpp ../regulation.cpp -lm && ./san_simulateur
-	$(CXX) $(SANFLAGS) -o san_regulation test-regulation.cpp ../regulation.cpp -lm && ./san_regulation
-	$(CXX) $(SANFLAGS) -o san_precision precision.cpp ../controle.cpp ../regulation.cpp -lm && ./san_precision --mc 4
-	$(CXX) $(SANFLAGS) -o san_anneau     test-anneau.cpp ../anneau.cpp     && ./san_anneau
-	$(CXX) $(SANFLAGS) -o san_format     test-format.cpp ../format.cpp     && ./san_format
-	$(CXX) $(SANFLAGS) -o san_qr         test-qr.cpp ../qr.cpp             && ./san_qr
+	$(CXX) $(SANFLAGS) -o san_simulateur simulateur.cpp $(FW)/controle.cpp $(FW)/regulation.cpp -lm && ./san_simulateur
+	$(CXX) $(SANFLAGS) -o san_regulation test-regulation.cpp $(FW)/regulation.cpp -lm && ./san_regulation
+	$(CXX) $(SANFLAGS) -o san_precision precision.cpp $(FW)/controle.cpp $(FW)/regulation.cpp -lm && ./san_precision --mc 4
+	$(CXX) $(SANFLAGS) -o san_anneau     test-anneau.cpp $(FW)/anneau.cpp     && ./san_anneau
+	$(CXX) $(SANFLAGS) -o san_format     test-format.cpp $(FW)/format.cpp     && ./san_format
+	$(CXX) $(SANFLAGS) -o san_qr         test-qr.cpp $(FW)/qr.cpp             && ./san_qr
 	$(CXX) $(SANFLAGS) $(INC) -o san_protocole test-protocole.cpp $(SRC_PROTOCOLE) -lm && ./san_protocole
-	$(CXX) $(SANFLAGS) $(INC) -o san_migration test-migration.cpp ../reglages.cpp ../controle.cpp ../regulation.cpp -lm && ./san_migration
-	$(CXX) $(SANFLAGS) $(INC) -o san_liaisons test-liaisons.cpp ../liaisons.cpp -lm && ./san_liaisons
-	$(CXX) $(SANFLAGS) $(INC) -o san_soleil test-soleil.cpp ../soleil.cpp -lm && ./san_soleil
-	$(CXX) $(SANFLAGS) $(INC) -o san_majauto test-majauto.cpp ../majauto.cpp && ./san_majauto
-	$(CXX) $(SANFLAGS) $(INC) -o san_suivi test-suivi.cpp ../suivi.cpp && ./san_suivi
-	$(CXX) $(SANFLAGS) $(INC) -o san_traces test-traces.cpp ../traces.cpp && ./san_traces
+	$(CXX) $(SANFLAGS) $(INC) -o san_migration test-migration.cpp $(FW)/reglages.cpp $(FW)/controle.cpp $(FW)/regulation.cpp -lm && ./san_migration
+	$(CXX) $(SANFLAGS) $(INC) -o san_liaisons test-liaisons.cpp $(FW)/liaisons.cpp -lm && ./san_liaisons
+	$(CXX) $(SANFLAGS) $(INC) -o san_soleil test-soleil.cpp $(FW)/soleil.cpp -lm && ./san_soleil
+	$(CXX) $(SANFLAGS) $(INC) -o san_majauto test-majauto.cpp $(FW)/majauto.cpp && ./san_majauto
+	$(CXX) $(SANFLAGS) $(INC) -o san_suivi test-suivi.cpp $(FW)/suivi.cpp && ./san_suivi
+	$(CXX) $(SANFLAGS) $(INC) -o san_traces test-traces.cpp $(FW)/traces.cpp && ./san_traces
 	$(CXX) $(SANFLAGS) $(INC) -o san_recoins test-recoins.cpp $(SRC_RECOINS) -lm && ./san_recoins
 
 # Fuzzing : clang et sa bibliothèque libFuzzer (paquet libclang-rt-<n>-dev).
 # Le corpus de départ est engendré par le harnais lui-même ; -max_len borne la
 # taille des entrées, ce qui suffit à ces analyseurs de petites chaînes.
-fuzz: fuzz.cpp socle-factice.h ../format.cpp ../anneau.cpp ../qr.cpp ../controle.cpp ../regulation.cpp ../protocole.cpp ../reglages.cpp ../liaisons.cpp ../soleil.cpp ../signature.cpp ../majauto.cpp ../suivi.cpp $(ARDUINOJSON_INC)/ArduinoJson.h
+fuzz: fuzz.cpp socle-factice.h $(FW)/format.cpp $(FW)/anneau.cpp $(FW)/qr.cpp $(FW)/controle.cpp $(FW)/regulation.cpp $(FW)/protocole.cpp $(FW)/reglages.cpp $(FW)/liaisons.cpp $(FW)/soleil.cpp $(FW)/signature.cpp $(FW)/majauto.cpp $(FW)/suivi.cpp $(ARDUINOJSON_INC)/ArduinoJson.h
 	$(CLANGXX) -std=c++11 -O1 -g -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer $(INC) \
-	  -o fuzz fuzz.cpp ../format.cpp ../anneau.cpp ../qr.cpp ../controle.cpp ../regulation.cpp ../protocole.cpp ../reglages.cpp ../liaisons.cpp ../soleil.cpp ../signature.cpp ../majauto.cpp ../suivi.cpp -lm
+	  -o fuzz fuzz.cpp $(FW)/format.cpp $(FW)/anneau.cpp $(FW)/qr.cpp $(FW)/controle.cpp $(FW)/regulation.cpp $(FW)/protocole.cpp $(FW)/reglages.cpp $(FW)/liaisons.cpp $(FW)/soleil.cpp $(FW)/signature.cpp $(FW)/majauto.cpp $(FW)/suivi.cpp -lm
 	mkdir -p corpus && ./fuzz corpus -max_total_time=$(DUREE) -max_len=600 -print_final_stats=1 > fuzz.log 2>&1 \
 	  || { tail -n 60 fuzz.log; exit 1; }
 	@tail -n 12 fuzz.log
@@ -180,14 +184,14 @@ fuzz: fuzz.cpp socle-factice.h ../format.cpp ../anneau.cpp ../qr.cpp ../controle
 MODULES = controle regulation anneau format qr protocole reglages liaisons soleil signature majauto suivi traces
 COVFLAGS = -std=c++11 -O0 -g -fprofile-instr-generate -fcoverage-mapping $(INC)
 COV = couverture
-SOURCES_COUV = $(addprefix ../,$(addsuffix .cpp,$(MODULES))) $(wildcard $(addprefix ../,$(addsuffix .h,$(MODULES))))
+SOURCES_COUV = $(addprefix $(FW)/,$(addsuffix .cpp,$(MODULES))) $(wildcard $(addprefix $(FW)/,$(addsuffix .h,$(MODULES))))
 SANS_ENREG_VIDES = 2> >(grep -v "functions have mismatched data" >&2)
 BANCS_COUV = simulateur regulation precision anneau format qr protocole migration liaisons soleil majauto suivi traces recoins
 # Le banc de précision, en version courte : les variantes et deux tirages.
 ARGS_precision = --mc 2
 couverture: $(ARDUINOJSON_INC)/ArduinoJson.h
 	rm -rf $(COV) && mkdir -p $(COV)
-	for m in $(MODULES); do $(CLANGXX) $(COVFLAGS) -c ../$$m.cpp -o $(COV)/$$m.o || exit 1; done
+	for m in $(MODULES); do $(CLANGXX) $(COVFLAGS) -c $(FW)/$$m.cpp -o $(COV)/$$m.o || exit 1; done
 	$(CLANGXX) $(COVFLAGS) -o $(COV)/simulateur simulateur.cpp $(COV)/controle.o $(COV)/regulation.o -lm
 	$(CLANGXX) $(COVFLAGS) -o $(COV)/regulation test-regulation.cpp $(COV)/regulation.o -lm
 	$(CLANGXX) $(COVFLAGS) -o $(COV)/precision precision.cpp $(COV)/controle.o $(COV)/regulation.o -lm
@@ -230,7 +234,7 @@ couverture: $(ARDUINOJSON_INC)/ArduinoJson.h
 tidy: $(ARDUINOJSON_INC)/ArduinoJson.h
 	clang-tidy --quiet -checks='-*,bugprone-*,clang-analyzer-*,performance-*,-bugprone-easily-swappable-parameters,-bugprone-narrowing-conversions,-bugprone-implicit-widening-of-multiplication-result,-bugprone-branch-clone,-bugprone-signed-char-misuse,-clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling' \
 	  -warnings-as-errors='*' -header-filter='.*/(controle|regulation|anneau|format|qr|protocole|reglages|liaisons|soleil|signature|majauto|suivi|traces)\.h' \
-	  ../controle.cpp ../regulation.cpp ../anneau.cpp ../format.cpp ../qr.cpp ../protocole.cpp ../reglages.cpp ../liaisons.cpp ../soleil.cpp ../signature.cpp ../majauto.cpp ../suivi.cpp ../traces.cpp -- -std=c++11 -I.. -isystem $(ARDUINOJSON_INC)
+	  $(FW)/controle.cpp $(FW)/regulation.cpp $(FW)/anneau.cpp $(FW)/format.cpp $(FW)/qr.cpp $(FW)/protocole.cpp $(FW)/reglages.cpp $(FW)/liaisons.cpp $(FW)/soleil.cpp $(FW)/signature.cpp $(FW)/majauto.cpp $(FW)/suivi.cpp $(FW)/traces.cpp -- -std=c++11 -I$(FW) -isystem $(ARDUINOJSON_INC)
 
 csv: simulateur
 	./simulateur --csv $(N) > run.csv

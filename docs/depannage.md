@@ -78,7 +78,7 @@ Les deux zones sont coupées.
 | « jeton invalide » | code d'appairage faux | 24 caractères, majuscules ; `jeton` en série |
 | « mets à jour l'application » | socle plus récent que l'app | Recharger l'application (bouton « Recharger ») |
 | « firmware à mettre à jour » / carte Mise à jour du firmware | socle en retard sur la dernière release | Bouton « Mettre à jour » : le socle télécharge et redémarre ; état `retour arrière` = la nouvelle image a planté, l'ancienne tourne |
-| « hote non autorise » à la mise à jour | URL hors des releases du dépôt | Donner une version (`3.4.0`) plutôt qu'une URL ; un fork adapte `config.h` |
+| « hote non autorise » à la mise à jour | URL hors des releases du dépôt | Donner une version (`3.4.0`) plutôt qu'une URL ; un fork adapte `src/config.h` |
 | `terraXXXXXX.local` injoignable | réseau sans mDNS, ou cookies bloqués en `http://` | Adresse IP (dans la santé du socle : `ip`) ; autoriser les cookies pour l'adresse locale |
 
 ## I — Comportement thermique

@@ -5,7 +5,7 @@
 
      make protocole */
 #include "socle-factice.h"
-#include "../signature.h"
+#include "../src/signature.h"
 #include <cmath>
 #include <cstdlib>
 

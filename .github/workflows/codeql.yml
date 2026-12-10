@@ -52,7 +52,7 @@ jobs:
       - name: Commandes de compilation (arduino-cli, sans compiler)
         run: |
           mkdir -p build/exotic-world
-          cp *.ino *.h *.cpp partitions.csv build/exotic-world/
+          cp -r *.ino src partitions.csv build/exotic-world/
           arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=custom \
             --build-path "$PWD/build/codeql" --only-compilation-database build/exotic-world
       - uses: github/codeql-action/init@v3

@@ -1,14 +1,14 @@
 /* =============================================================================
    test-traces.cpp — CE QUI RESTE APRÈS UN ARRÊT, SUR PC
    -----------------------------------------------------------------------------
-   Compile le vrai ../traces.cpp : mouchard en mémoire RTC (étape, durée de
+   Compile le vrai ../src/traces.cpp : mouchard en mémoire RTC (étape, durée de
    marche, heure, mémoire la plus basse, mémoire abîmée reconnue), ligne JSON
    d'un plantage (échappement, place qui manque), coupure de courant datée.
 
        make traces
    ============================================================================= */
 
-#include "../traces.h"
+#include "../src/traces.h"
 #include <stdio.h>
 #include <string.h>
 
