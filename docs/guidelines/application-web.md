@@ -15,8 +15,10 @@ d'écrire un helper, **chercher s'il existe déjà** dans `app/app.js` (section
 
 ## 1. Organisation d'un fichier
 
-- `// @ts-check` en tête, types en JSDoc (`/** @type {…} */`) : `tsc -p jsconfig.json`
-  les vérifie en CI. Un `any` se justifie par un commentaire.
+- Types en JSDoc (`/** @type {…} */`), vérifiés en CI par `tsc -p jsconfig.json`
+  (`checkJs`) sur les fichiers de son `include` : `app.js`, `mqtt.js`, `sw.js`,
+  `service.js` et la console. Un fichier nouveau de l'application s'y ajoute.
+  Un `any` se justifie par un commentaire.
 - Un **bloc d'en-tête** dit à quoi sert le fichier et ses principes.
 - Un module = une IIFE (`const App = (() => { 'use strict'; … return api; })()`),
   ou un module ES chargé à la demande (`export default function service(app) {…}`).
@@ -179,7 +181,14 @@ premier usage (`import()`). Un module à la demande :
   sans attribut `data-i18n` dans `index.html`. `outils/recoins/textes.test.js`
   le vérifie (une clé composée, `'majEtape_' + etape`, compte par son préfixe).
 - **Tutoiement**, phrases courtes, aucun jargon côté client (« Le socle ne
-  répond pas », pas « timeout MQTT »). Le message dit quoi faire ensuite.
+  répond pas », pas « timeout MQTT ») : on dit serveur, socle, version, signal
+  Wi-Fi, identifiants de connexion, jamais broker, firmware, dBm ou jeton. Le
+  message dit quoi faire ensuite. Ces mots restent permis dans ce que seule
+  l'équipe voit (`estEquipe()`, adresse `#/technique`).
+- L'atelier (`atelier.js`) et la console d'administration sont des outils de
+  l'équipe, en français seulement : leurs textes s'écrivent en ligne, sans
+  `t()`, au tutoiement aussi. Les e-mails qu'ils préparent pour un client
+  vouvoient.
 - Unités : `°` collé dans les affichages compacts (« Cible 28° »), espace avant
   `°C` et `%` en prose (« 5 °C », « 40 % »), virgule décimale, heures `08:05`.
 
@@ -210,8 +219,10 @@ premier usage (`import()`). Un module à la demande :
 - Animations courtes (`.08s` à `.22s`, `ease`/`ease-out`), et respect de
   `prefers-reduced-motion`.
 - Mobile d'abord ; largeur de contenu bornée (`max-width: 1040px`).
-- Une modification visible met à jour les références visuelles
-  (`npm run test:visuel -- --mettre-a-jour`) dans le même commit.
+- Une modification visible fait régénérer les références visuelles par la CI
+  (workflow « Références visuelles », lancé à la main sur la branche) ; en
+  local, `--mettre-a-jour` sert à inspecter, jamais à produire les références
+  du dépôt.
 
 ## 10. Sécurité et performance
 

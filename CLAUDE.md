@@ -64,13 +64,16 @@ branches de `app/*.js`, `serveur/console/console.js` et `serveur/lib/**`.
 7. **Tout HTML passe par `html()` / `peindre()`** (Trusted Types, CSP stricte) ;
    tout ce qui vient du socle, du serveur ou de l'utilisateur passe par `esc()` /
    `attr()`. Dans l'atelier et la console : `h()` / `s()`, jamais `innerHTML`.
-8. **Tout texte visible passe par `t()`** ; le français est la référence, l'anglais
-   vient du même dictionnaire (`app/textes.en.js`, ou les `TEXTES` du module).
+8. **Tout texte visible de l'application passe par `t()`** ; le français est la
+   référence, l'anglais vient du même dictionnaire (`app/textes.en.js`, ou les
+   `TEXTES` du module). L'atelier et la console, outils de l'équipe en français
+   seulement, écrivent leurs textes en ligne.
 9. **Pas de dépendance nouvelle dans `app/`** : l'application doit s'ouvrir vite
    en 4G (Lighthouse ≥ 90 en CI). Les outils et le serveur peuvent en avoir,
-   versions figées.
+   versions figées par `package-lock.json` (on installe avec `npm ci`).
 10. **Rien de technique côté client.** Diagnostic, santé, broker, export de
-    configuration : réservés à l'équipe (`estEquipe()`) et au support.
+    configuration : réservés à l'équipe (`estEquipe()`) et au support. Les mots
+    aussi : un client lit serveur, socle, version, jamais broker, firmware, dBm.
 11. **Aucun secret dans le dépôt** : jetons, mots de passe, clés de signature
     passent par l'environnement (`serveur/.env`, secrets CI).
 12. Chaque changement visible va dans `CHANGELOG.md`, section *Non publié*.
@@ -113,14 +116,15 @@ branches de `app/*.js`, `serveur/console/console.js` et `serveur/lib/**`.
 - Un fichier commence par un **bloc d'en-tête** qui dit *pourquoi* il existe et
   ses principes (voir `app/app.js`, `controle.h`) ; les commentaires expliquent
   le pourquoi, pas le quoi.
-- Ton des textes : **tutoiement** dans l'application et l'aide (« Installe ton
-  premier socle ») ; **vouvoiement** dans les pages légales, la conformité et les
-  e-mails officiels. Marque et voix : `docs/guidelines/marque.md`.
+- Ton des textes : **tutoiement** dans l'application, l'aide, l'atelier et la
+  console (« Installe ton premier socle ») ; **vouvoiement** dans les pages
+  légales, la conformité, l'étiquette imprimée et les e-mails officiels.
+  Marque et voix : `docs/guidelines/marque.md`.
 
 ## Avant de proposer une PR
 
 - [ ] `make -C sim test` et `npm test` (outils) passent ; `npm test` (serveur) si touché
-- [ ] fichiers générés régénérés, références visuelles mises à jour et dites
+- [ ] fichiers générés régénérés ; aspect changé : workflow « Références visuelles » lancé
 - [ ] `CHANGELOG.md` *Non publié* ; `FW_VERSION` / `PROTO_VERSION` si contrat changé
 - [ ] décision structurante → nouveau fichier `docs/decisions/NNNN-titre.md`
 - [ ] gabarit `.github/PULL_REQUEST_TEMPLATE.md` rempli

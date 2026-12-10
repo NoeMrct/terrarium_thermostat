@@ -89,6 +89,10 @@ void boucle(uint32_t maintenant);
   simulé, `PROTOCOLE.md`).
 - `FW_VERSION` (`config.h`) change à chaque publication ; `PROTO_VERSION` change
   quand une application plus ancienne ne comprendrait plus.
+- Le nom de projet écrit dans chaque image (`MAJAUTO_PROJET`, `majauto.h`,
+  repris par `version_image.cpp`) **ne change jamais**, même si le croquis ou le
+  dépôt sont renommés : un socle en service refuse une image qui porte un autre
+  nom, et ne recevrait plus aucune mise à jour.
 - Commandes de réglage signées (HMAC-SHA256 du code d'appairage, horodatées) :
   le code ne circule jamais en clair sur le broker.
 - Publication sur changement (décision `0006`) : une zone est republiée dès que
