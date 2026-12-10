@@ -343,6 +343,8 @@ serveur d'avant ignorent ce qu'il ajoute.
   voit l'équipe ne change pas. En anglais de même.
 - **Console d'administration, tutoiement partout** : « Tes sessions ont été fermées », badge
   « toi » sur son propre compte, comme le reste de la console.
+- **Documentation d'installation des outils** : `npm ci` plutôt que `npm install`, qui pouvait
+  prendre des versions plus récentes que celles de `package-lock.json`.
 
 ### Corrigé
 - **Serveur, déni de service par les pings WebSocket** : `ws` passe de 8.22.0 à 8.23.1

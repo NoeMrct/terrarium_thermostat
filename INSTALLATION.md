@@ -60,7 +60,7 @@ cd outils && node construire-demo.js
 
 ```
 cd outils
-npm install mqtt qrcode jsdom
+npm ci
 ```
 
 ## Démarrer le broker

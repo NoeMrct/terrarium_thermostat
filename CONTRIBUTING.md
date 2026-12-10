@@ -33,8 +33,12 @@ Le résumé de toutes les conventions (et de ce que Claude doit respecter) est d
   (`reseau.cpp`) et dans `outils/socle-simule.js`.
 - **Toute écriture de HTML dans l'application passe par `html()`** (Trusted
   Types) ; un `innerHTML` direct est refusé par le navigateur.
-- **Une vérification visuelle qui change d'aspect met à jour ses références**
-  (`npm run test:visuel -- --mettre-a-jour`), dans le même commit, et le dit.
+- **Un changement d'aspect voulu fait régénérer les références visuelles par la
+  CI** : onglet Actions → « Références visuelles » → *Run workflow* sur la
+  branche, puis relire le commit qu'il ajoute (les images sont la revue). En
+  local, `npm run test:visuel -- --mettre-a-jour` sert à inspecter, jamais à
+  produire les références du dépôt : le rendu des polices change d'une machine à
+  l'autre.
 - **Le protocole est un contrat** : `PROTOCOLE.md` l'explique, `protocole.schema.json`
   le vérifie. Un changement qu'une application plus ancienne ne comprendrait pas
   incrémente `PROTO_VERSION` dans `config.h`.

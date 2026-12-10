@@ -883,7 +883,7 @@ Côté réseau et interfaces, `outils/` complète la couverture sans matériel :
 
 ```
 cd outils
-npm install
+npm ci
 node test-page-web.js       l'interface web embarquée, dans un DOM sans navigateur
 node construire-demo.js && node test-demo.js
 node socle-simule.js &      un faux socle sur un vrai broker MQTT
