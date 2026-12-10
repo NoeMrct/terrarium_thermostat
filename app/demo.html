@@ -4973,14 +4973,14 @@ const App = (() => {
   /** @param {boolean} avecVides */
   function ordreAffichage(avecVides) {
     /** @type {Array<{type: string, socle?: any, nom?: string}>} */
-    const items = config.socles.filter(s => !groupeDe(s)).map(s => ({ type: 'socle', socle: s }));
+    const ordre = config.socles.filter(s => !groupeDe(s)).map(s => ({ type: 'socle', socle: s }));
     groupesConfig().forEach(g => {
       const membres = config.socles.filter(s => groupeDe(s) === g);
       if (!membres.length && !avecVides) return;
-      items.push({ type: 'groupe', nom: g });
-      membres.forEach(s => items.push({ type: 'socle', socle: s }));
+      ordre.push({ type: 'groupe', nom: g });
+      membres.forEach(s => ordre.push({ type: 'socle', socle: s }));
     });
-    return items;
+    return ordre;
   }
   function vueCompacte() {
     try { return localStorage.getItem(CLE_COMPACTE) === '1'; } catch (e) { return false; }
@@ -5207,13 +5207,13 @@ const App = (() => {
         <p class="aide" role="status" aria-live="polite" data-r="resultat"></p>`)}`;
   }
   function vivantOrdre() {
-    const items = ordreAffichage(true);
-    let h = groupesConfig().length ? (items[0] && items[0].type === 'socle' ? `<h3 class="titre-section">${t('orgSansGroupe')}</h3>` : '')
+    const ordre = ordreAffichage(true);
+    let h = groupesConfig().length ? (ordre[0] && ordre[0].type === 'socle' ? `<h3 class="titre-section">${t('orgSansGroupe')}</h3>` : '')
       : `<h3 class="titre-section">${t('orgOrdreNoms')}</h3>`;
     let n = 0;
-    items.forEach((it, k) => {
+    ordre.forEach((it, k) => {
       if (it.type === 'groupe') {
-        const vide = !(items[k + 1] && items[k + 1].type === 'socle');
+        const vide = !(ordre[k + 1] && ordre[k + 1].type === 'socle');
         h += `<div class="ligne-groupe"><label class="titre-section" for="grp-${k}">${t('orgGroupe', { g: esc(it.nom) })}</label>
           <div class="ligne-groupe-champ"><input id="grp-${k}" class="champ-groupe" data-groupe="${attr(it.nom)}" value="${attr(it.nom)}" maxlength="40" aria-label="${attr(t('orgNomGroupe'))}">
           ${vide ? `<button type="button" class="rond rond-petit" data-action="orgSupprimerGroupe" data-groupe="${attr(it.nom)}" aria-label="${attr(t('orgSupprimerGroupe', { g: it.nom }))}">${icone('i-corbeille')}</button>` : ''}</div>
@@ -5226,7 +5226,7 @@ const App = (() => {
       h += `<div class="ligne-ordre"><span class="rang" aria-hidden="true">${n}</span>
         <input class="champ-nom" data-id="${attr(s.id)}" value="${attr(nom)}" maxlength="40" aria-label="${attr(t('orgNomSocle', { n: nom }))}">
         <button type="button" class="rond rond-petit" data-action="orgMonter" data-id="${attr(s.id)}" aria-label="${attr(t('orgMonter', { n: nom }))}"${k === 0 ? ' disabled' : ''}>${icone('i-haut')}</button>
-        <button type="button" class="rond rond-petit" data-action="orgDescendre" data-id="${attr(s.id)}" aria-label="${attr(t('orgDescendre', { n: nom }))}"${k === items.length - 1 ? ' disabled' : ''}>${icone('i-bas')}</button></div>`;
+        <button type="button" class="rond rond-petit" data-action="orgDescendre" data-id="${attr(s.id)}" aria-label="${attr(t('orgDescendre', { n: nom }))}"${k === ordre.length - 1 ? ' disabled' : ''}>${icone('i-bas')}</button></div>`;
     });
     return h;
   }
@@ -5248,11 +5248,11 @@ const App = (() => {
     texte(r('resultat'), orgResultat);
   }
   function deplacerSocle(id, sens) {
-    const items = ordreAffichage(true);
-    const k = items.findIndex(it => it.type === 'socle' && it.socle.id === id);
-    const voisin = items[k + sens];
+    const ordre = ordreAffichage(true);
+    const k = ordre.findIndex(it => it.type === 'socle' && it.socle.id === id);
+    const voisin = ordre[k + sens];
     if (k < 0 || !voisin) return;
-    const s = items[k].socle;
+    const s = ordre[k].socle;
     if (voisin.type === 'socle') {
       const i = config.socles.indexOf(s), j = config.socles.indexOf(voisin.socle);
       config.socles[i] = voisin.socle; config.socles[j] = s;
@@ -5398,14 +5398,14 @@ const App = (() => {
       const a = dst.zones[z] || {}, b = src.zones[z] || {};
       const nomZ = a.nom || t('zoneN', { n: z + 1 });
       const params = {}, avant = {};
-      const changes = CHAMPS_TR.filter(c => c.zone && tr.cats[c.cat] && b[c.cle] !== undefined && b[c.cle] !== null && !egalTr(a[c.cle], b[c.cle]));
-      if (!changes.length) continue;
+      const changements = CHAMPS_TR.filter(c => c.zone && tr.cats[c.cat] && b[c.cle] !== undefined && b[c.cle] !== null && !egalTr(a[c.cle], b[c.cle]));
+      if (!changements.length) continue;
       if (ed.zones && ed.zones[z] && ed.zones[z].defaut) {
         lignes.push({ cle: 'defaut' + z, lib: nomZ, defaut: true });
         notes.push(t('trNoteDefaut', { n: nomSocleTr(tr.vers), z: nomZ }));
         continue;
       }
-      changes.forEach(c => {
+      changements.forEach(c => {
         params[c.cmd] = b[c.cle]; avant[c.cmd] = a[c.cle];
         lignes.push({ cle: c.cle + '|' + formatTr(c.f, a[c.cle]) + '|' + formatTr(c.f, b[c.cle]), lib: `${nomZ}, ${t(c.lib)}`, libSeul: majuscule(t(c.lib)),
           avant: formatTr(c.f, a[c.cle]), apres: formatTr(c.f, b[c.cle]) });
@@ -7144,7 +7144,7 @@ const App = (() => {
   const bascule = (id, cle, actif) => `<label class="interrupteur mt" for="${id}">${t(cle)}
     <input type="checkbox" id="${id}" role="switch"${actif ? ' checked' : ''}></label>`;
   const optionG = (v, lib, actuel) => `<option value="${v}"${actuel === v ? ' selected' : ''}>${lib}</option>`;
-  const formGeneraux = (g, interieur) => g ? `<form class="pile" data-form="generaux">${interieur}</form>`
+  const formulaireGeneraux = (g, interieur) => g ? `<form class="pile" data-form="generaux">${interieur}</form>`
     : `<section class="carte"><div class="squelette-bloc" aria-busy="true"><span class="sr-only">${t('chargementReglages')}</span>
       <span class="os os-1"></span><span class="os os-3"></span><span class="os os-3"></span></div></section>`;
   const soumettre = () => `<div class="boutons"><button class="btn" type="submit">${t('enregistrer')}</button></div>`;
@@ -7152,7 +7152,7 @@ const App = (() => {
   // L'alimentation se lit ici ; elle se règle à l'atelier, ou dans Service
   // (U20) : un courant trop haut laisserait deux tapis tirer plus que le bloc.
   function carteAlim(g) {
-    if (!g) return formGeneraux(g, '');
+    if (!g) return formulaireGeneraux(g, '');
     const deux = 2 * (+g.watts || 0) / (+g.volts || 12);
     const ensemble = deux <= (+g.amperes || 0) + 1e-6;
     // Le bloc d'alimentation (réglé à l'atelier) ne regarde que l'équipe.
@@ -7161,14 +7161,14 @@ const App = (() => {
         <small>${t(ensemble ? 'alimEnsemble' : 'alimTourDeRole', { i: decimal(Math.round(deux * 10) / 10), w: decimal(g.watts) })}</small></span>
         <span class="verrou-atelier">${icone('i-cadenas')}${t('atelier')}</span></div>
       <p class="aide">${t('aideAlimAtelier')}</p></section>` : ''}
-      ${g.zonePrioritaire === undefined ? '' : formGeneraux(g, `<section class="carte"><h2>${t('zonePrioritaire')}</h2>
+      ${g.zonePrioritaire === undefined ? '' : formulaireGeneraux(g, `<section class="carte"><h2>${t('zonePrioritaire')}</h2>
         <div class="rangee"><div><label for="gZP">${t('zonePrioritaire')}</label><select id="gZP">${optionG(0, t('aucune'), g.zonePrioritaire)}${optionG(1, t('zoneN', { n: 1 }), g.zonePrioritaire)}${optionG(2, t('zoneN', { n: 2 }), g.zonePrioritaire)}</select></div></div>
         <p class="aide">${t('aideZonePrio')}</p>${soumettre()}</section>`)}`;
   }
 
   function carteSoleil(g) {
     if (g && g.soleilActif === undefined) return '';       // firmware d'avant la 3.5
-    return formGeneraux(g, g && `<section class="carte"><h2>${t('soleil')}</h2><p class="aide">${t('aideSoleil')}</p>
+    return formulaireGeneraux(g, g && `<section class="carte"><h2>${t('soleil')}</h2><p class="aide">${t('aideSoleil')}</p>
       ${bascule('gSO', 'soleilActif', g.soleilActif)}
       <div class="rangee">${champG('gLat', t('latitude'), g.latitude)}${champG('gLon', t('longitude'), g.longitude)}${champG('gSDec', t('decalageSoleil'), g.soleilDecalageMin, 'numeric')}</div>
       ${soumettre()}</section>`);
@@ -7177,7 +7177,7 @@ const App = (() => {
   function structureGeneral(s) {
     const g = generaux[s.id];
     // La santé du socle (signal, mémoire, redémarrages) ne regarde que l'équipe.
-    return (estEquipe() ? `<section class="carte" data-r="sante"></section>` : '') + formGeneraux(g, g && `${g.prixKwh === undefined ? '' : `<section class="carte">
+    return (estEquipe() ? `<section class="carte" data-r="sante"></section>` : '') + formulaireGeneraux(g, g && `${g.prixKwh === undefined ? '' : `<section class="carte">
         <h2>${t('ecranCout')}</h2>
         <div class="rangee">
           <div><label for="gEN">${t('ecranNuit')}</label><select id="gEN">${optionG(0, t('ecranAttenue'), g.ecranNuit)}${optionG(1, t('ecranNormal'), g.ecranNuit)}${optionG(2, t('ecranEteint'), g.ecranNuit)}</select></div></div>

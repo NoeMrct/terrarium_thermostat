@@ -612,7 +612,7 @@
         h('button', { type: 'button', class: 'btn btn-fantome btn-petit', 'data-action': 'reponse-supprimer', 'data-id': x.id, texte: 'Supprimer' }))))
       : h('li', {}, h('span', { class: 'aide', texte: 'Aucune réponse type.' })));
   }
-  function viderFormReponse() {
+  function viderFormulaireReponse() {
     /** @type {HTMLInputElement} */ ($('#rt-id')).value = '';
     /** @type {HTMLInputElement} */ ($('#rt-titre')).value = '';
     /** @type {HTMLTextAreaElement} */ ($('#rt-texte')).value = '';
@@ -2336,7 +2336,7 @@
       remplir($('#rt-titre-form'), `Modifier « ${r.titre} »`);
       $('#rt-titre').focus();
     },
-    'reponse-vider'() { viderFormReponse(); },
+    'reponse-vider'() { viderFormulaireReponse(); },
     async 'reponse-supprimer'(el) {
       const r = etat.reponses.find(x => String(x.id) === el.dataset.id);
       if (!r || !await confirmer({ titre: `Supprimer « ${r.titre} » ?`, texte: 'La réponse type disparaît pour toute l\'équipe.', bouton: 'Supprimer' })) return;
@@ -2785,7 +2785,7 @@
       if (!titre || !texte) { message('Un titre et un texte.', true); return; }
       admin('POST', `/api/admin/support/reponses${id ? `/${id}` : ''}`, { titre, texte }).then(async () => {
         message(id ? 'Réponse type modifiée.' : 'Réponse type ajoutée.');
-        viderFormReponse();
+        viderFormulaireReponse();
         await chargerReponses();
       }).catch(echec);
     } else if (f.dataset.form === 'relance') {
