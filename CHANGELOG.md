@@ -424,6 +424,9 @@ serveur d'avant ignorent ce qu'il ajoute.
   de l'ancienne palette (`#f3f5f7`, `#0f1115`) au-dessus d'une page blanche (ou quasi noire en
   sombre) ; c'est désormais le fond de la page, `#ffffff` et `#0d0e10`, comme l'application et
   l'atelier. Aide régénérée, page locale recompressée.
+- **Manuel en anglais** : il décrivait encore la rubrique « Energy use » (consommation du mois,
+  prix du kWh), retirée de l'application et déjà absente du manuel en français ; les deux
+  manuels ont de nouveau la même section 9.
 
 ## [3.5.2] — 2026-11-21
 
