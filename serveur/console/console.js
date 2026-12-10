@@ -1876,7 +1876,7 @@
       stat([['tâche', p.tache], ['adresse', p.pc], ['cause', `${p.cause} — ${CAUSES_XTENSA[p.cause] || 'voir le code d\'exception Xtensa'}`],
         ['redémarrage', sa.reset || '—'], ['firmware', sa.version || '—']]),
       h('p', { class: 'aide', texte: `Pile : ${p.pile.join(' ') || '—'}. Pour lire les fonctions en cause, avec le fichier .elf de la version ${sa.version || 'du socle'} :` }),
-      h('pre', { class: 'bloc-texte', texte: `xtensa-esp32-elf-addr2line -pfiaC -e terrarium_thermostat.ino.elf ${adresses}` }),
+      h('pre', { class: 'bloc-texte', texte: `xtensa-esp32-elf-addr2line -pfiaC -e exotic-world.ino.elf ${adresses}` }),
       h('p', { class: 'aide', texte: 'Le coredump complet se télécharge sur la page locale du socle (/api/coredump).' }));
   }
 

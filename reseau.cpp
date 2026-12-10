@@ -1227,7 +1227,7 @@ void routeMajFragment() {
     g_majAutorisee = true;
 
     // La régulation continue pendant la réception : un tour par bloc reçu
-    // (REGIME_FLUX, voir terrarium_thermostat.ino).
+    // (REGIME_FLUX, voir exotic-world.ino).
     regimeMaj(REGIME_FLUX);
     journal("Mise a jour par le navigateur : reception de %s", u.filename.c_str());
     if (!Update.begin(UPDATE_SIZE_UNKNOWN)) {

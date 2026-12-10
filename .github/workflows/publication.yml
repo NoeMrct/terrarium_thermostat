@@ -74,23 +74,23 @@ jobs:
       - name: "Compiler (reproductible : date du commit, commit dans le binaire)"
         run: |
           export SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)
-          mkdir -p build/terrarium_thermostat
-          cp *.ino *.h *.cpp partitions.csv build/terrarium_thermostat/
+          mkdir -p build/exotic-world
+          cp *.ino *.h *.cpp partitions.csv build/exotic-world/
           arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=custom --warnings all \
             --build-property "compiler.cpp.extra_flags=-DFW_COMMIT=\"${GITHUB_SHA::7}\"" \
-            --export-binaries build/terrarium_thermostat 2>&1 | tee sortie.txt
-          grep -q "terrarium_thermostat/.*warning:" sortie.txt && exit 1 || true
-          node outils/verifier-taille-firmware.js build/terrarium_thermostat/build/esp32.esp32.esp32/terrarium_thermostat.ino.bin
+            --export-binaries build/exotic-world 2>&1 | tee sortie.txt
+          grep -q "exotic-world/.*warning:" sortie.txt && exit 1 || true
+          node outils/verifier-taille-firmware.js build/exotic-world/build/esp32.esp32.esp32/exotic-world.ino.bin
 
       - name: Rassembler les binaires
         run: |
           TAG="${GITHUB_REF_NAME#v}"
-          SRC=build/terrarium_thermostat/build/esp32.esp32.esp32
+          SRC=build/exotic-world/build/esp32.esp32.esp32
           mkdir -p sortie
-          cp "$SRC/terrarium_thermostat.ino.bin"            "sortie/terrarium-$TAG-firmware.bin"
-          cp "$SRC/terrarium_thermostat.ino.bootloader.bin" "sortie/terrarium-$TAG-bootloader.bin"
-          cp "$SRC/terrarium_thermostat.ino.partitions.bin" "sortie/terrarium-$TAG-partitions.bin"
-          cp "$SRC/terrarium_thermostat.ino.merged.bin"     "sortie/terrarium-$TAG-merged.bin"
+          cp "$SRC/exotic-world.ino.bin"            "sortie/terrarium-$TAG-firmware.bin"
+          cp "$SRC/exotic-world.ino.bootloader.bin" "sortie/terrarium-$TAG-bootloader.bin"
+          cp "$SRC/exotic-world.ino.partitions.bin" "sortie/terrarium-$TAG-partitions.bin"
+          cp "$SRC/exotic-world.ino.merged.bin"     "sortie/terrarium-$TAG-merged.bin"
           cp "$(arduino-cli config get directories.data)"/packages/esp32/hardware/esp32/*/tools/partitions/boot_app0.bin "sortie/terrarium-$TAG-boot_app0.bin"
           (cd sortie && sha256sum * > "terrarium-$TAG-SHA256SUMS.txt")
 

@@ -345,6 +345,12 @@ serveur d'avant ignorent ce qu'il ajoute.
   « toi » sur son propre compte, comme le reste de la console.
 - **Documentation d'installation des outils** : `npm ci` plutôt que `npm install`, qui pouvait
   prendre des versions plus récentes que celles de `package-lock.json`.
+- **Croquis renommé `exotic-world.ino`** (le projet porte le nom de la marque) : le dossier du
+  dépôt doit s'appeler pareil, Arduino l'exige
+  (`git clone https://github.com/NoeMrct/terrarium_thermostat exotic-world`). Les workflows
+  compilent dans `build/exotic-world/`. Ne changent pas : le dépôt GitHub, les adresses des
+  mises à jour, les noms des fichiers publiés (`terrarium-X.Y.Z-firmware.bin`) et le nom de
+  projet que les socles en service vérifient (`MAJAUTO_PROJET`).
 
 ### Corrigé
 - **Serveur, déni de service par les pings WebSocket** : `ws` passe de 8.22.0 à 8.23.1

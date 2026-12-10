@@ -406,18 +406,18 @@ jobs:
         # suivant), et le socle affiche de quel commit il tourne.
         run: |
           export SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)
-          mkdir -p build/terrarium_thermostat
-          cp *.ino *.h *.cpp partitions.csv build/terrarium_thermostat/
+          mkdir -p build/exotic-world
+          cp *.ino *.h *.cpp partitions.csv build/exotic-world/
           arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=custom \
             --build-property "compiler.cpp.extra_flags=-DFW_COMMIT=\"${GITHUB_SHA::7}\"" \
-            --warnings all --export-binaries build/terrarium_thermostat 2>&1 | tee sortie.txt
-          if grep -q "terrarium_thermostat/.*warning:" sortie.txt; then
+            --warnings all --export-binaries build/exotic-world 2>&1 | tee sortie.txt
+          if grep -q "exotic-world/.*warning:" sortie.txt; then
             echo "::error::Des avertissements de compilation subsistent"
             exit 1
           fi
 
       - name: Garde-fou de taille (95 % de l'emplacement d'application)
-        run: node outils/verifier-taille-firmware.js build/terrarium_thermostat/build/esp32.esp32.esp32/terrarium_thermostat.ino.bin
+        run: node outils/verifier-taille-firmware.js build/exotic-world/build/esp32.esp32.esp32/exotic-world.ino.bin
 
       - name: Compilation reproductible — refaire le sketch donne le même binaire
         # Même chemin de sketch (les chemins entrent dans l'ELF, donc dans son
@@ -428,21 +428,21 @@ jobs:
         # qu'un tiers reproduit donc avec le même cœur, à la même version.
         run: |
           export SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)
-          cp build/terrarium_thermostat/build/esp32.esp32.esp32/terrarium_thermostat.ino.bin premiere.bin
-          rm -rf build && mkdir -p build/terrarium_thermostat
-          cp *.ino *.h *.cpp partitions.csv build/terrarium_thermostat/
+          cp build/exotic-world/build/esp32.esp32.esp32/exotic-world.ino.bin premiere.bin
+          rm -rf build && mkdir -p build/exotic-world
+          cp *.ino *.h *.cpp partitions.csv build/exotic-world/
           arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=custom --warnings all \
             --build-property "compiler.cpp.extra_flags=-DFW_COMMIT=\"${GITHUB_SHA::7}\"" \
-            --export-binaries build/terrarium_thermostat > /dev/null 2>&1
+            --export-binaries build/exotic-world > /dev/null 2>&1
           A=$(sha256sum premiere.bin | cut -d' ' -f1)
-          B=$(sha256sum build/terrarium_thermostat/build/esp32.esp32.esp32/terrarium_thermostat.ino.bin | cut -d' ' -f1)
+          B=$(sha256sum build/exotic-world/build/esp32.esp32.esp32/exotic-world.ino.bin | cut -d' ' -f1)
           echo "première : $A" ; echo "seconde  : $B"
           [ "$A" = "$B" ] || { echo "::error::Compilation non reproductible"; exit 1; }
-          echo "sha256 $A" > build/terrarium_thermostat/build/esp32.esp32.esp32/SHA256.txt
+          echo "sha256 $A" > build/exotic-world/build/esp32.esp32.esp32/SHA256.txt
 
       - name: Conserver le binaire de cette compilation
         uses: actions/upload-artifact@v4
         with:
           name: firmware-${{ github.sha }}
-          path: build/terrarium_thermostat/build/esp32.esp32.esp32/*.bin
+          path: build/exotic-world/build/esp32.esp32.esp32/*.bin
           retention-days: 14

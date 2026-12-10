@@ -16,7 +16,7 @@ socle, c'est fini.
 
 | Dossier | Quoi | Langage |
 |---|---|---|
-| racine (`*.cpp`, `*.h`, `.ino`) | firmware du socle | C++ Arduino (ESP32) |
+| racine (`*.cpp`, `*.h`, `exotic-world.ino`) | firmware du socle ; le dossier du dépôt se nomme `exotic-world`, comme le croquis (exigence d'Arduino) | C++ Arduino (ESP32) |
 | `sim/` | bancs d'essai du firmware sur PC (`make -C sim test`) | C++ |
 | `app/` | application (`index.html`, `app.js`), atelier (`atelier.*`), pages légales, aide | JS sans framework, CSS |
 | `serveur/` | serveur « Terrariums » : broker MQTT, comptes, historique, push, console, support, atelier | Node ≥ 20 |

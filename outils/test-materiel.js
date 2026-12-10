@@ -24,7 +24,7 @@ const { spawnSync } = require('child_process');
 
 const arg = (n, d) => { const i = process.argv.indexOf('--' + n); return i >= 0 ? process.argv[i + 1] : d; };
 const PORT = arg('port');
-const FLASHER = arg('flasher');            // dossier contenant terrarium_thermostat.ino.bin (+ bootloader, partitions)
+const FLASHER = arg('flasher');            // dossier contenant exotic-world.ino.bin (+ bootloader, partitions)
 const VERSION = arg('version');            // version attendue après flashage
 const OTA = arg('ota');                    // http://adresse-du-socle, pour tester /api/maj
 const UTILISATEUR = arg('utilisateur', ''), MDP = arg('mot-de-passe', '');
@@ -40,9 +40,9 @@ const { ouvrirSerie } = require('./serie');
 (async () => {
   console.log(`\n== Carte sur ${PORT}`);
   if (FLASHER) {
-    const bin = path.join(FLASHER, 'terrarium_thermostat.ino.bin');
-    const bootloader = path.join(FLASHER, 'terrarium_thermostat.ino.bootloader.bin');
-    const partitions = path.join(FLASHER, 'terrarium_thermostat.ino.partitions.bin');
+    const bin = path.join(FLASHER, 'exotic-world.ino.bin');
+    const bootloader = path.join(FLASHER, 'exotic-world.ino.bootloader.bin');
+    const partitions = path.join(FLASHER, 'exotic-world.ino.partitions.bin');
     v('binaires présents', fs.existsSync(bin) && fs.existsSync(bootloader) && fs.existsSync(partitions), FLASHER);
     // Flash complet sauf la NVS (0x9000-0xE000) : réglages et code d'appairage conservés.
     const r = spawnSync(ESPTOOL, ['--chip', 'esp32', '--port', PORT, '--baud', '460800', 'write_flash', '0x1000', bootloader, '0x8000', partitions, '0x10000', bin], { encoding: 'utf8' });
@@ -87,9 +87,9 @@ const { ouvrirSerie } = require('./serie');
 
   if (OTA && FLASHER) {
     console.log(`\n== Mise à jour par /api/maj sur ${OTA}`);
-    const bin = fs.readFileSync(path.join(FLASHER, 'terrarium_thermostat.ino.bin'));
+    const bin = fs.readFileSync(path.join(FLASHER, 'exotic-world.ino.bin'));
     const form = new FormData();
-    form.append('firmware', new Blob([bin]), 'terrarium_thermostat.ino.bin');
+    form.append('firmware', new Blob([bin]), 'exotic-world.ino.bin');
     const entetes = { 'X-Terrarium': '1' };
     if (UTILISATEUR) entetes.Authorization = 'Basic ' + Buffer.from(`${UTILISATEUR}:${MDP}`).toString('base64');
     depuis = serie.position();
