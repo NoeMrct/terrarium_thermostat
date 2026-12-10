@@ -876,32 +876,6 @@ main.page > * + * { margin-top: 14px; }
 .journal-texte small { font-size: 13px; color: var(--texte-2); overflow-wrap: anywhere; }
 .journal-fin { margin-top: 14px; text-align: center; }
 
-/* ---- consommation ------------------------------------------------------------ */
-.conso-tete { display: flex; flex-direction: column; gap: 4px; padding-top: 6px; }
-.conso-total { display: flex; align-items: baseline; flex-wrap: wrap; gap: 12px; }
-.conso-total > span:last-child { font-size: 16px; color: var(--texte-2); font-variant-numeric: tabular-nums; }
-.conso-barres { margin-top: 22px; }
-.conso-barres > svg:first-child { display: block; width: 100%; height: 130px; }
-.conso-barres rect { fill: var(--texte); }
-.conso-barres rect.en-cours { fill: var(--ligne-forte); }
-.conso-jours { display: block; width: 100%; height: auto; margin-top: 4px; }
-.conso-jours text { font-size: 9px; fill: var(--texte-2); text-anchor: middle; font-variant-numeric: tabular-nums; }
-.conso-legende { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; }
-.conso-titre { margin: 24px 0 6px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
-.conso-lignes { border-bottom: 1px solid var(--ligne); margin-bottom: 18px; }
-.conso-ligne { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 0; border-top: 1px solid var(--ligne); }
-.pastille.socle { background: var(--texte-3); }
-.conso-texte { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.conso-texte > span { font-size: 16px; overflow-wrap: anywhere; }
-.conso-texte small { font-size: 13px; color: var(--texte-2); }
-.conso-valeur { font-size: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.conso-prix { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 20px; }
-.conso-prix label { display: flex; flex-direction: column; gap: 2px; margin: 0; }
-.conso-prix label > span { font-size: 16px; color: var(--texte); font-weight: 400; }
-.conso-prix small { font-size: 13px; color: var(--texte-2); }
-.champ-euro { display: flex; align-items: center; gap: 6px; }
-.champ-euro input { width: 84px; text-align: right; }
-
 /* ----------------------------------------------------------------- liste : groupes et vue compacte (U9) */
 .titre-groupe { grid-column: 1 / -1; margin: 10px 2px 0; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--texte-2); }
 #socles.compacte { display: block; border: 1px solid var(--ligne); border-radius: 16px; overflow: hidden; }
@@ -1963,7 +1937,7 @@ div.ligne-reglage, label.ligne-reglage { cursor: default; }
    ============================================================================= */
 window.TEXTES_EN = {
     connexion: 'connecting…', connecte: 'connected', reconnexion: 'reconnecting…', horsLigne: 'offline',
-    nonConnecte: 'not connected', erreurLien: 'error: {m}', enLigne: 'online', silencieux: 'silent for {m} min',
+    nonConnecte: 'not connected', erreurLien: 'error: {m}', silencieux: 'silent for {m} min',
     brokerAffiche: 'Broker: {h}', sauverImpossible: 'Unable to save the configuration on this device.',
     pasDeConnexion: 'no connection to the broker', socleInconnu: 'unknown base', pasDeReponse: 'the base did not answer',
     refuse: 'refused by the base',
@@ -1972,23 +1946,21 @@ window.TEXTES_EN = {
     notifRetabli: '{nom} — recovered', notifRetabliCorps: '{zone} is back to normal.',
     notifTropChaud: '{nom} — too hot', notifTropChaudCorps: '{zone}: too hot without heating — ventilate, shade.',
     attenteDonnees: 'waiting for data…', zoneN: 'Zone {n}', defautLib: 'FAULT: {d}', cible: 'target {v} °C',
-    demande: 'demand {v} %', chauffe: 'heating', derive: 'drift', autotune: 'learning', tropChaud: 'too hot',
+    derive: 'drift', autotune: 'learning', tropChaud: 'too hot',
     conseilSonde: 'Probe missing or unreadable: check its cable and the 4.7 kΩ resistor. The mat stays off.',
     conseilSurchauffe: 'The maximum cut-off was exceeded: check that the probe is in place, then clear the fault.',
     conseilFigee: 'The reading no longer moves at all: probe unplugged or damaged.',
     conseilInefficace: 'The mat heats without raising its probe: usually swapped probes, otherwise an unplugged mat or a probe outside the zone.',
     aucunSocle: 'No base yet', aucunSocleAide: 'Install your first base: the app guides you step by step, from the label to the Wi-Fi.',
-    heuresService: '{h} h uptime', horlogeSocle: 'base clock {h}', entretienMin: 'maintenance: {m} min',
+    entretienMin: 'maintenance: {m} min',
     alertesAttente: '{n} pending alert(s)', majAppli: 'update the app', majSocle: 'firmware update advised',
-    socleNeRepondPas: 'This base is not answering. It keeps regulating on its own: only remote control is unavailable.',
     socleSilencieux: 'This base is announced online but has published nothing for {m} min. Check its network.',
-    ongletEtat: 'Status', ongletReglages: 'Settings', ongletCourbes: 'Charts', ongletAppareil: 'Device', ongletService: 'Service',
+    ongletCourbes: 'Charts', ongletAppareil: 'Device', ongletService: 'Service',
     toutVaBien: 'all good', defautDans: 'fault {d} · {z}', jourJusqua: 'day until {h}', nuitJusqua: 'night until {h}',
     cibleDeg: 'Target {v}°', chauffePct: 'Heating · {p} %', attendPct: 'Waiting its turn · {p} %', auRepos: 'Idle', autotuneEnCours: 'Learning its plate',
     chauffeCible: 'Heating · target {v}°', attendCible: 'Waiting · target {v}°', reposCible: 'Idle · target {v}°',
     rubTemperatures: 'Temperatures', rubProgrammation: 'Schedule', rubAlertes: 'Alerts', rubSecurite: 'Safety', rubMaj: 'Updates',
-    rubJournal: 'Log', rubConso: 'Energy use', sousJournal: 'What happened, day by day', sousConso: 'Energy and cost',
-    sousConsoMois: '{e} since the 1st', sousConsoKwh: '{k} kWh since the 1st',
+    rubJournal: 'Log', sousJournal: 'What happened, day by day',
     jnlTout: 'All', jnlAlertes: 'Alerts', jnlReglages: 'Settings', jnlSocle: 'Base', jnlFiltrer: 'Filter the log',
     jnlAujourdhui: 'Today', jnlHier: 'Yesterday', jnlSansHeure: 'Before the clock was set', jnlVide: 'Nothing to show for this filter.',
     jnlChargement: 'Reading the base\'s log…', jnlIndispo: 'The base is not answering: its log cannot be read right now.',
@@ -2022,14 +1994,6 @@ window.TEXTES_EN = {
     envoiReparti: 'Network is back: sending what was waiting.', socleMuet: 'The base did not answer',
     quitterEntretien: 'Leave maintenance',
     defSonde: 'Probe', defSurchauffe: 'Overheating', defFigee: 'Frozen probe', defInefficace: 'Heating has no effect',
-    coDepuis: 'Since {d}', coProjection: 'About {m} for the month, {a} for a year.', coProjectionKwh: 'About {m} kWh for the month, {a} kWh for a year.',
-    coBarres: '{mois}, kWh per day', coAujourdhuiGris: 'Grey: today, in progress', coBarresLabel: 'About {k} kWh per day. Today {a} kWh at {h}.',
-    coMoyenne: 'Per day, on average', coTapis: 'Mat {n} · {z}', coTapisDetail: '{w} W · heating {h}', coSocle: 'The base itself',
-    coSocleDetail: 'Electronics and display, estimate', coRapportHier: 'Yesterday\'s report', coRapport: '{k} kWh{e}. Heating {h1} in the hot spot and {h2} in the cool zone. {d}',
-    coSoit: ', i.e. {e}', coAucunDefaut: 'No fault.', coDefauts: '{n} fault(s).', coPrix: 'Price per kWh', coPrixAide: 'The one on your contract',
-    coPrixEnregistre: 'Price per kWh saved.', coPuissance: 'Mat power', coChargement: 'Reading the base\'s summaries…',
-    coIndispo: 'The base is not answering: its energy use cannot be read right now.', coRien: 'No summary yet: the first one is written at midnight, once the clock is known.',
-    coCentimes: '{n} cents', coPrixInvalide: 'Invalid price: a number between 0 and 2 €.',
     sousTemperatures: 'Day {j} · night {n}', sousProgrammation: 'Day at {j} · night at {n}', sousSoleil: 'Following the sun',
     sousCourbes: 'Last 24 h, 7 and 30 days', aucuneAlerte: 'No active alert', defautEnCours: 'A fault needs your attention',
     sousSecurite: 'Cut-off at {v}°', sousSecuriteAlim: 'Cut-off at {v}° · {a} A supply', sousAppareil: 'Wi-Fi {r} dBm, {q} signal',
@@ -2051,7 +2015,7 @@ window.TEXTES_EN = {
     alNtfyAilleurs: 'The base sends its alerts to {h} (address set elsewhere).', alNtfyActiver: 'Replace',
     alNtfyRemplacer: 'The base already sends its alerts to {h}. Send them to a private ntfy topic instead?',
     alNtfyActif: 'Base alerts on: subscribe this phone to the topic.', alNtfyCoupe: 'The base no longer sends alerts on its own.',
-    alertesSocleTitre: 'Alerts sent by the base', alertesSocle: 'The base also warns on its own, with the app closed (ntfy, webhook, heartbeat): its address is set in Service.',
+    alertesSocleTitre: 'Alerts sent by the base',
     ecranCout: 'Display and report', ecranNuit: 'Display at night', ecranAttenue: 'Dimmed', ecranNormal: 'Normal', ecranEteint: 'Off',
     zonePrioritaire: 'Priority zone', aucune: 'None', aideZonePrio: 'When the power supply cannot feed everything, the priority zone heats twice as often.',
     ledEteinte: 'Board LED off', rapportActif: 'Daily report with the alerts', heureRapport: 'Report time',
@@ -2059,11 +2023,9 @@ window.TEXTES_EN = {
     soleilActif: 'Follow the sun', latitude: 'Latitude', longitude: 'Longitude', decalageSoleil: 'Offset (min)',
     sectionsSocle: 'Base sections',
     consigneJour: 'Day setpoint (°C)', consigneNuit: 'Night setpoint (°C)', inchange: 'unchanged', enregistrer: 'Save',
-    attentePremieresMesures: 'Waiting for the first readings from the base…', arreterAutotune: 'Stop learning', autotuneBtn: 'Relearn the plate',
+    arreterAutotune: 'Stop learning', autotuneBtn: 'Relearn the plate',
     plaqueAApprendre: 'Plate not learned yet: it learns by itself at the next warm-up (a few heating pulses, ~5 min).',
-    actions: 'Actions', entretienEnCours: 'Maintenance in progress: heating off, resumes automatically in {m} min.',
-    entretienAide: 'Maintenance cuts the heating while you clean, then regulation resumes by itself.',
-    reprendre: 'Resume now', entretien10: 'Maintenance 10 min', leverDefauts: 'Clear faults',
+    leverDefauts: 'Clear faults',
     nomZone: 'Zone name', debutJour: 'Day starts at', debutNuit: 'Night starts at', rampe: 'Ramp (min)',
     coupureMax: 'Max cut-off (°C)', calibration: 'Calibration (°C)',
     aideCoupure: 'The max cut-off is an absolute safety: above it, the zone locks into a fault. It must stay above both setpoints. An empty field stays unchanged.',
@@ -2091,8 +2053,6 @@ window.TEXTES_EN = {
       suivi: 'Close monitoring', autotune: 'Plate learning', 'effacer-historique': 'History erased', sondes: 'Sensors re-read' },
     minMaxJour: 'Daily min / max', date: 'Date',
     chargementReglages: 'Loading device settings…', alimentation: 'Power supply',
-    aideAlim: 'What the base may draw: it never switches on more mats than the supply can feed.',
-    courantDispo: 'Available current (A)', puissanceTapis: 'Mat power (W)', tension: 'Voltage (V)',
     zonesSimultanees: '{n} zone(s) can heat at the same time.', cyclage: 'Seasonal cycling',
     aideCyclage: 'Gradually lowers the setpoints then raises them back, to simulate a cool season.',
     cycleActif: 'Seasonal cycle active', abaissement: 'Drop (°C)', descente: 'Descent (days)', plateau: 'Plateau (days)', remontee: 'Rise (days)',
@@ -2141,7 +2101,7 @@ window.TEXTES_EN = {
     idManquant: 'Identifier missing.', jeton24: 'The pairing code is 24 characters long.', dejaEnregistre: 'This base is already registered.',
     idInvalide: 'Invalid identifier (example: terraA1B2C3).', codeVerifie: 'Base added, code checked.',
     codeRefuse: 'Code refused by the base: copy it again from its screen.', codeNonVerifie: 'Base added; code not checked ({m}).',
-    socleAjoute: 'Base added.', socleRetire: 'Base removed.', annuler: 'Undo', cancel: 'Cancel', confirmer: 'Confirm',
+    socleAjoute: 'Base added.', socleRetire: 'Base removed.', annuler: 'Undo', cancel: 'Cancel',
     redemarrerQ: 'Restart the base?', redemarrerTexte: 'Regulation resumes by itself at boot.', redemarrer: 'Restart',
     effacerHistQ: 'Clear this base\'s history?', effacerHistTexte: 'The charts start again from zero, including the points recorded by this app.',
     effacer: 'Clear', histEfface: 'History cleared.', reglagesEnregistres: 'Settings saved.',
@@ -2153,9 +2113,8 @@ window.TEXTES_EN = {
     installer: 'Install the app', installIos: 'On iPhone and iPad: Share button, then “Add to Home Screen”.', installee: 'App installed.',
     exporter: 'Export', importInvalide: 'File not recognised.',
     telechargementIndispo: 'Download unavailable here.',
-    fermer: 'Close', application: 'Application', navigateur: 'Browser',
-    versionDev: 'development version', socles: 'Bases', aucun: 'none', installeeOui: 'installed', installeeNon: 'in the browser',
-    cacheSw: 'offline cache', derniereMesure: 'last reading {s} s ago', jamais: 'never',
+    fermer: 'Close',
+    versionDev: 'development version',
     verrouillee: 'locked', cryptoIndispo: 'Encryption unavailable in this browser (HTTPS required).',
     codeFaux: 'Wrong code.', codeFauxAttente: 'Wrong code — try again in {s} s.',
     definirCode: 'Lock code', aideCode: 'At least 4 characters. It encrypts the broker password and the pairing codes on this device; it cannot be recovered.',
@@ -2236,7 +2195,6 @@ window.TEXTES_EN = {
     aiFaqSupportR: 'For the granted time (24 h), it sees the base’s state and settings, and can adjust, test or update it. You close the access whenever you want, in Service.',
     aideNotice: 'Help', installerAppli: 'Install the app', conditionsLib: 'Terms and privacy', mentionsLib: 'Legal notice',
     toutEffacerTel: 'Erase everything on this phone', toutEffacerAide: 'Registered bases, local history and app settings. Your bases keep heating.',
-    resumeSocles1: '1 base', resumeSoclesN: '{n} bases',
     orgTitre: 'Organise', orgOrdreNoms: 'Order and names', orgGroupe: 'Group “{g}” · order and names', orgSansGroupe: 'No group · order and names',
     orgNomSocle: 'Name of {n}', orgMonter: 'Move {n} up', orgDescendre: 'Move {n} down', orgNouveauGroupe: 'New group',
     orgNomGroupe: 'Group name', orgGroupeN: 'Group {n}', orgSupprimerGroupe: 'Delete group {g}', orgGroupeVide: 'Empty group: move a base up or down to put it here.',
@@ -2278,8 +2236,8 @@ window.TEXTES_EN = {
     exMailSansSocle: 'No base is linked to this account: the logbook would have nothing to say.', exMailErreur: 'Logbook by email: {m}',
     cnTitre: '{m} logbook', cnPeriode: '{n} · {m} 1–{j}{c}', cnEnCours: ' (in progress)', cnCree: 'Created on {d}',
     cnTemperatures: 'Temperatures: min {a} · average {b} · max {c}', cnConsignes: 'Current targets: day {j} · night {n} · cut-off {m}',
-    cnChauffe: 'Heating: {h} h · {k} kWh', cnChauffeEuros: 'Heating: {h} h · {k} kWh · {e}', cnDefauts: 'Days with a fault: {n}',
-    cnTotal: 'Consumption this month: {k} kWh', cnTotalEuros: 'Consumption this month: {k} kWh · {e}', cnJoursReleves: 'Days summarised: {n} of {t}',
+    cnChauffe: 'Heating: {h} h · {k} kWh', cnDefauts: 'Days with a fault: {n}',
+    cnTotal: 'Consumption this month: {k} kWh', cnJoursReleves: 'Days summarised: {n} of {t}',
     cnAucunResume: 'No summary for this month: the base keeps them for a year, from the day it was put into service.',
     cnCourbes: 'Temperatures, day by day', cnCourbesAide: 'Band: from the day\'s minimum to its maximum; line: the average; dotted: the current targets.',
     cnConso: 'Consumption, day by day', cnConsoAide: 'Energy of the mats, in kWh; the current day is shown lighter.', cnKwh: 'kWh',
@@ -2358,18 +2316,17 @@ window.TEXTES_EN = {
     'b-url-aide': 'Terrariums server: its https:// address is enough, you then sign in by e-mail. MQTT broker: wss://…, with its username and password.',
     'compte-titre': 'Sign in', 'c-email': 'E-mail address', 'recevoir-code': 'Get a code', 'cle-acces': 'Passkey',
     'c-code': 'Code received by e-mail', 'valider': 'Confirm', 'renvoyer-code': 'Send another code',
-    'identifiant-mdp': 'Username and password', 'mon-compte': 'My account', 'b-user': 'Username', 'b-pass': 'Password', 'b-prefixe': 'Topic prefix',
+    'identifiant-mdp': 'Username and password', 'b-user': 'Username', 'b-pass': 'Password', 'b-prefixe': 'Topic prefix',
     'se-connecter': 'Connect', 'tester': 'Test the connection',
     'mes-socles': 'My bases', 'ajouter-titre': 'Add a base',
     'a-id': 'Reference', 'a-jeton': 'Pairing code', 'a-nom-ph': 'Living room terrarium',
     'a-id-aide': '“terra” then 6 characters. Upper or lower case, it does not matter.',
     'a-jeton-aide': '24 characters, dashes optional. No I, O, 0 or 1: they would be confusing.',
-    'scanner': 'Scan a QR', 'changer-broker': 'Change broker', 'tous-les-socles': 'All bases',
+    'scanner': 'Scan a QR', 'tous-les-socles': 'All bases',
     'aide': 'Help',
     'installer': 'Install the app', 'langue': 'Language', 'mentions': 'Legal notice', 'confidentialite': 'Privacy',
     'verrou-titre': 'App locked', 'verrou-aide': 'Pairing codes and the broker password are encrypted on this device. Enter your code to continue.',
     'verrou-code': 'Code', 'deverrouiller': 'Unlock', 'code-oublie': 'Forgot the code? Erase everything and start over',
-    'definir-code': 'Lock code', 'verrouiller': 'Lock', 'retirer-code': 'Remove the code', 'verrou-auto': 'Lock after', 'verrou-jamais': 'never (at launch only)',
     'bienvenue': 'Welcome', 'bienvenue-texte': 'Your heated bases at a glance: temperatures, alerts and settings, wherever you are.',
     'se-connecter-serveur': 'Sign in', 'essayer-demo': 'Try the demo', 'chez-moi': 'No internet, at home only',
     'chez-moi-titre': 'At home only',
@@ -3138,7 +3095,7 @@ const App = (() => {
   const TEXTES = {
     fr: {
       connexion: 'connexion…', connecte: 'connecté', reconnexion: 'reconnexion…', horsLigne: 'hors ligne',
-      nonConnecte: 'non connecté', erreurLien: 'erreur : {m}', enLigne: 'en ligne', silencieux: 'silencieux depuis {m} min',
+      nonConnecte: 'non connecté', erreurLien: 'erreur : {m}', silencieux: 'silencieux depuis {m} min',
       brokerAffiche: 'Broker : {h}', sauverImpossible: 'Impossible d\'enregistrer la configuration sur cet appareil.',
       pasDeConnexion: 'pas de connexion au broker', socleInconnu: 'socle inconnu', pasDeReponse: 'le socle n\'a pas répondu',
       refuse: 'refusé par le socle',
@@ -3147,24 +3104,22 @@ const App = (() => {
       notifRetabli: '{nom} — rétabli', notifRetabliCorps: '{zone} est revenue à la normale.',
       notifTropChaud: '{nom} — trop chaud', notifTropChaudCorps: '{zone} : trop chaud sans chauffer — aérer, ombrer.',
       attenteDonnees: 'en attente de données…', zoneN: 'Zone {n}', defautLib: 'DÉFAUT : {d}', cible: 'cible {v} °C',
-      demande: 'demande {v} %', chauffe: 'chauffe', derive: 'dérive', autotune: 'apprentissage', tropChaud: 'trop chaud',
+      derive: 'dérive', autotune: 'apprentissage', tropChaud: 'trop chaud',
       conseilSonde: 'Sonde absente ou illisible : vérifie son câble et la résistance de 4,7 kΩ. Le tapis reste coupé.',
       conseilSurchauffe: 'La coupure max a été dépassée : vérifie que la sonde est bien en place, puis lève le défaut.',
       conseilFigee: 'La mesure ne bouge plus du tout : sonde débranchée ou abîmée.',
       conseilInefficace: 'Le tapis chauffe sans faire monter sa sonde : sondes inversées le plus souvent, sinon tapis débranché ou sonde hors de la zone.',
       aucunSocle: 'Aucun socle pour l\'instant', aucunSocleAide: 'Installe ton premier socle : l\'application te guide pas à pas, de l\'étiquette au Wi-Fi.',
-      heuresService: '{h} h de service', horlogeSocle: 'horloge du socle {h}', entretienMin: 'entretien : {m} min',
+      entretienMin: 'entretien : {m} min',
       alertesAttente: '{n} alerte(s) en attente', majAppli: 'mets à jour l\'application', majSocle: 'firmware à mettre à jour',
-      socleNeRepondPas: 'Ce socle ne répond pas. Il continue de réguler tout seul : seule la commande à distance est indisponible.',
       socleSilencieux: 'Ce socle est annoncé en ligne mais n\'a rien publié depuis {m} min. Vérifie son réseau.',
-      ongletEtat: 'État', ongletReglages: 'Réglages', ongletCourbes: 'Courbes', ongletAppareil: 'Appareil', ongletService: 'Service',
+      ongletCourbes: 'Courbes', ongletAppareil: 'Appareil', ongletService: 'Service',
       toutVaBien: 'tout va bien', defautDans: 'défaut {d} · {z}', jourJusqua: 'jour jusqu\'à {h}', nuitJusqua: 'nuit jusqu\'à {h}',
       plageJusqua: '{p} jusqu\'à {h}', enVacances: 'en vacances',
       cibleDeg: 'Cible {v}°', chauffePct: 'Chauffe · {p} %', attendPct: 'Attend son tour · {p} %', auRepos: 'Au repos', autotuneEnCours: 'Apprend sa plaque',
       chauffeCible: 'Chauffe · cible {v}°', attendCible: 'Attend · cible {v}°', reposCible: 'Au repos · cible {v}°',
       rubTemperatures: 'Températures', rubProgrammation: 'Programmation', rubAlertes: 'Alertes', rubSecurite: 'Sécurité', rubMaj: 'Mises à jour',
-      rubJournal: 'Journal', rubConso: 'Consommation', sousJournal: 'Ce qui s\'est passé, jour par jour', sousConso: 'Énergie et coût',
-      sousConsoMois: '{e} depuis le 1er', sousConsoKwh: '{k} kWh depuis le 1er',
+      rubJournal: 'Journal', sousJournal: 'Ce qui s\'est passé, jour par jour',
       jnlTout: 'Tout', jnlAlertes: 'Alertes', jnlReglages: 'Réglages', jnlSocle: 'Socle', jnlFiltrer: 'Filtrer le journal',
       jnlAujourdhui: 'Aujourd\'hui', jnlHier: 'Hier', jnlSansHeure: 'Avant la mise à l\'heure', jnlVide: 'Rien à afficher pour ce filtre.',
       jnlChargement: 'Lecture du journal du socle…', jnlIndispo: 'Le socle ne répond pas : son journal n\'est pas lisible pour l\'instant.',
@@ -3188,14 +3143,6 @@ const App = (() => {
       jnlRedemarrages: 'Redémarrages à répétition', jnlCommandeRefusee: 'Commande refusée', jnlTentatives: 'Trop de tentatives sur la page locale',
       jnlEssai: 'Essai de chauffe', jnlIdentification: 'Identification d\'une sonde',
       defSonde: 'Sonde', defSurchauffe: 'Surchauffe', defFigee: 'Sonde figée', defInefficace: 'Chauffe sans effet',
-      coDepuis: 'Depuis le {d}', coProjection: 'Environ {m} sur le mois, {a} sur un an.', coProjectionKwh: 'Environ {m} kWh sur le mois, {a} kWh sur un an.',
-      coBarres: '{mois}, kWh par jour', coAujourdhuiGris: 'Gris : aujourd\'hui, en cours', coBarresLabel: 'Environ {k} kWh par jour. Aujourd\'hui {a} kWh à {h}.',
-      coMoyenne: 'Par jour, en moyenne', coTapis: 'Tapis {n} · {z}', coTapisDetail: '{w} W · chauffe {h}', coSocle: 'Le socle lui-même',
-      coSocleDetail: 'Électronique et écran, estimation', coRapportHier: 'Rapport d\'hier', coRapport: '{k} kWh{e}. Chauffe {h1} au point chaud et {h2} en zone fraîche. {d}',
-      coSoit: ', soit {e}', coAucunDefaut: 'Aucun défaut.', coDefauts: '{n} défaut(s).', coPrix: 'Prix du kWh', coPrixAide: 'Celui de ton contrat',
-      coPrixEnregistre: 'Prix du kWh enregistré.', coPuissance: 'Puissance des tapis', coChargement: 'Lecture des résumés du socle…',
-      coIndispo: 'Le socle ne répond pas : sa consommation n\'est pas lisible pour l\'instant.', coRien: 'Pas encore de résumé : le premier s\'écrit à minuit, heure réseau connue.',
-      coCentimes: '{n} centimes', coPrixInvalide: 'Prix invalide : un nombre entre 0 et 2 €.',
       sousTemperatures: 'Jour {j} · nuit {n}', sousProgrammation: 'Jour à {j} · nuit à {n}', sousSoleil: 'Au rythme du soleil',
       sousCourbes: 'Dernières 24 h, 7 et 30 jours', aucuneAlerte: 'Aucune alerte en cours', defautEnCours: 'Un défaut demande ton attention',
       sousSecurite: 'Coupure à {v}°', sousSecuriteAlim: 'Coupure à {v}° · bloc de {a} A', sousAppareil: 'Wi-Fi {r} dBm, signal {q}',
@@ -3238,7 +3185,7 @@ const App = (() => {
       alNtfyAilleurs: 'Le socle envoie ses alertes à {h} (adresse réglée ailleurs).', alNtfyActiver: 'Remplacer',
       alNtfyRemplacer: 'Le socle envoie déjà ses alertes à {h}. Les envoyer plutôt à un sujet ntfy privé ?',
       alNtfyActif: 'Alertes du socle activées : abonne ce téléphone au sujet.', alNtfyCoupe: 'Le socle n\'envoie plus d\'alertes de lui-même.',
-      alertesSocleTitre: 'Alertes envoyées par le socle', alertesSocle: 'Le socle prévient aussi tout seul, application fermée (ntfy, webhook, heartbeat) : son adresse se règle dans Service.',
+      alertesSocleTitre: 'Alertes envoyées par le socle',
       ecranCout: 'Écran et rapport', ecranNuit: 'Écran la nuit', ecranAttenue: 'Atténué', ecranNormal: 'Normal', ecranEteint: 'Éteint',
       zonePrioritaire: 'Zone prioritaire', aucune: 'Aucune', aideZonePrio: 'Quand l\'alimentation ne suffit pas pour tout, la zone prioritaire chauffe deux fois plus souvent.',
       ledEteinte: 'LED de la carte éteinte', rapportActif: 'Rapport quotidien avec les alertes', heureRapport: 'Heure du rapport',
@@ -3246,11 +3193,9 @@ const App = (() => {
       soleilActif: 'Suivre le soleil', latitude: 'Latitude', longitude: 'Longitude', decalageSoleil: 'Décalage (min)',
       sectionsSocle: 'Sections du socle',
       consigneJour: 'Consigne jour (°C)', consigneNuit: 'Consigne nuit (°C)', inchange: 'inchangé', enregistrer: 'Enregistrer',
-      attentePremieresMesures: 'En attente des premières mesures du socle…', arreterAutotune: 'Arrêter l\'apprentissage', autotuneBtn: 'Réapprendre la plaque',
+      arreterAutotune: 'Arrêter l\'apprentissage', autotuneBtn: 'Réapprendre la plaque',
       plaqueAApprendre: 'Plaque pas encore apprise : elle s\'apprend seule à la prochaine montée en température (quelques impulsions, ~5 min).',
-      actions: 'Actions', entretienEnCours: 'Entretien en cours : chauffage coupé, reprise automatique dans {m} min.',
-      entretienAide: 'L\'entretien coupe le chauffage le temps de nettoyer, puis la régulation reprend toute seule.',
-      reprendre: 'Reprendre maintenant', entretien10: 'Entretien 10 min', leverDefauts: 'Lever les défauts',
+      leverDefauts: 'Lever les défauts',
       nomZone: 'Nom de la zone', debutJour: 'Début du jour', debutNuit: 'Début de la nuit', rampe: 'Rampe (min)',
       coupureMax: 'Coupure max (°C)', calibration: 'Calibration (°C)',
       aideCoupure: 'La coupure max est une sécurité absolue : au-dessus, la zone se verrouille en défaut. Elle doit rester au-dessus des deux consignes. Un champ vide reste inchangé.',
@@ -3278,8 +3223,6 @@ const App = (() => {
         essai: 'Essai de chauffe', redemarrer: 'Redémarrage demandé', maj: 'Mise à jour demandée', vacances: 'Mode vacances', service: 'Accès du support',
         suivi: 'Suivi rapproché', autotune: 'Apprentissage de la plaque', 'effacer-historique': 'Historique effacé', sondes: 'Sondes relues' },
       chargementReglages: 'Chargement des réglages de l\'appareil…', alimentation: 'Alimentation',
-      aideAlim: 'Ce que le socle a le droit de tirer : il n\'allume jamais plus de tapis que l\'alimentation n\'en supporte.',
-      courantDispo: 'Courant disponible (A)', puissanceTapis: 'Puissance d\'un tapis (W)', tension: 'Tension (V)',
       blocAlim: 'Bloc {v} V · {a} A', atelier: 'Atelier',
       alimEnsemble: 'Deux tapis de {w} W ensemble demandent {i} A : ils peuvent chauffer en même temps.',
       alimTourDeRole: 'Deux tapis de {w} W ensemble demandent {i} A : ils chauffent à tour de rôle.',
@@ -3332,7 +3275,7 @@ const App = (() => {
       idManquant: 'Identifiant manquant.', jeton24: 'Le code d\'appairage fait 24 caractères.', dejaEnregistre: 'Ce socle est déjà enregistré.',
       idInvalide: 'Identifiant invalide (exemple : terraA1B2C3).', codeVerifie: 'Socle ajouté, code vérifié.',
       codeRefuse: 'Code refusé par le socle : recopie-le depuis son écran.', codeNonVerifie: 'Socle ajouté ; code non vérifié ({m}).',
-      socleAjoute: 'Socle ajouté.', socleRetire: 'Socle retiré.', annuler: 'Annuler', cancel: 'Annuler', confirmer: 'Confirmer',
+      socleAjoute: 'Socle ajouté.', socleRetire: 'Socle retiré.', annuler: 'Annuler', cancel: 'Annuler',
       redemarrerQ: 'Redémarrer le socle ?', redemarrerTexte: 'La régulation reprend toute seule au démarrage.', redemarrer: 'Redémarrer',
       effacerHistQ: 'Effacer l\'historique de ce socle ?', effacerHistTexte: 'Les courbes repartent de zéro, y compris les points enregistrés par cette application.',
       effacer: 'Effacer', histEfface: 'Historique effacé.', reglagesEnregistres: 'Réglages enregistrés.',
@@ -3354,9 +3297,8 @@ const App = (() => {
       installer: 'Installer l\'application', installIos: 'Sur iPhone et iPad : bouton Partager, puis « Sur l\'écran d\'accueil ».', installee: 'Application installée.',
       exporter: 'Exporter', importInvalide: 'Fichier non reconnu.',
       telechargementIndispo: 'Téléchargement indisponible ici.',
-      fermer: 'Fermer', application: 'Application', navigateur: 'Navigateur',
-      versionDev: 'version de développement', socles: 'Socles', aucun: 'aucun', installeeOui: 'installée', installeeNon: 'dans le navigateur',
-      cacheSw: 'cache hors ligne', derniereMesure: 'dernière mesure il y a {s} s', jamais: 'jamais',
+      fermer: 'Fermer',
+      versionDev: 'version de développement',
       // verrouillage
       verrouillee: 'verrouillée', cryptoIndispo: 'Chiffrement indisponible dans ce navigateur (il faut HTTPS).',
       codeFaux: 'Code incorrect.', codeFauxAttente: 'Code incorrect — nouvel essai dans {s} s.',
@@ -3442,7 +3384,6 @@ const App = (() => {
       aiFaqSupportR: 'Pendant la durée accordée (24 h), il voit l\'état et les réglages du socle, et peut les régler, le tester ou le mettre à jour. Tu fermes l\'accès quand tu veux, dans Service.',
       aideNotice: 'Aide', installerAppli: 'Installer l\'application', conditionsLib: 'Conditions et confidentialité', mentionsLib: 'Mentions légales',
       toutEffacerTel: 'Tout effacer sur ce téléphone', toutEffacerAide: 'Socles enregistrés, historique local et réglages de l\'appli. Tes socles continuent de chauffer.',
-      resumeSocles1: '1 socle', resumeSoclesN: '{n} socles',
       // organiser (U9)
       orgTitre: 'Organiser', orgOrdreNoms: 'Ordre et noms', orgGroupe: 'Groupe « {g} » · ordre et noms', orgSansGroupe: 'Sans groupe · ordre et noms',
       orgNomSocle: 'Nom de {n}', orgMonter: 'Monter {n}', orgDescendre: 'Descendre {n}', orgNouveauGroupe: 'Nouveau groupe',
@@ -3488,8 +3429,8 @@ const App = (() => {
       // contenu du carnet
       cnTitre: 'Carnet {m}', cnPeriode: '{n} · du 1er au {j} {m}{c}', cnEnCours: ' (en cours)', cnCree: 'Créé le {d}',
       cnTemperatures: 'Températures : min {a} · moyenne {b} · max {c}', cnConsignes: 'Consignes actuelles : jour {j} · nuit {n} · coupure {m}',
-      cnChauffe: 'Chauffe : {h} h · {k} kWh', cnChauffeEuros: 'Chauffe : {h} h · {k} kWh · {e}', cnDefauts: 'Jours avec un défaut : {n}',
-      cnTotal: 'Consommation du mois : {k} kWh', cnTotalEuros: 'Consommation du mois : {k} kWh · {e}', cnJoursReleves: 'Jours résumés : {n} sur {t}',
+      cnChauffe: 'Chauffe : {h} h · {k} kWh', cnDefauts: 'Jours avec un défaut : {n}',
+      cnTotal: 'Consommation du mois : {k} kWh', cnJoursReleves: 'Jours résumés : {n} sur {t}',
       cnAucunResume: 'Aucun résumé pour ce mois : le socle les garde un an, à partir de sa mise en service.',
       cnCourbes: 'Températures, jour par jour', cnCourbesAide: 'Bande : du minimum au maximum de la journée ; trait : la moyenne ; pointillés : les consignes actuelles.',
       cnConso: 'Consommation, jour par jour', cnConsoAide: 'Énergie des tapis, en kWh ; la journée en cours est en clair.', cnKwh: 'kWh',

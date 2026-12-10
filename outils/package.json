@@ -30,7 +30,7 @@
     "test:charge": "node test-charge.js --broker mqtt://localhost:1883 --ws ws://localhost:9001/mqtt",
     "test:navigateur:webkit": "node test-navigateur.js --navigateur webkit --broker ws://localhost:9001/mqtt --id terraSIM001 --jeton SIMULATIONTESTJETON00001",
     "test:navigateur:firefox": "node test-navigateur.js --navigateur firefox --broker ws://localhost:9001/mqtt --id terraSIM001 --jeton SIMULATIONTESTJETON00001",
-    "recoins": "cd .. && node --test --test-concurrency=4 --test-timeout=120000 outils/recoins/app-*.test.js outils/recoins/atelier-*.test.js outils/recoins/mqtt.test.js outils/recoins/qr.test.js outils/recoins/service.test.js outils/recoins/sw.test.js outils/recoins/textes.test.js",
+    "recoins": "cd .. && node --test --test-concurrency=4 --test-timeout=120000 outils/recoins/app-*.test.js outils/recoins/atelier-*.test.js outils/recoins/mqtt.test.js outils/recoins/qr.test.js outils/recoins/service.test.js outils/recoins/sw.test.js outils/recoins/textes.test.js outils/recoins/styles.test.js",
     "recoins:console": "cd .. && node --test --test-concurrency=4 --test-timeout=120000 outils/recoins/console-*.test.js",
     "couverture": "cd .. && outils/node_modules/.bin/c8 report --temp-directory couverture-v8 --report-dir outils/couverture --reporter=text --reporter=lcov --check-coverage --100 --all --include='app/*.js' --include='serveur/console/*.js' --include='outils/pages-extraites/*.js'",
     "hooks": "git -C .. config core.hooksPath .githooks && echo \"Hooks git actives (.githooks/pre-commit)\"",

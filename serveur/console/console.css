@@ -24,7 +24,6 @@ main.console > * + *, #espace > * + * { margin-top: 14px; }
 .rubriques-console button:hover { color: var(--texte); }
 .rubriques-console button[aria-current="page"] { background: var(--accent); color: var(--accent-texte); }
 .rubriques-console button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
-.rubriques-console .compte-rubrique { margin-left: 6px; font-size: 12px; opacity: .8; }
 
 /* ---- tableau de bord ------------------------------------------------------------ */
 .tuiles { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); }

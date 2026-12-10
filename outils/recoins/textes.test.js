@@ -122,3 +122,55 @@ test('l\'anglais a toutes les clés françaises, et aucune de plus (hors « page
   assert.deepEqual([...sv.fr].filter(k => !sv.en.has(k)), []);
   assert.deepEqual([...sv.en].filter(k => !sv.fr.has(k)), []);
 });
+
+// Le sens inverse : une clé que plus rien ne passe à t() (ou tx()) est un texte
+// mort, à retirer des deux langues. Une clé est vivante si elle apparaît comme
+// chaîne hors de la table TEXTES (argument, table constante, branche d'un ?:),
+// si elle commence par un préfixe composé à l'exécution (t('majEtape_' + etape)),
+// ou si c'est la réponse d'une question de la FAQ (clé + 'R').
+function clesMortes(fichier, nom, module) {
+  const ast = analyser(fichier, module);
+  let textes = null;
+  parcourir(ast, n => { if (n.type === 'VariableDeclarator' && n.id.name === 'TEXTES') textes = n.init; });
+  const dansTextes = new Set();
+  parcourir(textes, n => dansTextes.add(n));
+  const chaines = new Set();
+  const prefixes = new Set();
+  parcourir(ast, n => {
+    if (dansTextes.has(n)) return;
+    if (n.type === 'Literal' && typeof n.value === 'string') chaines.add(n.value);
+    if (n.type === 'TemplateLiteral') n.quasis.forEach(q => chaines.add(q.value.cooked));
+    if (n.type === 'CallExpression' && n.callee.type === 'Identifier' && n.callee.name === nom) {
+      const a = n.arguments[0];
+      if (a && a.type === 'BinaryExpression' && a.operator === '+' && a.left.type === 'Literal') prefixes.add(a.left.value);
+    }
+  });
+  let faq = [];
+  parcourir(ast, n => { if (n.type === 'VariableDeclarator' && n.id.name === 'FAQ') faq = n.init.elements.map(e => e.value); });
+  const { fr } = tables(ast);
+  return [...fr].filter(k => k !== 'page' && !chaines.has(k) && ![...prefixes].some(p => k.startsWith(p))
+    && !(k.endsWith('R') && faq.includes(k.slice(0, -1))));
+}
+
+test('app.js : chaque clé française sert encore (pas de texte mort)', () => {
+  assert.deepEqual(clesMortes('app.js', 't', false), []);
+});
+
+test('service.js : chaque clé française sert encore (pas de texte mort)', () => {
+  assert.deepEqual(clesMortes('service.js', 'tx', true), []);
+});
+
+test('index.html et la table « page » de l\'anglais se correspondent', () => {
+  // Le HTML statique porte le français ; l'anglais le remplace d'après data-i18n,
+  // data-i18n-aria et data-i18n-ph (traduirePage). Un attribut sans entrée
+  // resterait en français, une entrée sans attribut ne sert à rien.
+  const html = fs.readFileSync(path.join(APP, 'index.html'), 'utf8');
+  const attributs = new Set([...html.matchAll(/data-i18n(?:-aria|-ph)?="([^"]+)"/g)].map(m => m[1]));
+  let page = null;
+  parcourir(analyser('textes.en.js', true), n => {
+    if (n.type === 'Property' && nomCle(n) === 'page' && n.value.type === 'ObjectExpression') page = cles(n.value);
+  });
+  assert.ok(attributs.size > 50, `${attributs.size} attributs seulement : l'analyse de index.html a-t-elle échoué ?`);
+  assert.deepEqual([...attributs].filter(a => !page.has(a)), []);
+  assert.deepEqual([...page].filter(k => !attributs.has(k)), []);
+});

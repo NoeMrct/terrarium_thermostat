@@ -327,6 +327,12 @@ serveur d'avant ignorent ce qu'il ajoute.
 - Firmware : le code défensif que la couverture a montré inatteignable est retiré (attente entre
   deux tapis jamais lue, gardes redondantes) ou remplacé par une vérification à la compilation
   (deux zones, un tapis par zone).
+- **Application, textes et styles morts retirés** : 62 textes que plus rien n'affichait (ancien
+  onglet Consommation, anciens onglets État et Réglages, anciennes actions d'entretien…), en
+  français et en anglais, 7 traductions de la page d'accueil sans élément à traduire, et les
+  règles CSS qui ne s'appliquaient plus à rien (Consommation, cadre du rodage, compteur des
+  rubriques de la console). Les recoins le gardent à zéro : `textes.test.js` refuse un texte que
+  rien n'affiche, `styles.test.js` une classe que rien n'emploie.
 
 ### Corrigé
 - **Serveur, déni de service par les pings WebSocket** : `ws` passe de 8.22.0 à 8.23.1
