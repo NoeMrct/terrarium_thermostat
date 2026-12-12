@@ -61,7 +61,7 @@ test('historique : la chauffe d\'une zone court jusqu\'au point écrit par l\'au
   assert.deepEqual([p[7], p[8]], [100, 0], 'zone 1 alimentée toute la minute, sans nouveau message d\'elle');
 });
 
-test('historique : lecture au pas large plafonnée, fusion et compression contrariées, place, effacement', t => {
+test('historique : lecture au pas large plafonnée, fusion et compression contrariées, place, effacement', async t => {
   const { d, dir, h } = banc(t);
   fs.writeFileSync(path.join(dir, '2026-11-18.ndjson'), Array.from({ length: 30 }, (_, i) => ligne(S0 + i * 60)).join('\n') + '\n');
   const info = {};
@@ -80,7 +80,7 @@ test('historique : lecture au pas large plafonnée, fusion et compression contra
   const d2 = banc(t);
   fs.writeFileSync(path.join(d2.dir, '2026-11-10.ndjson.gz'), zlib.gzipSync(ligne(S0 - 8 * 86400) + '\n'));
   fs.mkdirSync(path.join(d2.dir, '2026-11-11.ndjson'));
-  assert.equal(d2.h.compresser(Date.parse('2026-11-20T12:00:00Z')), 0);
+  assert.equal(await d2.h.compresser(Date.parse('2026-11-20T12:00:00Z')), 0);
   // Place prise : tous les socles ; un fichier disparu ne compte pas.
   fs.symlinkSync(path.join(dir, 'parti.ndjson'), path.join(dir, '2026-11-20.ndjson'));
   assert.ok(h.octets() > 0);

@@ -290,7 +290,8 @@ class Api {
     if (format !== 'json') return this.erreur(res, 400, 'format : json, csv ou ndjson');
     const info = {};
     const tout = complet || url.searchParams.get('colonnes') === 'toutes';
-    const lus = this.historique.lire(id, depuis, jusqua, pas, 5000, info);
+    // La période peut être longue (un an de courbe) : lue sans bloquer le serveur.
+    const lus = await this.historique.lireSansBloquer(id, depuis, jusqua, pas, 5000, info);
     const points = tout ? lus : lus.map(p => p.slice(0, 5));
     const rendues = tout ? COLONNES : COLONNES.slice(0, 5);
     return this.json(res, 200, { format: rendues, unite: 'centiemes de degre', colonnes: tout ? DESCRIPTION_COLONNES : Object.fromEntries(Object.entries(DESCRIPTION_COLONNES).filter(([k]) => rendues.includes(k))),
@@ -318,12 +319,16 @@ class Api {
       }
     };
     try {
-      // Un point par minute du calendrier, comme la réponse JSON.
-      const source = pas > 60 ? this.historique.lire(id, depuis, jusqua, pas, Infinity) : parMinute(this.historique.parcourir(id, depuis, jusqua));
-      for (const p of source) {
-        tampon += ligne(p) + fin;
-        if (tampon.length > 65536) await vider();
-        if (res.destroyed) return;
+      // La période se lit jour par jour, sans bloquer le serveur. Au pas d'une
+      // minute : un point par minute du calendrier, comme la réponse JSON (un
+      // jour finit avec sa dernière minute, chaque jour se traite donc seul).
+      const jours = pas > 60 ? [await this.historique.lireSansBloquer(id, depuis, jusqua, pas, Infinity)] : this.historique.parcourirParJour(id, depuis, jusqua);
+      for await (const points of jours) {
+        for (const p of pas > 60 ? points : parMinute(points)) {
+          tampon += ligne(p) + fin;
+          if (tampon.length > 65536) await vider();
+          if (res.destroyed) return;
+        }
       }
       res.end(tampon);
     } catch (e) {

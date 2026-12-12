@@ -13,15 +13,33 @@
    - alerte : 0 rien, 1 défaut, 2 trop chaud, 3 dérive ;
    - rssi (dBm), memoire (octets libres), marche (secondes) : la dernière santé.
    Les cinq premières colonnes n'ont pas changé : ce qui les lisait les lit
-   encore. Un point rapatrié du socle (HV4) n'a que celles-là. */
+   encore. Un point rapatrié du socle (HV4) n'a que celles-là.
+
+   Deux façons de lire. D'un trait (lire, parcourir, trous, dernierPoint) :
+   pour une période bornée, dont l'appelant a besoin tout de suite. Jour par
+   jour et sans bloquer (lireSansBloquer, parcourirParJour) : pour ce qu'une
+   requête HTTP peut demander de long — un an de courbe, un export. Le disque
+   et la décompression travaillent alors hors du fil du serveur, qui sert le
+   broker entre deux jours. La compression des jours passés (compresser) ne
+   bloque pas non plus : avec la flotte, c'est elle qui retenait le serveur
+   le plus longtemps. */
 
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
+const { promisify } = require('util');
+
+const gzip = promisify(zlib.gzip);
+const gunzip = promisify(zlib.gunzip);
+// Un jour décompressé pèse une centaine de kilo-octets : rendu en un morceau
+// plutôt qu'en tranches de 16 Ko, il ne quitte le fil du serveur qu'une fois.
+const UN_MORCEAU = { chunkSize: 128 * 1024 };
 
 const NB_ZONES = 2;
 const ID = /^terra[0-9A-Za-z]{6}$/;
 const JOUR = /^(\d{4}-\d{2}-\d{2})\.ndjson(\.gz)?$/;
+// Les deux fichiers qu'un jour peut avoir, l'archive d'abord.
+const SUFFIXES = ['.ndjson.gz', '.ndjson'];
 const COLONNES = ['epoch', 't1', 'consigne1', 't2', 'consigne2', 'demande1', 'demande2', 'chauffe1', 'chauffe2',
   'alerte1', 'alerte2', 'rssi', 'memoire', 'marche'];
 // Au-delà, deux messages ne se suivent plus : le temps entre eux n'est pas
@@ -42,12 +60,8 @@ function alerteDe(etat) {
   return 0;
 }
 
-function lireLignes(fichier) {
-  let brut;
-  try { brut = fs.readFileSync(fichier); } catch (e) { return []; }
-  if (fichier.endsWith('.gz')) {
-    try { brut = zlib.gunzipSync(brut); } catch (e) { return []; }
-  }
+// Les points d'un fichier une fois lu (et décompressé).
+function pointsDe(brut) {
   const points = [];
   for (const l of brut.toString('utf8').split('\n')) {
     if (!l) continue;
@@ -56,6 +70,66 @@ function lireLignes(fichier) {
     if (Array.isArray(p) && Number.isFinite(p[0])) points.push(p);
   }
   return points;
+}
+
+function lireLignes(fichier) {
+  let brut;
+  try { brut = fs.readFileSync(fichier); } catch (e) { return []; }
+  if (fichier.endsWith('.gz')) {
+    try { brut = zlib.gunzipSync(brut); } catch (e) { return []; }
+  }
+  return pointsDe(brut);
+}
+
+// La même lecture, sans bloquer. null : le fichier n'est plus là — son jour
+// vient d'être réuni dans un autre fichier (compression, fusion), à relire.
+async function lireLignesSansBloquer(fichier) {
+  let brut;
+  try { brut = await fs.promises.readFile(fichier); } catch (e) { return e.code === 'ENOENT' ? null : []; }
+  if (fichier.endsWith('.gz')) {
+    try { brut = await gunzip(brut, UN_MORCEAU); } catch (e) { return []; }
+  }
+  return pointsDe(brut);
+}
+
+// Les points d'un jour, dans l'ordre, une minute ne comptant qu'une fois
+// (`listes` : les points de chacun de ses fichiers, l'archive d'abord).
+function reunir(listes) {
+  if (listes.length === 1) return listes[0];
+  const tous = listes.flat().sort((a, b) => a[0] - b[0]);
+  const vus = new Set();
+  return tous.filter(p => { const m = Math.floor(p[0] / 60); if (vus.has(m)) return false; vus.add(m); return true; });
+}
+
+// Les fichiers d'un dossier de socle, par jour : { jour, fichiers }, du plus
+// ancien au plus récent. Un jour peut avoir son fichier compressé et un
+// fichier en clair à la fois (compression interrompue, point arrivé en
+// retard) : les deux comptent, le compressé d'abord.
+function rangerParJour(dossier, noms) {
+  const parJour = new Map();
+  for (const f of noms) {
+    const m = JOUR.exec(f);
+    if (!m) continue;
+    if (!parJour.has(m[1])) parJour.set(m[1], []);
+    parJour.get(m[1]).push(path.join(dossier, f));
+  }
+  return [...parJour.entries()].sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([jour, fichiers]) => ({ jour, fichiers: fichiers.sort((a, b) => b.endsWith('.gz') - a.endsWith('.gz')) }));
+}
+
+// Un jour tel qu'il est sur le disque à cet instant : ses fichiers (l'archive
+// d'abord) et leur empreinte — le numéro, la taille et la date de chacun. Elle
+// change dès qu'un fichier du jour est réécrit, complété, effacé ou ajouté.
+function etatDuJour(dossier, jour) {
+  const fichiers = [], traces = [];
+  for (const suffixe of SUFFIXES) {
+    const f = path.join(dossier, jour + suffixe);
+    let s;
+    try { s = fs.statSync(f); } catch (e) { continue; }       // ce jour n'a pas ce fichier-là
+    fichiers.push(f);
+    traces.push(`${suffixe} ${s.ino} ${s.size} ${s.mtimeMs}`);
+  }
+  return { fichiers, empreinte: traces.join(', ') };
 }
 
 // Écrit un fichier en entier sans jamais laisser un fichier à moitié écrit.
@@ -92,6 +166,44 @@ function agreger(epoch, lot) {
   return p;
 }
 
+// Une lecture en cours : elle reçoit les points bruts un à un, dans l'ordre,
+// et les range au pas demandé, sans en garder plus de `maxi`. Au pas d'une
+// minute, le dernier point de chaque minute du calendrier (comme parMinute) ;
+// sous la minute, tous les points ; au-delà, un point par tranche du pas.
+// ajouter() rend false quand la suite ne servirait à rien (plafond atteint,
+// `info.tronque` le dit) ; finir() rend les points.
+function lecture(pas, maxi, info) {
+  const points = [];
+  const sortie = p => {
+    if (points.length >= maxi) { if (info) info.tronque = true; return false; }
+    points.push(p);
+    return true;
+  };
+  if (!(pas >= 60)) return { ajouter: sortie, finir: () => points };
+  if (!(pas > 60)) {
+    let attente = null;
+    return {
+      ajouter(p) {
+        const pret = attente && Math.floor(p[0] / 60) !== Math.floor(attente[0] / 60) ? attente : null;
+        attente = p;
+        return !pret || sortie(pret);
+      },
+      finir() { if (attente) sortie(attente); return points; }
+    };
+  }
+  let tranche = null, lot = [];
+  const fermer = () => { if (lot.length && !sortie(agreger(tranche, lot))) return false; lot = []; return true; };
+  return {
+    ajouter(p) {
+      const t = Math.floor(p[0] / pas) * pas;
+      if (t !== tranche) { if (!fermer()) return false; tranche = t; }
+      lot.push(p);
+      return true;
+    },
+    finir() { fermer(); return points; }
+  };
+}
+
 // Le CSV d'un tableur français : point-virgule, virgule décimale, date lisible.
 const ALERTES = ['', 'défaut', 'trop chaud', 'dérive'];
 const ENTETE_CSV = ['epoch', 'date (heure de Paris)', 'zone 1 (°C)', 'consigne 1 (°C)', 'zone 2 (°C)', 'consigne 2 (°C)',
@@ -118,6 +230,7 @@ class Historique {
     this.maintenant = options.maintenant || (() => Date.now());
     this.courant = {};          // id -> { zones: [ {t, c, d, al, chauffe, chauffeMs, vu} ], sante, debut }
     this.derniere = {};         // id -> instant (ms) du dernier point écrit
+    this.compressionEnCours = false;
   }
 
   courantDe(id) {
@@ -178,32 +291,37 @@ class Historique {
     this.derniere[id] = epoch * 1000;
   }
 
-  // Les fichiers d'un socle, par jour : { jour, fichiers }, du plus ancien au
-  // plus récent. Un jour peut avoir son fichier compressé et un fichier en
-  // clair à la fois (compression interrompue, point arrivé en retard) : les
-  // deux comptent, le compressé d'abord.
+  // Les fichiers d'un socle, par jour (voir rangerParJour).
   jours(id) {
     if (!ID.test(id)) return [];
     const d = path.join(this.dossier, id);
     let noms;
     try { noms = fs.readdirSync(d); } catch (e) { return []; }
-    const parJour = new Map();
-    for (const f of noms) {
-      const m = JOUR.exec(f);
-      if (!m) continue;
-      if (!parJour.has(m[1])) parJour.set(m[1], []);
-      parJour.get(m[1]).push(path.join(d, f));
-    }
-    return [...parJour.entries()].sort((a, b) => a[0].localeCompare(b[0]))
-      .map(([jour, fichiers]) => ({ jour, fichiers: fichiers.sort((a, b) => b.endsWith('.gz') - a.endsWith('.gz')) }));
+    return rangerParJour(d, noms);
+  }
+
+  // La même liste, sans bloquer.
+  async joursSansBloquer(id) {
+    if (!ID.test(id)) return [];
+    const d = path.join(this.dossier, id);
+    let noms;
+    try { noms = await fs.promises.readdir(d); } catch (e) { return []; }
+    return rangerParJour(d, noms);
   }
 
   // Les points d'un jour, dans l'ordre, une minute ne comptant qu'une fois.
   pointsDuJour(fichiers) {
-    if (fichiers.length === 1) return lireLignes(fichiers[0]);
-    const tous = fichiers.flatMap(f => lireLignes(f)).sort((a, b) => a[0] - b[0]);
-    const vus = new Set();
-    return tous.filter(p => { const m = Math.floor(p[0] / 60); if (vus.has(m)) return false; vus.add(m); return true; });
+    return reunir(fichiers.map(f => lireLignes(f)));
+  }
+
+  // Les mêmes, sans bloquer. Entre la liste des fichiers et leur lecture, la
+  // compression ou une fusion a pu réunir le jour dans un seul fichier : dès
+  // qu'il en manque un, le jour est relu d'un trait, tel qu'il est maintenant
+  // (rien ne s'intercale alors), plutôt que rendu à moitié.
+  async pointsDuJourSansBloquer(id, jour, fichiers) {
+    const listes = await Promise.all(fichiers.map(f => lireLignesSansBloquer(f)));
+    if (listes.includes(null)) return this.pointsDuJour(etatDuJour(path.join(this.dossier, id), jour).fichiers);
+    return reunir(listes);
   }
 
   // Les fichiers d'un socle, un par entrée (pour la place prise, la purge).
@@ -220,6 +338,17 @@ class Historique {
     }
   }
 
+  // Les mêmes points, sans bloquer : un jour à la fois, ses points ensemble et
+  // dans l'ordre. Le temps de lire et de décompresser chaque jour est rendu au
+  // serveur.
+  async * parcourirParJour(id, depuis, jusqua) {
+    const premier = jourDe(depuis), dernier = jourDe(jusqua);
+    for (const { jour, fichiers } of await this.joursSansBloquer(id)) {
+      if (jour < premier || jour > dernier) continue;
+      yield (await this.pointsDuJourSansBloquer(id, jour, fichiers)).filter(p => p[0] >= depuis && p[0] <= jusqua);
+    }
+  }
+
   // Points entre deux instants (secondes), au pas demandé, au plus `maxi`.
   // Au pas d'une minute, un point par minute du calendrier, le dernier qu'elle
   // a reçu (sous la minute : tous les points, pour les essais) ; au-delà, un point par
@@ -227,26 +356,19 @@ class Historique {
   // demandes et parts de chauffe ; l'alerte la plus grave ; la dernière santé.
   // `info` (facultatif) reçoit { tronque } : jamais de plafond silencieux.
   lire(id, depuis, jusqua, pas = 60, maxi = 5000, info = null) {
-    const points = [];
-    const sortie = p => {
-      if (points.length >= maxi) { if (info) info.tronque = true; return false; }
-      points.push(p);
-      return true;
-    };
-    if (!(pas > 60)) {
-      const source = pas >= 60 ? parMinute(this.parcourir(id, depuis, jusqua)) : this.parcourir(id, depuis, jusqua);
-      for (const p of source) if (!sortie(p)) break;
-      return points;
+    const l = lecture(pas, maxi, info);
+    for (const p of this.parcourir(id, depuis, jusqua)) if (!l.ajouter(p)) break;
+    return l.finir();
+  }
+
+  // La même lecture, sans bloquer (voir parcourirParJour) : pour une période
+  // que l'appelant ne borne pas, celle d'une requête HTTP.
+  async lireSansBloquer(id, depuis, jusqua, pas = 60, maxi = 5000, info = null) {
+    const l = lecture(pas, maxi, info);
+    for await (const points of this.parcourirParJour(id, depuis, jusqua)) {
+      if (!points.every(p => l.ajouter(p))) break;
     }
-    let tranche = null, lot = [];
-    const fermer = () => { if (lot.length && !sortie(agreger(tranche, lot))) return false; lot = []; return true; };
-    for (const p of this.parcourir(id, depuis, jusqua)) {
-      const t = Math.floor(p[0] / pas) * pas;
-      if (t !== tranche) { if (!fermer()) return points; tranche = t; }
-      lot.push(p);
-    }
-    fermer();
-    return points;
+    return l.finir();
   }
 
   // Dernier point connu d'un socle (pour l'état de la flotte).
@@ -313,23 +435,38 @@ class Historique {
   }
 
   // Les jours d'avant-hier et plus anciens, compressés (un dixième de la place).
-  compresser(maintenant = this.maintenant()) {
-    const limite = new Date(maintenant - 2 * 86400000).toISOString().slice(0, 10);
-    let n = 0;
-    for (const id of this.socles()) {
-      for (const { jour, fichiers } of this.jours(id)) {
-        if (jour >= limite || fichiers.every(f => f.endsWith('.gz'))) continue;
-        try {
-          const cible = path.join(this.dossier, id, jour + '.ndjson.gz');
-          const texte = fichiers.length === 1 ? fs.readFileSync(fichiers[0])
-            : Buffer.from(this.pointsDuJour(fichiers).map(p => JSON.stringify(p)).join('\n') + '\n');
-          ecrireAtomique(cible, zlib.gzipSync(texte));
-          for (const f of fichiers) if (f !== cible) fs.unlinkSync(f);
-          n++;
-        } catch (e) { /* réessayé au prochain tour */ }
+  // Sans bloquer : la liste, la lecture et la compression de chaque jour se
+  // font hors du fil du serveur, et le nombre de jours compressés arrive à la
+  // fin. Pendant ce temps, une fusion peut compléter le jour en cours :
+  // l'archive ne le remplace, d'un trait, que s'il n'a pas bougé depuis sa
+  // lecture — sinon il attend le prochain tour. Une compression à la fois.
+  async compresser(maintenant = this.maintenant()) {
+    if (this.compressionEnCours) return 0;
+    this.compressionEnCours = true;
+    try {
+      const limite = new Date(maintenant - 2 * 86400000).toISOString().slice(0, 10);
+      const enClair = f => !f.endsWith('.gz');
+      let n = 0;
+      for (const id of this.socles()) {
+        const dossier = path.join(this.dossier, id);
+        for (const { jour, fichiers: aLaListe } of await this.joursSansBloquer(id)) {
+          if (jour >= limite || !aLaListe.some(enClair)) continue;
+          try {
+            const { fichiers, empreinte } = etatDuJour(dossier, jour);
+            if (!fichiers.some(enClair)) continue;          // réuni ou effacé depuis la liste : plus rien à compresser
+            const texte = fichiers.length === 1 ? await fs.promises.readFile(fichiers[0])
+              : Buffer.from((await this.pointsDuJourSansBloquer(id, jour, fichiers)).map(p => JSON.stringify(p)).join('\n') + '\n');
+            const archive = await gzip(texte);
+            if (etatDuJour(dossier, jour).empreinte !== empreinte) continue;
+            const cible = path.join(dossier, jour + '.ndjson.gz');
+            ecrireAtomique(cible, archive);
+            for (const f of fichiers) if (f !== cible) fs.unlinkSync(f);
+            n++;
+          } catch (e) { /* réessayé au prochain tour */ }
+        }
       }
-    }
-    return n;
+      return n;
+    } finally { this.compressionEnCours = false; }
   }
 
   socles() {

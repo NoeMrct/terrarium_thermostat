@@ -81,7 +81,7 @@ test('tâches périodiques : premières tendances et compression en erreur, dite
   // Les tendances portent sur les socles enregistrés, même jamais vus par le broker.
   s.comptes.ajouterAppareil('terraT3ND01');
   const calcules = [];
-  s.historique.compresser = () => { throw new Error('disque en lecture seule'); };
+  s.historique.compresser = async () => { throw new Error('disque en lecture seule'); };
   s.tendances.toutCalculer = ids => { calcules.push(ids); throw new Error('historique illisible'); };
   await attendreQue(() => journal.includes('historique : disque en lecture seule') && journal.includes('tendances : historique illisible'));
   assert.deepEqual(calcules[0], ['terraT3ND01']);

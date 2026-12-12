@@ -358,6 +358,15 @@ serveur d'avant ignorent ce qu'il ajoute.
   `src/config.h` dans les commandes de publication. Rien ne change pour les socles.
 
 ### Corrigé
+- **Serveur, plus d'arrêt du broker pendant la compression et les longues lectures de
+  l'historique** : la compression des jours passés et les lectures que l'API ne borne pas (une
+  courbe d'un an, un export) lisent et décompressent un jour à la fois, hors du fil qui sert les
+  socles. Mesuré avec 200 socles : le serveur restait figé 0,6 s pendant la compression et
+  0,36 s pour une courbe d'un an ; quelques millisecondes désormais (la courbe d'un an arrive
+  en 0,5 s au lieu de 0,36 s). Les réponses sont les mêmes, point pour point. Un point
+  rapatrié pendant la compression de son jour n'est pas perdu : l'archive ne remplace le jour
+  que s'il n'a pas bougé depuis sa lecture. La compression du démarrage dit aussi au journal
+  combien de jours elle a compressés.
 - **Serveur, déni de service par les pings WebSocket** : `ws` passe de 8.22.0 à 8.23.1
   (GHSA-37g9-w4hg-h9qr). N'importe qui, sans compte, pouvait ouvrir le WebSocket du broker
   (`/mqtt`), envoyer des pings sans lire les réponses : le serveur empilait les pongs jusqu'à

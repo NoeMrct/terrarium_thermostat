@@ -93,7 +93,7 @@ test('point minute enrichi : chauffe au temps passé, alertes, santé ; moyennes
   assert.equal(l[10], '', 'rien à signaler : case vide');
 });
 
-test('minutes rapatriées : jamais un point remplacé ; jours passés compressés et toujours lus', () => {
+test('minutes rapatriées : jamais un point remplacé ; jours passés compressés et toujours lus', async () => {
   const dossier = dossierTemp();
   let maintenant = JOUR0 + 12 * 3600000;
   const h = new Historique(dossier, { maintenant: () => maintenant });
@@ -114,7 +114,7 @@ test('minutes rapatriées : jamais un point remplacé ; jours passés compressé
   assert.deepEqual(h.trous(id, S0 + 9 * 3600, S0 + 12 * 3600, 300), [[S0 + 9 * 3600 + 119 * 60, S0 + 12 * 3600]], 'de 10 h 59 à midi : rien');
   // Trois jours plus tard : le jour est compressé, toujours lu, toujours complété.
   maintenant += 3 * 86400000;
-  assert.equal(h.compresser(), 1);
+  assert.equal(await h.compresser(), 1);
   const dir = path.join(dossier, 'historique', id);
   assert.deepEqual(fs.readdirSync(dir), ['2026-12-01.ndjson.gz']);
   assert.equal(h.lire(id, S0, S0 + 86400).length, 125);
@@ -122,7 +122,7 @@ test('minutes rapatriées : jamais un point remplacé ; jours passés compressé
   fs.appendFileSync(path.join(dir, '2026-12-01.ndjson'), JSON.stringify([S0 + 3600, 2000, 2100, 2000, 2100]) + '\n');
   assert.equal(h.lire(id, S0, S0 + 86400).length, 126);
   assert.equal(h.dernierPoint(id)[1], 2500);
-  assert.equal(h.compresser(), 1);
+  assert.equal(await h.compresser(), 1);
   assert.deepEqual(fs.readdirSync(dir), ['2026-12-01.ndjson.gz']);
   assert.equal(zlib.gunzipSync(fs.readFileSync(path.join(dir, '2026-12-01.ndjson.gz'))).toString().trim().split('\n').length, 126);
   assert.equal(h.fusionner(id, [[S0 + 7200, 1, 1, 1, 1]]), 1, 'un jour compressé se complète aussi');

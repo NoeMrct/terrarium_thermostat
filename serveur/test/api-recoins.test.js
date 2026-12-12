@@ -226,6 +226,8 @@ test('export d\'historique : le client parti en route, l\'export s\'arrête sans
   const res = Object.assign(new EventEmitter(), { morceaux: 0, fini: false, destroyed: false,
     writeHead() {}, write() { this.morceaux++; return false; }, end() { this.fini = true; } });
   const fin = api.exporterHistorique(res, ID, t0, t0 + 2 * 86400, 60, 'csv');
+  // Le premier jour se lit sans bloquer : son morceau part quelques tours de boucle plus tard.
+  while (!res.morceaux) await new Promise(r => setImmediate(r));
   await new Promise(r => setImmediate(r));
   assert.equal(res.morceaux, 1, 'un premier morceau, puis l\'attente');
   res.destroyed = true;
