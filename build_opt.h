@@ -1,0 +1,2 @@
+-fno-exceptions
+-DNO_GLOBAL_ARDUINOOTA

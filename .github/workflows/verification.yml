@@ -19,6 +19,7 @@
 #                100 % exigés du code qui tourne dans un navigateur (app/*.js,
 #                console d'administration, scripts des pages du socle)
 #   firmware     compilation ESP32 reproductible sans avertissement, taille
+#                (garde-fou, et ce qui pèse dans l'image pour information)
 #   installateur intégrité de la copie d'ESP Web Tools
 #
 # Image des exécuteurs : ubuntu-24.04, épinglée, dans tous les workflows. Depuis
@@ -404,10 +405,12 @@ jobs:
         # SOURCE_DATE_EPOCH fige __DATE__/__TIME__ à la date du commit et
         # FW_COMMIT l'identifie : la compilation est reproductible (voir le job
         # suivant), et le socle affiche de quel commit il tourne.
+        # build_opt.h suit le croquis : le cœur ESP32 y lit les options qui
+        # allègent l'image (décision 0014) ; sans lui, le croquis refuse de compiler.
         run: |
           export SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)
           mkdir -p build/exotic-world
-          cp -r *.ino src partitions.csv build/exotic-world/
+          cp -r *.ino src partitions.csv build_opt.h build/exotic-world/
           arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=custom \
             --build-property "compiler.cpp.extra_flags=-DFW_COMMIT=\"${GITHUB_SHA::7}\"" \
             --warnings all --export-binaries build/exotic-world 2>&1 | tee sortie.txt
@@ -418,6 +421,9 @@ jobs:
 
       - name: Garde-fou de taille (95 % de l'emplacement d'application)
         run: node outils/verifier-taille-firmware.js build/exotic-world/build/esp32.esp32.esp32/exotic-world.ino.bin
+
+      - name: Ce qui pèse dans l'image (pour information)
+        run: node outils/poids-firmware.js build/exotic-world/build/esp32.esp32.esp32/exotic-world.ino.map
 
       - name: Compilation reproductible — refaire le sketch donne le même binaire
         # Même chemin de sketch (les chemins entrent dans l'ELF, donc dans son
@@ -430,7 +436,7 @@ jobs:
           export SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)
           cp build/exotic-world/build/esp32.esp32.esp32/exotic-world.ino.bin premiere.bin
           rm -rf build && mkdir -p build/exotic-world
-          cp -r *.ino src partitions.csv build/exotic-world/
+          cp -r *.ino src partitions.csv build_opt.h build/exotic-world/
           arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=custom --warnings all \
             --build-property "compiler.cpp.extra_flags=-DFW_COMMIT=\"${GITHUB_SHA::7}\"" \
             --export-binaries build/exotic-world > /dev/null 2>&1

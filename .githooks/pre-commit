@@ -11,8 +11,9 @@ fichiers=$(git diff --cached --name-only --diff-filter=ACMR)
 [ -z "$fichiers" ] && exit 0
 echec=0
 
-# C++ : mise en forme, sauf les en-têtes générés *_gz.h (comme la CI).
-cpp=$(printf '%s\n' "$fichiers" | grep -E '\.(cpp|h|ino)$' | grep -v '_gz\.h$' || true)
+# C++ : mise en forme, sauf les en-têtes générés *_gz.h (comme la CI) et
+# build_opt.h, qui n'est pas du C++ mais une liste d'options de compilation.
+cpp=$(printf '%s\n' "$fichiers" | grep -E '\.(cpp|h|ino)$' | grep -Ev '_gz\.h$|^build_opt\.h$' || true)
 if [ -n "$cpp" ] && command -v clang-format >/dev/null 2>&1; then
   if ! clang-format --dry-run --Werror $cpp >/dev/null 2>&1; then
     echo "pre-commit : mise en forme C++ à corriger (clang-format -i $cpp)"; echec=1

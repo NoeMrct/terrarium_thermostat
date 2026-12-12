@@ -255,6 +255,13 @@ serveur d'avant ignorent ce qu'il ajoute.
   par un jeton entrent au journal d'audit (« Mesures exportées »), comme les autres exports.
 
 ### Modifié
+- **Firmware, image plus légère de 107 Ko** (3.6.0) : 1 503 744 octets au lieu de 1 610 544, soit
+  85 % de l'emplacement d'application au lieu de 91 %. Les exceptions C++, que rien n'utilisait, ne
+  sont plus compilées (`build_opt.h`, que le cœur ESP32 lit à côté du croquis : 96 Ko), et
+  ArduinoOTA n'est plus liée dans une image qui exige des images signées, où elle n'était jamais
+  démarrée (11 Ko). Aucun changement de comportement. L'image tient de nouveau dans les
+  emplacements de 1,5 Mo des socles flashés avant la 3.4 (95,6 %). `outils/poids-firmware.js` dit
+  ce qui pèse dans l'image, la CI l'affiche (décision `0014`).
 - **Écran allumé le jour** (3.6.0) : plus de veille au bout de dix minutes ; la nuit, le réglage
   « Écran la nuit » décide (éteint : il se rallume seul au matin). Contre le marquage de la dalle,
   luminosité réduite une minute après le dernier appui et image décalée d'un pixel toutes les

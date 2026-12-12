@@ -136,7 +136,7 @@ nom que le croquis : clone le dépôt dans un dossier `exotic-world`
 | Flash Size | 4MB | Standard sur les DevKitC |
 
 Le choix « Custom » est important. Les schémas prêts à l'emploi ne conviennent
-pas ici : le firmware occupe 1,44 Mo, et le schéma par défaut n'offre que
+pas ici : le firmware occupe 1,5 Mo, et le schéma par défaut n'offre que
 1,28 Mo — il ne rentrerait même pas. Le fichier `partitions.csv` fourni donne
 1,69 Mo pour le programme (deux emplacements, pour la mise à jour sans fil) et
 512 Ko pour les données. Un socle flashé avant la 3.4.0 garde ses anciens
@@ -696,7 +696,7 @@ le transfert complet et vérifié. Une coupure de courant en plein téléverseme
 laisse donc l'ancienne version intacte, et l'appareil redémarre dessus.
 
 C'est précisément pour garder ces deux emplacements que le projet fournit sa
-propre table de partitions : le firmware occupe 1,44 Mo, et les découpages
+propre table de partitions : le firmware occupe 1,5 Mo, et les découpages
 prêts à l'emploi n'en offrent que 1,28 Mo. Et si la nouvelle image démarre mais
 plante, elle n'est jamais validée : au redémarrage suivant, le chargeur relance
 l'ancienne (`docs/decisions/0007-retour-arriere-ota.md`). L'état de la dernière
@@ -1053,8 +1053,8 @@ défaut.
 
 # 14. Les fichiers du projet
 
-Le croquis et `partitions.csv` sont à la racine ; les modules du firmware, dans
-`src/`, le seul sous-dossier qu'Arduino compile avec le croquis.
+Le croquis, `partitions.csv` et `build_opt.h` sont à la racine ; les modules du
+firmware, dans `src/`, le seul sous-dossier qu'Arduino compile avec le croquis.
 
 | Fichier | Rôle |
 |---|---|
@@ -1077,6 +1077,7 @@ Le croquis et `partitions.csv` sont à la racine ; les modules du firmware, dans
 | `src/config.h` | Brochage, cadences, version du firmware et du protocole, clé publique OTA, origine des mises à jour tirées |
 | `NOTICE.md` | Licences des composants embarqués, distribués ou installés |
 | `partitions.csv` | Découpage de la mémoire flash |
+| `build_opt.h` | Options de compilation lues par le cœur ESP32 : sans exceptions C++, l'image pèse 107 Ko de moins (`docs/decisions/0014-image-plus-legere.md`) |
 | `PROTOCOLE.md` | Pilotage à distance : sujets MQTT, commandes, sécurité |
 | `protocole.schema.json` | Le protocole en JSON Schema, vérifié par les tests sur tout ce que le socle émet |
 | `CHANGELOG.md` | Journal des versions ; la section du tag devient les notes de la release |

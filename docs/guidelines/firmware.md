@@ -14,10 +14,10 @@ secondaire à la régulation et à la sécurité.
 | **Réseau** | `reseau` (Wi-Fi, page locale, MQTT, OTA, alertes), `console` (série), `signature` | ne prennent aucune décision de régulation |
 | **Point d'entrée** | `exotic-world.ino` | `setup()` / `loop()` : appelle les `demarrer()` puis les `boucle(maintenant)` |
 
-À la racine ne restent que le croquis `exotic-world.ino` et `partitions.csv`
-(le cœur ESP32 le cherche à côté du croquis) ; **tous les modules vivent dans
-`src/`**, le seul sous-dossier qu'Arduino compile avec le croquis (décision
-`0013`). Un module nouveau y va aussi : le croquis l'inclut par
+À la racine ne restent que le croquis `exotic-world.ino`, `partitions.csv` et
+`build_opt.h` (le cœur ESP32 les cherche à côté du croquis) ; **tous les
+modules vivent dans `src/`**, le seul sous-dossier qu'Arduino compile avec le
+croquis (décision `0013`). Un module nouveau y va aussi : le croquis l'inclut par
 `#include "src/module.h"`, les modules entre eux par `#include "module.h"`.
 Un module du cœur pur rejoint en plus les listes de `sim/Makefile` et
 l'analyse `cppcheck` de la CI.
@@ -61,6 +61,10 @@ void boucle(uint32_t maintenant);
   (rapport du jour, page de diagnostic).
 - `static_assert` pour figer une hypothèse (`NB_TAPIS == NB_ZONES`,
   taille de `FW_VERSION`) plutôt qu'un commentaire.
+- **Pas d'exception C++** : ni `try`, ni `catch`, ni `throw`. `build_opt.h`
+  les coupe pour tout ce qui se compile avec le croquis (96 Ko de moins,
+  décision `0014`) ; une erreur se rend par une valeur de retour et un message
+  dans un tampon (`char *erreur, size_t taille`), comme partout dans `src/`.
 - **Tout** le C++ suit `.clang-format` (2 espaces, 110 colonnes, accolades
   attachées), sauf les en-têtes générés `*_gz.h` : la CI le vérifie
   (`clang-format --dry-run --Werror`), le hook de pré-commit aussi.
@@ -129,3 +133,20 @@ make -C sim fuzz          # libFuzzer (clang) : format, anneau, QR, protocole, r
 Un correctif de bug arrive avec le cas qui le reproduit dans `sim/`. Une
 release est essayée sur une vraie carte (`outils/test-materiel.js`, workflow
 `materiel.yml`).
+
+## 8. Poids de l'image
+
+L'image doit rester sous 95 % de son emplacement (`outils/verifier-taille-firmware.js`,
+en CI et à la publication) : au-delà, la mise à jour sans fil ne passe plus.
+Avant de chercher des octets, regarder d'où ils viennent :
+
+```
+node outils/poids-firmware.js build/exotic-world/build/esp32.esp32.esp32/exotic-world.ino.map
+node outils/poids-firmware.js <la même carte> --objets croquis     # notre code, module par module
+```
+
+Les deux tiers de l'image sont précompilés dans le paquet ESP32 (Wi-Fi, TCP/IP,
+TLS, bibliothèque C) : ce qui se gagne se gagne dans ce qui se compile avec le
+croquis. Une bibliothèque dont l'objet global est construit au démarrage est
+liée en entier, même sans servir : voir `otaReseau()` dans `reseau.cpp` et la
+décision `0014`.
