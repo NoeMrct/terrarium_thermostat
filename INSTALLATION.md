@@ -221,7 +221,7 @@ Arduino propose de déplacer le seul `.ino` : cloner avec
 | Flash Size | 4MB |
 
 Le choix « Custom » utilise le `partitions.csv` fourni. Il n'est pas
-facultatif : le firmware occupe 1,44 Mo, et le découpage par défaut n'offre que
+facultatif : le firmware occupe 1,5 Mo, et le découpage par défaut n'offre que
 1,28 Mo — il ne tiendrait pas, et les mises à jour sans fil seraient
 impossibles. La table de la 3.4.0 donne 1,69 Mo par emplacement ; un socle
 flashé avant garde ses emplacements de 1,5 Mo tant qu'il n'est pas reflashé

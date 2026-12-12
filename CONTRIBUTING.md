@@ -49,7 +49,10 @@ Le résumé de toutes les conventions (et de ce que Claude doit respecter) est d
   ≥ 90) ; `outils/budget.js` affiche ce que pèse chaque fichier, pour information.
   Les outils peuvent avoir des dépendances.
 - Le firmware vit dans `src/` ; à la racine ne restent que le croquis
-  `exotic-world.ino` et `partitions.csv` (décision 0013).
+  `exotic-world.ino`, `partitions.csv` et `build_opt.h` (décisions 0013 et 0014).
+- **Pas d'exception C++ dans le firmware** (`try`, `catch`, `throw`) :
+  `build_opt.h` les coupe, l'image y gagne 96 Ko. `outils/poids-firmware.js`
+  dit ce que pèse chaque partie de l'image ; la CI l'affiche, pour information.
 - Tout le C++ suit `.clang-format`, sauf les en-têtes générés `*_gz.h` : la CI
   (`clang-format --dry-run --Werror`) et le hook de pré-commit le vérifient.
 - Chaque changement visible va dans `CHANGELOG.md`, section *Non publié*.

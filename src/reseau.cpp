@@ -79,6 +79,19 @@ public:
 
 WebServer serveur(80);
 DNSServer g_dns;  // portail captif du point d'accès de configuration
+
+// L'OTA réseau de l'IDE Arduino (ArduinoOTA) ne sert que dans une image
+// compilée sans clé de signature — un socle de développement : avec une clé,
+// lancerServices() ne la démarre jamais. Son instance est donc créée ici, au
+// premier appel, et non par la bibliothèque (-DNO_GLOBAL_ARDUINOOTA, dans
+// build_opt.h) : un objet global est construit au démarrage, donc lié, même
+// dans une image qui ne s'en sert pas. Avec une clé compilée, plus rien
+// n'appelle cette fonction et l'éditeur de liens retire la bibliothèque
+// entière (11 Ko, décision 0014).
+ArduinoOTAClass &otaReseau() {
+  static ArduinoOTAClass ota;
+  return ota;
+}
 WiFiClient clientMqttClair;
 WiFiClientSecure clientMqttTls;
 PubSubClient mqtt(clientMqttClair);
@@ -3149,25 +3162,26 @@ void lancerServices() {
     if (r.otaMotDePasse[0])
       journal("OTA reseau (ArduinoOTA) coupee : images signees exigees, elle ne verifie pas les signatures");
   } else if (r.otaMotDePasse[0]) {
-    ArduinoOTA.setHostname(g_id.c_str());
-    ArduinoOTA.setPassword(r.otaMotDePasse);
+    ArduinoOTAClass &ota = otaReseau();
+    ota.setHostname(g_id.c_str());
+    ota.setPassword(r.otaMotDePasse);
     // Même régimes que les autres chemins : régulation à chaque bloc reçu,
     // chauffage coupé pour la vérification finale (Update.end, juste après le
     // dernier bloc) et le redémarrage qui suit onEnd.
-    ArduinoOTA.onStart([]() {
+    ota.onStart([]() {
       regimeMaj(REGIME_FLUX);
       journal("OTA demarree");
     });
-    ArduinoOTA.onEnd([]() { journal("OTA terminee"); });
-    ArduinoOTA.onError([](ota_error_t e) {
+    ota.onEnd([]() { journal("OTA terminee"); });
+    ota.onError([](ota_error_t e) {
       regimeMaj(REGIME_NORMAL);
       journal("OTA en echec (code %d)", (int)e);
     });
-    ArduinoOTA.onProgress([](unsigned int recu, unsigned int total) {
+    ota.onProgress([](unsigned int recu, unsigned int total) {
       if (total && recu >= total) regimeMaj(REGIME_COUPE);
       tourPendantMaj();
     });
-    ArduinoOTA.begin();
+    ota.begin();
     g_otaLancee = true;
   } else {
     journal(
@@ -3261,7 +3275,9 @@ void boucle(uint32_t maintenant) {
     mouchard(Traces::WEB);
     if (g_ap) g_dns.processNextRequest();
     serveur.handleClient();
-    if (g_otaLancee) ArduinoOTA.handle();
+    // La clé compilée rend ce test faux dès la compilation : c'est ce qui laisse
+    // l'éditeur de liens retirer ArduinoOTA (voir otaReseau()).
+    if (!OTA_CLE_PUBLIQUE[0] && g_otaLancee) otaReseau().handle();
   }
   gererMqtt(maintenant);
   mouchard(Traces::ENVOI_HTTP);

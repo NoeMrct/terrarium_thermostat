@@ -5,7 +5,8 @@
 
    ORGANISATION DU PROJET
      Ce croquis assemble les modules rangés dans src/, le seul sous-dossier
-     qu'Arduino compile avec lui ; partitions.csv reste ici, à côté.
+     qu'Arduino compile avec lui ; partitions.csv reste ici, à côté, avec
+     build_opt.h (options de compilation : une image plus légère de 107 Ko).
      controle.h/.cpp   cœur de régulation, sans aucune dépendance Arduino
      regulation.h/.cpp modèle de la plaque, son apprentissage et la commande — idem
      anneau.h/.cpp     index du journal circulaire d'historique — idem, testable sur PC
@@ -50,6 +51,15 @@
      La sonde va au point chaud, sous le substrat, contre le tapis — jamais dans
      l'air. Vérifier au thermomètre IR avant d'installer un animal.
    ============================================================================= */
+
+// build_opt.h, à côté de ce croquis, coupe les exceptions C++ (que ce firmware
+// n'utilise pas) dans tout ce qui se compile avec lui : 96 Ko de moins. Le cœur
+// ESP32 le lit de lui-même, sous l'IDE comme avec arduino-cli — à condition
+// qu'il soit là. Sans lui, l'image grossirait sans rien dire jusqu'à ne plus
+// passer en OTA : autant s'arrêter ici (décision 0014).
+#ifdef __cpp_exceptions
+#error "build_opt.h n'a pas ete lu : il doit etre dans le dossier du croquis, a cote de exotic-world.ino"
+#endif
 
 #include "src/config.h"
 #include "src/stockage.h"

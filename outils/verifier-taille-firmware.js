@@ -6,11 +6,14 @@
    ne rentre plus — et une mise à jour OTA non plus. Mieux vaut le savoir à la
    revue qu'au flashage.
 
-   L'emplacement contrôlé est celui de partitions.csv. Depuis la 3.5.0, le
-   firmware ne tient plus dans les 1,5 Mo de la table des socles 3.0 à 3.3 :
-   ceux-là se reflashent une fois par câble (la mise à jour à distance refuse
-   proprement un binaire trop gros, rien ne casse). --anciens-socles ajoute ce
-   contrôle pour une branche qui devrait encore les servir.
+   L'emplacement contrôlé est celui de partitions.csv. La 3.5 ne tenait plus
+   dans les 1,5 Mo de la table des socles 3.0 à 3.3 : ceux-là se reflashent une
+   fois par câble (la mise à jour à distance refuse proprement un binaire trop
+   gros, rien ne casse). L'image allégée de la 3.6 y tient de nouveau, au-dessus
+   du seuil (95,6 %, décision 0014). --anciens-socles ajoute ce contrôle pour
+   une branche qui devrait encore les servir.
+
+   Pour savoir d'où viennent les octets : poids-firmware.js.
 
      node verifier-taille-firmware.js <chemin du .bin compilé> [--anciens-socles]
    ============================================================================= */

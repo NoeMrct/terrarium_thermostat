@@ -68,9 +68,11 @@ sur la release, en HTTPS. Il n'accepte comme origine que
 doit y mettre son propre dépôt, ainsi que dans `MAJ_URL_MODELE` et
 `MAJ_URL_MODELE_SIGNE`. `outils/verifier-taille-firmware.js` fait échouer la
 publication si le binaire dépasse 95 % de l'emplacement de `partitions.csv`.
-Depuis la 3.5.0, le firmware ne tient plus dans les emplacements de 1,5 Mo des
-socles flashés avant la 3.4.0 : ceux-là se reflashent une fois par câble (la
-mise à jour à distance refuse le binaire sans rien casser).
+La 3.5 ne tenait plus dans les emplacements de 1,5 Mo des socles flashés avant
+la 3.4.0 : ceux-là se reflashent une fois par câble (la mise à jour à distance
+refuse le binaire sans rien casser). L'image allégée de la 3.6 (décision
+`0014`) y tient de nouveau, à 95,6 % : la marge est mince et rien ne la
+garantit pour la suite — `--anciens-socles` dit quand elle en ressort.
 
 ## Mises à jour automatiques et déploiement progressif
 
