@@ -54,6 +54,17 @@ deploiement/        scripts de machine (installation, DuckDNS…)
   (`RETENTION_JOURS`, `SUIVI_JOURS`).
 - Écriture d'un fichier d'état : fichier temporaire puis `renameSync`
   (atomique), mode `0o600` pour ce qui est personnel.
+- **Rien de long d'un trait.** Le broker, l'API et les tâches de fond se
+  partagent un seul fil : tant qu'une fonction lit ou compresse, aucun socle
+  n'est servi. Une lecture bornée (un jour, la fenêtre d'un rodage) reste
+  synchrone, c'est plus simple. Ce qui parcourt une période qu'une requête
+  HTTP choisit, ou toute la flotte, travaille un jour à la fois et sans
+  bloquer (`fs.promises`, `zlib` asynchrone) : `Historique.lireSansBloquer()`,
+  `parcourirParJour()`, `compresser()`. Entre deux attentes, un fichier a pu
+  changer : on vérifie avant de remplacer, on relit ce qui a disparu, et un
+  test le provoque (`test/historique-recoins.test.js`). Du code plus ancien
+  lit encore toute la flotte d'un trait (le calcul des tendances, toutes les
+  demi-heures) : ce qui est nouveau, ou retouché, suit cette règle.
 - Tout identifiant venant de l'extérieur est validé par une expression
   (`/^terra[0-9A-Za-z]{6}$/`) **avant** de devenir un chemin.
 - Données personnelles : le strict nécessaire, adresses masquées dans les

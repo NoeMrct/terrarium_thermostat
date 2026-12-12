@@ -338,9 +338,13 @@ async function demarrerServeur(surcharge = {}) {
       socle: id, urgent: !!majAuto.securite, genre: 'mise à jour'
     }, `majdispo:${id}:${majAuto.disponible}`).catch(() => {});
   });
+  // Les jours passés de l'historique se compressent sans retenir le serveur :
+  // leur nombre arrive plus tard, une panne se dit au journal.
+  const compresserHistorique = () => historique.compresser()
+    .then(z => { if (z) o.journal(`historique : ${z} jour(s) compressé(s)`); }, e => o.journal(`historique : ${e.message}`));
   const purge = setInterval(() => {
     const n = historique.purger(); if (n) o.journal(`historique : ${n} fichier(s) purgé(s)`);
-    const z = historique.compresser(); if (z) o.journal(`historique : ${z} jour(s) compressé(s)`);
+    compresserHistorique();
     const sv = suivi.purger(); if (sv) o.journal(`suivi : ${sv} fichier(s) de plus de ${o.suiviJours} jours effacé(s)`);
     const m = audit.purger(); if (m) o.journal(`journal d'audit : ${m} mois purgé(s)`);
     evenements.purger();
@@ -382,7 +386,7 @@ async function demarrerServeur(surcharge = {}) {
   }, o.flotteMs || 60000);
   tourFlotte.unref();
   // Les jours passés de l'historique, compressés peu après le démarrage.
-  const compression = setTimeout(() => { try { historique.compresser(); } catch (e) { o.journal(`historique : ${e.message}`); } }, o.compressionMs || 120000);
+  const compression = setTimeout(compresserHistorique, o.compressionMs || 120000);
   compression.unref();
 
   o.journal(`Serveur Terrariums ${VERSION} — HTTP ${port} (API /api, console /console/, MQTT /mqtt et /mqtt/tunnel)${portMqtt ? `, MQTT TCP ${portMqtt}` : ''}, données ${o.donnees}${o.amont ? `, pont vers ${o.amont.url}` : ''}${o.app ? ', application servie' : ''}`);

@@ -184,6 +184,11 @@ marche (secondes). Un socle sans mesure (0 °C avec un défaut) n'a pas de temp�
   alertes en mots) ou `format=ndjson` (une ligne de colonnes, puis un point par ligne) :
   toute la période, envoyée jour après jour, sans plafond.
 
+**Sans retenir le serveur.** Le broker et l'API se partagent un seul fil. La compression des
+jours passés (deux minutes après le démarrage, puis toutes les six heures) et les lectures
+qu'une requête peut demander longues (une courbe d'un an, un export) lisent et décompressent
+un jour à la fois, hors de ce fil : les socles sont servis entre deux jours.
+
 **Rapatriement.** Le socle garde lui-même quatorze jours à la minute. Quand il revient après
 une absence (Wi-Fi perdu, box redémarrée, serveur arrêté), le serveur lui redemande les
 minutes qui lui manquent (lecture `historique`, sans code d'appairage, par fenêtres d'une
@@ -623,7 +628,8 @@ Chaque purge passe toutes les six heures ; les tests (`taches-periodiques.test.j
 
 ## Tests
 
-`npm test` : comptes, droits, appairage, historique, push (service de push
+`npm test` : comptes, droits, appairage, historique (lu et compressé sans
+retenir le serveur), push (service de push
 simulé), API, pont vers un broker amont ; comptes en libre-service (code par
 e-mail, clés d'accès signées par un authentificateur logiciel, sessions,
 export, effacement), client SMTP contre un faux serveur, journal d'audit
