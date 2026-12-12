@@ -7,6 +7,10 @@ affiche le commit dont elle est issue.
 
 ## [Non publié]
 
+## [3.6.0] — 2026-12-12
+
+Résumé : température tenue plus précisément, à ±0,5 °C de la consigne ; l'écran reste allumé le jour.
+
 Firmware 3.6.0 (`FW_VERSION`), protocole 4 inchangé : une application ou un
 serveur d'avant ignorent ce qu'il ajoute.
 
