@@ -21,6 +21,8 @@ const S0 = Date.UTC(2026, 10, 2) / 1000;            // 2 novembre 2026, minuit U
 const jour = n => new Date((S0 + n * JOUR_S) * 1000).toISOString().slice(0, 10);
 const point = (e, t1 = 3000) => [e, t1, 3000, 2600, 2600, 40, 0, 35, 0, 0, 0, -61, 151000, e - S0];
 const texte = points => points.map(p => JSON.stringify(p)).join('\n') + '\n';
+// Le même texte, une ligne abîmée glissée après le premier point.
+const texteAbime = points => texte(points.slice(0, 1)) + 'pas du JSON\n' + texte(points.slice(1));
 // Deux heures d'un jour, deux points par minute : la minute n'en garde qu'un.
 const matinee = (n, t1) => Array.from({ length: 240 }, (_, i) => point(S0 + n * JOUR_S + i * 30, t1));
 
@@ -52,7 +54,7 @@ test('lecture sans bloquer : les points de la lecture d\'un trait, à tous les p
   fs.writeFileSync(path.join(dir, `${jour(2)}.ndjson`), texte(matinee(2, 3050).slice(99)));
   fs.writeFileSync(path.join(dir, `${jour(3)}.ndjson.gz`), 'pas une archive');
   fs.mkdirSync(path.join(dir, `${jour(4)}.ndjson`));
-  fs.writeFileSync(path.join(dir, `${jour(5)}.ndjson`), texte(matinee(5, 3100)).replace('\n', '\npas du JSON\n'));
+  fs.writeFileSync(path.join(dir, `${jour(5)}.ndjson`), texteAbime(matinee(5, 3100)));
   fs.writeFileSync(path.join(dir, 'notes.txt'), 'pas un jour');
 
   const periodes = [
@@ -128,7 +130,7 @@ test('lecture sans bloquer : un jour réuni dans un seul fichier pendant la lect
 test('compression sans bloquer : sans perte, jours récents laissés, une seule à la fois', async t => {
   const maintenant = (S0 + 6 * JOUR_S + 43200) * 1000;        // le 8 novembre à midi : jusqu'au 5 compris
   const { d, dir, h } = banc(t, { maintenant: () => maintenant });
-  const abime = texte(matinee(0)).replace('\n', '\npas du JSON\n');
+  const abime = texteAbime(matinee(0));
   fs.writeFileSync(path.join(dir, `${jour(0)}.ndjson`), abime);
   fs.writeFileSync(path.join(dir, `${jour(1)}.ndjson.gz`), zlib.gzipSync(texte(matinee(1).slice(0, 100))));
   fs.writeFileSync(path.join(dir, `${jour(1)}.ndjson`), texte(matinee(1).slice(99)));
