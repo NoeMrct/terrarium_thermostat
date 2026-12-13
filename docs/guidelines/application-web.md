@@ -156,13 +156,33 @@ broker MQTT ──► client.on('message') ──► recevoir(sujet, charge)
 
 Une seule page ; les vues sont des `<section class="vue">` montrées par
 `montrer(vue)`. L'adresse suit l'état (`#/<id>/<panneau>`) via `noterAdresse()`
-/ `suivreAdresse()` ; le bouton retour du téléphone remonte d'un niveau
-(`remonter()`). Un panneau nouveau s'ajoute à `RUBRIQUES` (ou `SOUS_PANNEAUX`),
-avec son titre traduit et son icône.
+/ `suivreAdresse()`.
+
+- **Quatre onglets** en bas de l'écran d'un terrarium (`ONGLETS`) : son accueil
+  (`etat`), ses courbes, ses horaires (`programme`), ses réglages (`menu`).
+  Depuis l'accueil, un onglet s'empile dans l'historique ; d'un onglet à
+  l'autre, l'entrée courante est réécrite (`api.panneau(nom, true)`) : le
+  retour du téléphone ramène à l'accueil puis à la liste, jamais à l'onglet
+  d'avant.
+- Tout le reste s'ouvre en **feuille** par-dessus : les plages et les vacances
+  sous Horaires (`SOUS_PANNEAUX`), les rubriques sous Réglages (`RUBRIQUES`).
+  L'écran d'une zone a l'accueil pour parent.
+- La flèche d'un écran, Échap, le nom du terrarium et l'onglet Accueil passent
+  par `remonter()`. **Une feuille ramène d'où elle a été ouverte** (les
+  vacances ouvertes depuis l'accueil y retournent, pas aux horaires), les
+  réglages de l'application ouverts depuis un terrarium aussi. À défaut
+  d'origine connue — rechargement, lien, notification —, l'écran remonte à son
+  parent (`parentDe()`).
+- Le libellé de la flèche dit où elle mène : le parent, nommé (« Retour aux
+  réglages »), ou simplement « Retour » quand on vient d'ailleurs
+  (`provenance()` sert au geste comme au libellé).
+- Un panneau nouveau s'ajoute à `RUBRIQUES` (ou `SOUS_PANNEAUX`), avec son
+  titre traduit et son icône ; s'il ne vit que de réponses du socle, à
+  `SOCLE_REQUIS` aussi : il est grisé tant que le socle ne répond pas.
 
 ## 7. Modules chargés à la demande
 
-`service.js` (onglet Service) et `textes.en.js` ne sont téléchargés qu'au
+`service.js` (rubrique Service) et `textes.en.js` ne sont téléchargés qu'au
 premier usage (`import()`). Un module à la demande :
 
 - exporte `default function (app)` et reçoit **les outils de l'application**
@@ -195,23 +215,42 @@ premier usage (`import()`). Un module à la demande :
 ## 9. CSS (`app/style.css`)
 
 - Un seul fichier, aucune dépendance. **Jetons sur `:root`** (`--fond`,
-  `--carte`, `--texte`, `--texte-2`, `--accent`, `--ok`, `--attention`,
-  `--danger`, `--focus`, `--rayon`…), redéfinis en sombre par
-  `prefers-color-scheme` et `:root[data-theme="sombre"]`. **Aucune couleur en dur
-  dans un composant**, sauf ce qui ne change pas avec le thème : l'illustration
-  du socle, les ombres et voiles (noir translucide), le viseur de l'appareil
-  photo, l'aperçu de l'étiquette (un papier blanc) et l'impression.
+  `--carte`, `--creux`, `--texte`, `--texte-2`, `--accent`, `--ok`,
+  `--attention`, `--danger`, `--focus`, `--rayon`, `--titres`…), redéfinis en
+  sombre par `prefers-color-scheme` et `:root[data-theme="sombre"]`. **Aucune
+  couleur en dur dans un composant**, sauf ce qui ne change pas avec le thème :
+  les ombres et voiles (noir translucide), le viseur de l'appareil photo,
+  l'aperçu de l'étiquette (un papier blanc) et l'impression.
+- Langage visuel « Vivant » (décision 0015, `marque.md` §3) : fond sauge
+  `--fond`, cartes blanches très arrondies, vert forêt `--accent` pour
+  l'action. Titres et grands chiffres en **Manrope** (`font-family:
+  var(--titres)`), tout le reste en **Inter** ; les deux polices sont
+  auto-hébergées dans `app/polices/`, déclarées par la feuille (pas de
+  préchargement) et gardées dans la coque de l'agent de service.
 - La couleur de la barre du navigateur (`<meta name="theme-color">`, et
-  `theme_color` du manifeste) est celle de `--fond` : `#ffffff` en clair,
-  `#0d0e10` en sombre, sur toutes les pages (application, atelier, aide, page
-  locale du socle).
+  `theme_color` du manifeste) est celle de `--fond` : `#f2f4ef` en clair,
+  `#0e1210` en sombre, dans l'application, l'atelier et l'aide. La page locale
+  du socle (`src/page_web.h`), qui a sa propre feuille, garde `#ffffff` et
+  `#0d0e10`.
+- **Le terrarium est une photo**, jamais un dessin dans le code : un rendu 3D
+  par espèce, en clair et en sombre, en grand et en vignette
+  (`app/terrariums/`, noms dans la feuille). Le gabarit ne pose que
+  `<div class="terrarium" data-espece="…">` ; la feuille choisit l'image
+  (`--photo-clair`, `--photo-sombre`, `--vignette-…`) selon l'espèce et le
+  thème, et `.halo` ajoute la lueur d'une zone qui chauffe. Aucune adresse
+  d'image dans `app.js`, aucun style en ligne. Une espèce nouvelle : ses
+  quatre images, une règle `.terrarium[data-espece="…"]`, une entrée dans
+  `ESPECES` avec ses températures proposées, son nom en français et en
+  anglais. Les photos ne sont pas dans la coque : l'agent de service garde
+  celles qu'on a affichées.
 - `--zone-1` (orange, point chaud) et `--zone-2` (bleu, zone fraîche) sont
   réservés aux deux zones : pastilles, jauges, courbes, jamais le petit texte.
 - Contrastes ≥ 4,5:1 vérifiés par axe ; tout changement de jeton se vérifie en
   clair **et** en sombre.
 - Classes en français et en kebab-case, nommées par rôle : `.carte`, `.feuille`,
   `.btn`, `.btn-secondaire`, `.btn-danger`, `.btn-petit`, `.ligne-reglage`,
-  `.rubrique`, `.segment`, `.interrupteur`, `.badge`, `.aide`, `.discret`.
+  `.rubrique`, `.onglet`, `.segment`, `.puce`, `.interrupteur`, `.badge`,
+  `.aide`, `.discret`.
   Réutiliser avant de créer. **Une classe qui ne sert plus s'en va avec son
   écran** : `outils/recoins/styles.test.js` refuse une règle dont la classe
   n'apparaît nulle part (une classe composée à l'exécution, `etat-${code}`,

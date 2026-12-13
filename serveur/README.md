@@ -53,7 +53,7 @@ ou serveur qui sert l'application
 préfixe) reste à l'adresse `#/technique` de l'application, pour le support et
 le développement. Un compte de l'équipe (`utilisateur support|admin … oui`)
 voit en plus, dans l'application, les blocs techniques réservés au support
-(santé du socle, alimentation, outils de l'onglet Service, alerte de test) :
+(santé du socle, alimentation, outils de la rubrique Service, alerte de test) :
 `/api/moi` et les réponses de session portent `equipe: true`.
 
 Quand le WebSocket ne s'ouvre pas — la liste EasyPrivacy, qu'uBlock Origin,
@@ -376,7 +376,7 @@ effacement entrent au journal d'audit.
 
 ## Support (V11)
 
-Le propriétaire écrit au support depuis l'application (onglet Service, carte
+Le propriétaire écrit au support depuis l'application (rubrique Service, carte
 Assistance) ; l'équipe répond depuis la console (onglet **Support**). Une
 demande relie le client, le socle, les messages et l'accès, avec un statut
 (nouvelle, en cours, attente client, résolue), une gravité (urgente si le socle

@@ -15,36 +15,54 @@ un tapis chauffe sans effet, il coupe le chauffage de cette zone et te prévient
 
 ## 2. Installer un socle
 
-1. Dans l'application, touche **+** puis scanne l'étiquette collée sous le socle (ou tape sa
-   référence).
+1. Dans l'application, touche **Ajouter un socle** puis scanne l'étiquette collée sous le socle
+   (ou tape sa référence).
 2. Branche le socle. Il crée son propre Wi-Fi, « terrarium-config-… » : rejoins-le avec ton
    téléphone, la page du socle s'ouvre toute seule. Choisis-y le Wi-Fi de la maison et son mot de
    passe.
-3. Reviens dans l'application : elle coche chaque étape au fur et à mesure. Donne un nom au socle
-   et choisis les températures de départ, ou des horaires calés sur le lever et le coucher du
+3. Reviens dans l'application : elle coche chaque étape au fur et à mesure. Donne un nom au
+   terrarium et dis quel animal y vit : l'application propose des températures de départ pour
+   lui, que tu peux ajuster. Garde les horaires fixes, ou cale-les sur le lever et le coucher du
    soleil.
 
-C'est prêt : la première courbe apparaît, et l'application te propose d'activer les alertes.
+C'est prêt : ton terrarium apparaît avec sa première courbe, et l'application te propose d'activer
+les alertes.
 
 ## 3. Au quotidien
 
-L'accueil d'un socle montre ses deux zones en grand : la température, si la zone chauffe, et la
-prochaine consigne. Touche une zone pour changer sa température avec les flèches ‹ ›, par pas de
-0,5 °C ; le socle la reçoit une seconde après ton dernier appui.
+L'accueil d'un terrarium le montre en photo, avec son animal : une lueur orange s'allume du côté
+du point chaud et une lueur bleue du côté de la zone fraîche quand leur tapis chauffe. Au-dessus,
+une ligne dit si tout va bien et jusqu'à quand dure le jour ou la nuit. En dessous, les deux zones
+en grand : la température, la cible, et si la zone chauffe.
 
-Les boutons ronds de l'accueil :
+Touche une zone pour changer sa température avec les boutons − et +, par pas de 0,5 °C ; le socle
+la reçoit une seconde après ton dernier appui.
 
-- **Entretien** : coupe le chauffage le temps de nettoyer, puis le socle reprend tout seul à
-  l'heure dite.
-- **Lever les défauts** : une fois la cause d'un défaut corrigée, relance le chauffage de la zone.
-- **Alertes** et **Mises à jour** : les rubriques du même nom.
+Sous les zones, trois raccourcis :
+
+- **Entretien** : coupe le chauffage le temps de nettoyer (15 minutes, 30 minutes ou 1 heure),
+  puis le socle reprend tout seul. **Reprendre** le relance avant.
+- **Vacances** : tes dates de départ et de retour (voir « Programmer la journée »).
+- **Aide** : les questions fréquentes et ce guide.
+
+En bas de l'écran, quatre onglets : **Accueil**, **Courbes**, **Horaires** et **Réglages**. Le nom
+du terrarium, en haut de l'accueil, ramène à la liste de tes terrariums.
 
 Si le socle ne répond plus, l'application garde ses dernières températures, avec l'heure du relevé.
 Pendant ce temps, il continue de chauffer tout seul.
 
+### Ton animal
+
+Dans **Réglages**, **Nom et animal** : choisis l'espèce qui vit dans le terrarium (gecko léopard,
+python royal, pogona, gecko à crête, serpent des blés, ou un autre animal). La photo du terrarium
+devient celle de son milieu, et l'application propose des températures de départ pour elle :
+**Appliquer ces températures** les envoie au socle après confirmation. Ce sont des repères de
+départ, à ajuster selon ton animal et les conseils de ton vétérinaire ou de ton éleveur. L'animal
+choisi n'est gardé que sur ton téléphone.
+
 ## 4. Programmer la journée
 
-La rubrique **Programmation** montre la journée en cours sur une frise de 24 heures.
+L'onglet **Horaires** montre la journée en cours sur une frise de 24 heures.
 
 - **Jour et nuit** : deux températures par zone et les heures de passage. Tu peux aussi suivre le
   lever et le coucher du soleil.
@@ -59,17 +77,17 @@ La rubrique **Programmation** montre la journée en cours sur une frise de 24 he
 
 ## 5. Courbes et journal
 
-- **Courbes** : les températures sur 6 heures, 24 heures, 7 et 30 jours. Pince pour zoomer, fais
-  glisser pour te déplacer.
-- **Journal** : ce qui s'est passé, jour par jour (alertes, réglages modifiés, passages en jour et
-  en nuit, coupures de courant).
+- **Courbes** (l'onglet) : les températures sur 6 heures, 24 heures, 7 et 30 jours. Pince pour
+  zoomer, fais glisser pour te déplacer.
+- **Journal** (dans **Réglages**) : ce qui s'est passé, jour par jour (alertes, réglages modifiés,
+  passages en jour et en nuit, coupures de courant).
 - Dans les réglages de l'application, **Exports** prépare le carnet du mois en PDF.
 
 ## 6. Être prévenu
 
-- **Notifications** : dans la rubrique **Alertes**, active les notifications. Tu es prévenu d'un
-  défaut, d'une température qui s'éloigne, d'un socle qui ne répond plus (après cinq minutes) et de
-  son retour.
+- **Notifications** : dans **Réglages**, rubrique **Alertes**, active les notifications. Tu es
+  prévenu d'un défaut, d'une température qui s'éloigne, d'un socle qui ne répond plus (après cinq
+  minutes) et de son retour.
 - **Alertes envoyées par le socle** : toujours dans **Alertes**, l'application t'aide à recevoir
   les alertes du socle lui-même sur ton téléphone, application fermée, avec l'application gratuite
   ntfy.
@@ -82,18 +100,18 @@ Tu peux retirer un accès à tout moment.
 
 ## 8. Quand quelque chose ne va pas
 
-- **Une zone affiche un défaut** : le chauffage de cette zone est coupé, l'autre continue. Un
-  conseil s'affiche sous le défaut : vérifie que la sonde est bien branchée et posée à sa place,
-  puis touche **Lever les défauts**. Si le défaut revient, demande de l'aide.
+- **Une zone affiche un défaut** : le chauffage de cette zone est coupé, l'autre continue. Une
+  carte s'affiche en haut de l'accueil, avec un conseil : vérifie que la sonde est bien branchée
+  et posée à sa place, puis touche **Lever les défauts**. Si le défaut revient, demande de l'aide.
 - **Le socle ne répond plus** : vérifie qu'il est alimenté et que le Wi-Fi de la maison fonctionne.
   Il continue de chauffer en attendant.
 - **Tu as changé de box ou de mot de passe Wi-Fi** : sans Wi-Fi pendant trois minutes, le socle
   rouvre son réseau « terrarium-config-… » ; rejoins-le et choisis le nouveau réseau, comme à
   l'installation.
-- **Demander de l'aide** : rubrique **Service** du socle. Décris ce que tu constates ; la réponse
-  arrive au même endroit, avec une notification. Si le support te le demande, ouvre-lui l'accès au
-  socle pour 24 heures : il pourra le vérifier et le régler à distance, et tu peux fermer l'accès
-  à tout moment.
+- **Demander de l'aide** : dans **Réglages**, rubrique **Service**. Décris ce que tu constates ;
+  la réponse arrive au même endroit, avec une notification. Si le support te le demande, ouvre-lui
+  l'accès au socle pour 24 heures : il pourra le vérifier et le régler à distance, et tu peux
+  fermer l'accès à tout moment.
 - **Suivi rapproché** : pour une panne difficile à saisir, ou si tu testes un socle pour nous, le
   support peut te demander d'activer le **Suivi rapproché**, dans la même rubrique. Pendant 7 ou
   35 jours, le socle envoie à l'équipe un relevé détaillé toutes les 5 secondes (températures,
@@ -103,8 +121,8 @@ Tu peux retirer un accès à tout moment.
 ## 9. Mises à jour
 
 Le socle se met à jour tout seul, la nuit, quand tout va bien. Le chauffage continue pendant le
-téléchargement et ne s'arrête que quelques secondes au redémarrage. La rubrique **Mises à jour**
-permet de reporter une installation de quelques jours.
+téléchargement et ne s'arrête que quelques secondes au redémarrage. Dans **Réglages**, la rubrique
+**Mises à jour** permet de reporter une installation de quelques jours.
 
 ## 10. Tes données
 

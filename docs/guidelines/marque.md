@@ -50,15 +50,23 @@ marque prendra la racine (voir `site-marque.md`).
 ## 3. Le visuel
 
 Le langage visuel est celui de l'application (`app/style.css`), à réutiliser
-tel quel :
+tel quel. Il s'appelle « Vivant » (décision 0015) : on voit l'animal chez lui
+avant de voir des chiffres.
 
-- fonds blancs et gris chauds en clair, quasi-noirs en sombre ; texte noir
-  `#121315` ; bouton principal noir (blanc en sombre) ;
-- **Inter** (variable, auto-hébergée dans `app/polices/`), grands chiffres fins
-  pour les températures ;
+- fond sauge très clair `#f2f4ef` et cartes blanches en clair, vert presque
+  noir `#0e1210` en sombre ; texte `#18211c` ; bouton principal vert forêt
+  `#1e3b2f` (vert pâle `#cfe8d6` en sombre) ;
+- **Manrope** pour les titres et les grands chiffres, **Inter** pour le texte
+  (variables, auto-hébergées dans `app/polices/`) ;
+- **le terrarium en photo** : un rendu 3D réaliste par espèce (gecko léopard,
+  python royal, pogona, gecko à crête, serpent des blés, et un terrarium sans
+  animal), de jour en clair, de nuit en sombre, posé sur le socle, avec une
+  lueur sous la zone qui chauffe. Pas d'illustration à plat, pas de photo de
+  banque d'images : les rendus viennent tous de la même scène
+  (`app/terrariums/`) ;
 - deux couleurs signatures, **réservées aux zones** : orange `--zone-1`
   (#e0661c, point chaud) et bleu `--zone-2` (#2f6fdb, zone fraîche) ;
-- rayons doux (`--rayon: 20px`), flou sur les barres, animations courtes ;
+- rayons généreux (`--rayon: 26px`), flou sur les barres, animations courtes ;
 - thème clair par défaut, sombre automatique.
 
 L'icône est `app/icone.svg` ; ses déclinaisons PNG se régénèrent
@@ -80,3 +88,6 @@ le dossier soit complet.
   l'identifiant technique (`terrarium.*`, sujets `terrarium/…`) ne change pas.
 - Nom commercial du produit (« Socle chauffant connecté », gamme, modèles) :
   à fixer avant les pages produit du site.
+- Aspect du socle dans les rendus du terrarium (vert foncé, écran en façade,
+  deux barres lumineuses) : c'est une proposition, à aligner sur le produit
+  réel avant de réutiliser ces images sur le site ou un emballage.

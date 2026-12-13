@@ -101,7 +101,7 @@ only**, which explains the base's local page.
 
 This manual is the technical reference (support, workshop, self-assembly); the app serves users a
 shorter guide, `docs/guide.en.md`. It shows them nothing technical: base health, the power supply
-block, the test alert and the **Service** tab tools only appear for a team account (support or
+block, the test alert and the **Service** section tools only appear for a team account (support or
 server administrator) or a direct broker connection.
 
 To connect, two cases:
@@ -117,7 +117,7 @@ To connect, two cases:
   `wss://…:8884/mqtt` address, the username and password it gave you; **Test the connection**
   tells you right away whether it works.
 
-The **+** button starts **installing a base**, in three steps:
+**Add a base**, below the list, starts **installing a base**, in three steps:
 
 1. **The label**: scan the QR (under the base, on the box, or on its screen), or copy the reference
    (`terraXXXXXX`) and the pairing code. A recent label carries a link: the phone's camera opens it
@@ -127,17 +127,20 @@ The **+** button starts **installing a base**, in three steps:
    strength), server reached, clock set, code verified (or "base linked to your account" with the
    Terrariums server). A wrong code brings you back to the label; a base that has not arrived after
    four minutes gets the usual causes. **Finish later** keeps the base in the list.
-3. **Starting settings**: the terrarium's name, each zone's day and night setpoints (and their
+3. **Starting settings**: the terrarium's name, the animal living in it (it fills in the setpoints
+   suggested for its species, see "Settings"), each zone's day and night setpoints (and their
    names), fixed times or following the sun. The safety cut-off is recalled.
 
-**All set** shows the first minutes of heating and offers to enable alerts.
+**All set** shows the terrarium of the chosen species and the first minutes of heating, and offers
+to enable alerts.
 
 The app can be installed like a real application ("Install the app" button, or Share → Add to
 Home Screen on iPhone). It then works offline for its interface part, and updates itself by
 offering "Reload".
 
-Below the base list, **App settings** gathers the account, the language, the theme (light, dark,
-or the phone's), the lock code and help. **Organise my bases**
+At the top of the list, the round button opens the **App settings** (also reached from a
+terrarium's Settings tab): the account, the language, the theme (light, dark, or the phone's), the
+lock code and help. **Organise my bases**
 tidies the list: order (arrows), names, **groups** ("Home", "Breeding"…; a base moved down past the
 end of a group joins the next one), **compact view** (one line per base with its two temperatures,
 for those who have many) and **group actions**: 30-minute maintenance or clearing faults on every
@@ -165,10 +168,40 @@ nothing to share: sign in with your account.
 
 ## 7. Settings
 
-A base's home shows its two zones in large type, four round buttons (Maintenance, Clear faults,
-Alerts, Updates) and its sections. Tapping a zone opens its screen: the target in large type, set
-with the ‹ › chevrons in 0.5 °C steps, for day or night; it is sent to the base one second after
-the last tap. The **Temperatures**, **Schedule** and **Safety** sections hold everything else.
+A terrarium's home shows it in a picture, in the habitat of its species: an orange glow on the hot
+spot side and a blue one on the cool zone side light up while their mat is heating (dimmed while
+the zone waits for its turn). Above it, a status line (all good, maintenance, holiday; day, night
+or current slot, and until when); below it, the two zones in large type and three shortcuts:
+**Maintenance** (15 minutes, 30 minutes or 1 hour; **Resume** while it runs), **Holiday** and
+**Help**. A fault brings up a card at the top of the home, with its advice and **Clear faults**.
+The terrarium's name takes you back to the list.
+
+Four tabs at the bottom of the screen: **Home**, **Charts**, **Schedule** and **Settings**. The
+last one holds the terrarium's sections (**Name and animal**, **Temperatures**, **Safety**,
+**Alerts**), the base's (**Log**, **Device**, **Service**, **Updates**) and the door to the app
+settings. A section's back arrow returns to the screen you came from.
+
+Tapping a zone opens its screen: a dial for the reading, the target in large type, set with − and +
+in 0.5 °C steps, for day or night; it is sent to the base one second after the last tap. The
+**Temperatures** section, the **Schedule** tab and the **Safety** section hold everything else.
+
+**Name and animal**: the terrarium's name and the species living in it. The species picks the
+terrarium's picture (in the list, on the home, during installation) and suggests starting
+temperatures, sent to the base with **Apply these temperatures** after confirmation (not while
+time slots are active: they carry the setpoints). It is only kept on the device, like the name:
+another phone, or an invited relative, chooses its own.
+
+| Species | Hot spot, day / night | Cool zone, day / night |
+|---|---|---|
+| Leopard gecko | 32 / 26 °C | 26 / 22 °C |
+| Ball python | 32 / 26 °C | 27 / 23 °C |
+| Bearded dragon | 36 / 22 °C | 27 / 20 °C |
+| Crested gecko | 26 / 20 °C | 22 / 18 °C |
+| Corn snake | 29 / 20 °C | 24 / 18 °C |
+| Another animal | no suggestion | no suggestion |
+
+These are starting points, below the safety cut-off (40 °C by default): adjust them to the animal,
+the terrarium and the reading of an independent thermometer.
 
 | Setting | What it is | Starting value |
 |---|---|---|
@@ -189,7 +222,7 @@ below the setpoint to learn it.
 block, and whether two mats can heat together or take turns); it only changes in **Service**, when
 the block or the mats change, after a confirmation. **Device** section: seasonal cycling, statistics, the base's health, settings backups.
 
-With firmware 3.5, the app also sets what follows (the sun in Schedule, the priority zone in
+With firmware 3.5, the app also sets what follows (the sun in the Schedule tab, the priority zone in
 Safety, the rest in Device); in the local interface, it is
 **Settings → General settings**:
 
@@ -203,7 +236,7 @@ Safety, the rest in Device); in the local interface, it is
 
 ### Time slots, seasons, preheating and holiday
 
-**Schedule** opens on the current day: the period or slot now, its targets and the time of the next
+The **Schedule** tab opens on the current day: the period or slot now, its targets and the time of the next
 change, and a 24-hour strip where a line marks the present moment. Two rows lead further.
 
 **Time slots and seasons**:
@@ -301,7 +334,7 @@ erased on their own.
 
 ## 11. Maintenance
 
-- **Maintenance** (round button on the base's home): cuts the heating while you clean, then resumes by
+- **Maintenance** (shortcut on the terrarium's home): cuts the heating while you clean, then resumes by
   itself at the given time.
 - **Settings backup** (Device section): a JSON file with setpoints, schedules and device settings,
   to import again on a spare base.
@@ -391,7 +424,7 @@ each section that mentions it opens in one tap. The same page leads to the most 
 and, with the Terrariums server, to asking for help.
 
 On the support side, what the app diagnostics used to show (version, signal, memory, last restart
-of each base) is in the base's sheet in the console and in its report (Service tab, team account).
+of each base) is in the base's sheet in the console and in its report (Service section, team account).
 
 On the base, the serial command `test usine` checks the screen, the probes, the memory, the
 partitions and Wi-Fi in one go (`test usine oui` also drives each MOSFET for a fraction of a
@@ -399,7 +432,7 @@ second: never with an animal on it).
 
 ### Remote support (with the Terrariums server)
 
-In a base's **Service** tab, the **Support** card lets you write to support and read their
+In a base's **Service** section, the **Support** card lets you write to support and read their
 answers (a notification tells you when they reply). If support needs to look at the base, they
 ask you: the app shows it, and you choose **Allow support (24 h)** or **Decline**.
 
@@ -407,7 +440,7 @@ ask you: the app shows it, and you choose **Allow support (24 h)** or **Decline*
   never beyond 7 days. You close it at any time: **Close access** in the app, or on the base's
   local page.
 - While access is open, the base's screen shows **Support connecté**; every action by support is
-  written in the base's log (Service tab, or local page).
+  written in the base's log (Service section, or local page).
 - Your pairing code never leaves your phone: the app draws a key valid for the duration of the
   access, which the base accepts and then refuses on its own. The 40 °C safety cut-off stays
   active whatever happens.
