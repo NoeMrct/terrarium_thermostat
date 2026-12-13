@@ -558,7 +558,7 @@ const App = (() => {
   function chercherServeurDefaut() {
     const m = doc.querySelector('meta[name="terrarium-serveur"]');
     const v = m ? (m.getAttribute('content') || '').trim().replace(/\/+$/, '') : '';
-    if (v) { serveurDefaut = v; return; }
+    if (v) { serveurDefaut = v; infosServeur(v).catch(() => {}); return; }   // connexion ouverte d'avance
     if (serveurDefaut || detectionServeur) return;
     if (typeof location === 'undefined' || !/^https?:$/.test(location.protocol) || typeof fetch !== 'function') return;
     detectionServeur = infosServeur(location.origin).then(i => {
@@ -913,7 +913,22 @@ const App = (() => {
     if ((u.protocol === 'wss:' || (local && u.protocol === 'ws:')) && u.pathname === '/mqtt') return (u.protocol === 'wss:' ? 'https://' : 'http://') + u.host;
     return null;
   }
-  async function infosServeur(origine) {
+  // Réponses de /api/infos gardées cinq minutes par adresse : la première
+  // requête vers un serveur ouvre la connexion (DNS, TCP, TLS : 2,5 s mesurées
+  // sur api.exotic-world.fr le 13/12/2026, puis 0,1 s). Lancée dès l'accueil
+  // (chercherServeurDefaut), elle est faite quand on appuie sur « Se connecter ».
+  // Une adresse muette ou qui n'est pas un serveur Terrariums n'est pas gardée.
+  const infosEnCache = new Map();
+  function infosServeur(origine) {
+    const c = infosEnCache.get(origine);
+    if (c && Date.now() - c.t < 300000) return c.p;
+    const p = lireInfosServeur(origine);
+    infosEnCache.set(origine, { p, t: Date.now() });
+    const oublier = () => infosEnCache.delete(origine);
+    p.then(i => { if (!i) oublier(); }, oublier);
+    return p;
+  }
+  async function lireInfosServeur(origine) {
     // Une adresse qui ne répond pas ne doit pas figer l'écran de connexion.
     const abandon = new AbortController();
     const minuteur = setTimeout(() => abandon.abort(), 6000);
@@ -4839,6 +4854,15 @@ const App = (() => {
   }
 
   // -------------------------------------------------------------- événements
+  // Un bouton dont l'action attend le serveur ou le socle le montre au-delà de
+  // 150 ms : sans ce signe, un appui sur « Se connecter » semblait ignoré.
+  // Une erreur éventuelle suit son cours (finally la laisse passer).
+  function occupe(el, p) {
+    if (!el || !p || typeof p.then !== 'function') return;
+    const m = setTimeout(() => { el.classList.add('occupe'); el.setAttribute('aria-busy', 'true'); }, 150);
+    const fin = () => { clearTimeout(m); el.classList.remove('occupe'); el.removeAttribute('aria-busy'); };
+    p.finally(fin);
+  }
   function brancher() {
     window.addEventListener('popstate', surRetour);
     doc.addEventListener('click', ev => {
@@ -4919,7 +4943,7 @@ const App = (() => {
         case 'plHiver':           api2.plHiver(); break;
         case 'vacProgrammer':     programmerVacances(false); break;
         case 'vacAnnuler':        programmerVacances(true); break;
-        case 'reessayerSocle':    api.reessayerSocle(); break;
+        case 'reessayerSocle':    occupe(el, api.reessayerSocle()); break;
         case 'filtreJournal':     filtreJournal = d.filtre || 'tout'; invalider(); break;
         case 'actualiserJournal': if (socleOuvert) chargerJournal(socleOuvert); break;
         case 'courbes':           api.courbes(+d.heures); break;
@@ -4933,13 +4957,13 @@ const App = (() => {
         case 'scanner':           api.scanner(); break;
         case 'fermerScan':        fermerScanner(); break;
         case 'testerBroker':      api.testerBroker(); break;
-        case 'cleAcces':          api.cleAcces(); break;
-        case 'compteRenvoyer':    api.compteRenvoyer(); break;
+        case 'cleAcces':          occupe(el, api.cleAcces()); break;
+        case 'compteRenvoyer':    occupe(el, api.compteRenvoyer()); break;
         case 'compteMotDePasse':  api.compteMotDePasse(); break;
-        case 'monCompte':         api.monCompte(); break;
+        case 'monCompte':         occupe(el, api.monCompte()); break;
         case 'oublierBroker':     api.oublierBroker(); break;
         case 'definirCode':       api.definirCode(); break;
-        case 'activerPush':       api.activerPush(); break;
+        case 'activerPush':       occupe(el, api.activerPush()); break;
         case 'retirerCode':       api.retirerCode(); break;
         case 'verrouiller':       api.verrouillerMaintenant(); break;
         case 'effacerTout':       api.effacerTout(); break;
@@ -4953,7 +4977,7 @@ const App = (() => {
         case 'cible':             api.cible(+d.pas); break;
         case 'periode':           api.periode(d.p); break;
         case 'ajoutSocle':        api.montrerAjout(); break;
-        case 'accueil':           api.accueil(d.etape); break;
+        case 'accueil':           occupe(el, api.accueil(d.etape)); break;
         case 'instPas':           api.instPas(d.pas); break;
         case 'instRetour':        api.instRetour(); break;
         case 'instQuitter':       api.instQuitter(); break;
@@ -4973,16 +4997,17 @@ const App = (() => {
       const f = /** @type {any} */ (ev.target);
       if (!f || !f.dataset || !f.dataset.form) return;
       ev.preventDefault();
+      const bouton = /** @type {any} */ (ev).submitter || f.querySelector('[type="submit"]');
       switch (f.dataset.form) {
-        case 'broker':       api.enregistrerBroker(); break;
-        case 'compte':       api.compteSoumettre(); break;
-        case 'socle':        api.ajouterSocle(); break;
-        case 'instReglages': api.instReglages(); break;
-        case 'zone':         api.reglerZone(+f.dataset.z); break;
-        case 'zone-complet': api.reglerZoneComplet(+f.dataset.z); break;
-        case 'generaux':     api.reglerGeneraux(); break;
-        case 'majauto':      api.reglerMajAuto(); break;
-        case 'verrou':       api.deverrouiller(); break;
+        case 'broker':       occupe(bouton, api.enregistrerBroker()); break;
+        case 'compte':       occupe(bouton, api.compteSoumettre()); break;
+        case 'socle':        occupe(bouton, api.ajouterSocle()); break;
+        case 'instReglages': occupe(bouton, api.instReglages()); break;
+        case 'zone':         occupe(bouton, api.reglerZone(+f.dataset.z)); break;
+        case 'zone-complet': occupe(bouton, api.reglerZoneComplet(+f.dataset.z)); break;
+        case 'generaux':     occupe(bouton, api.reglerGeneraux()); break;
+        case 'majauto':      occupe(bouton, api.reglerMajAuto()); break;
+        case 'verrou':       occupe(bouton, api.deverrouiller()); break;
         case 'sv-surveillance': case 'sv-message': case 'sv-nouvelle': case 'sv-alim': if (serviceMod) serviceMod.soumettre(f); break;
       }
     });
