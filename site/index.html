@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Adresse qui reçoit les réservations (POST, JSON) : vide dans le dépôt, écrite à la
+     construction depuis la variable EXOTIC_RESERVATION (outils/construire-site.js). Vide,
+     la page est en démonstration : le formulaire répond comme le vrai, mais rien n'est
+     envoyé nulle part (voir site.js et LISEZMOI.md). -->
+<meta name="exotic-reservation" content="">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#f2f4ef">
+<title>Socle chauffant connecté pour terrarium · Exotic World</title>
+<meta name="description" content="Tapis chauffants, sondes et régulation dans un socle connecté : il tient le point chaud et la zone fraîche de ton reptile. Réserve le tien sans rien payer.">
+<!-- Référencement. L'adresse canonique est la seule écrite en entier dans la page : le
+     plan du site, robots.txt et les données structurées en sont tirés à la construction.
+     Une page construite en démonstration reçoit « noindex » à la place de la ligne robots. -->
+<link rel="canonical" href="https://exotic-world.fr/">
+<meta name="robots" content="max-image-preview:large">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="fr_FR">
+<meta property="og:site_name" content="Exotic World">
+<meta property="og:url" content="https://exotic-world.fr/">
+<meta property="og:title" content="Chaud ici. Frais là. Et toi, tranquille.">
+<meta property="og:description" content="Le socle chauffant connecté qui tient les deux températures de ton terrarium, jour et nuit. Réserve ta place dans la Série 01, sans rien payer.">
+<meta property="og:image" content="https://exotic-world.fr/images/partage.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Un terrarium de gecko léopard posé sur le socle chauffant Exotic World, une barre orange sous le côté chaud et une barre bleue sous le côté frais. Rendu 3D.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="images/icone-192.png" type="image/png" sizes="192x192">
+<link rel="icon" href="images/icone.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="images/apple-touch-icon.png">
+<link rel="preload" as="image" href="images/hero-jour.webp" imagesrcset="images/hero-jour-1280.webp 1280w, images/hero-jour-1920.webp 1920w, images/hero-jour.webp 2560w" imagesizes="(min-width: 1240px) 100vw, (min-width: 1000px) 117vw, (min-width: 760px) 119vw, 175vw" type="image/webp" fetchpriority="high">
+<link rel="stylesheet" href="style.css">
+<script src="site.js" defer></script>
+<!-- Données structurées (JSON-LD) : écrites ici à la construction, d'après le contenu de la page. -->
+</head>
+<body>
+
+<!-- Pictogrammes : dessinés une fois ici, repris ensuite par <use>. -->
+<svg hidden aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-fleche" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-coche" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-signe" viewBox="0 0 30 10"><rect class="signe-chaud" width="14" height="10" rx="3"/><rect class="signe-frais" x="16" width="14" height="10" rx="3"/></symbol>
+</svg>
+
+<header class="entete">
+  <a class="marque" href="#haut"><svg class="marque-signe" aria-hidden="true"><use href="#i-signe"/></svg>Exotic World</a>
+  <a class="btn btn-petit" href="#carte-accueil"><span>Réserver<span class="si-large">&nbsp;mon socle</span></span></a>
+</header>
+
+<main id="haut">
+
+<!-- ====================================================================== Accueil -->
+<section class="accueil" aria-labelledby="titre-accueil">
+  <div class="accueil-photo">
+    <div class="accueil-cadre">
+      <img src="images/hero-jour.webp" srcset="images/hero-jour-1280.webp 1280w, images/hero-jour-1920.webp 1920w, images/hero-jour.webp 2560w" sizes="(min-width: 1240px) 100vw, (min-width: 1000px) 117vw, (min-width: 760px) 119vw, 175vw" width="2560" height="1360" fetchpriority="high" alt="Un terrarium de gecko léopard posé sur le socle chauffant. Sous la vitre, une barre orange éclaire le côté chaud et une barre bleue le côté frais.">
+      <p class="repere repere-chaud"><span class="repere-point"></span>32&nbsp;°C <span class="repere-nom">point chaud</span></p>
+      <p class="repere repere-frais"><span class="repere-point"></span>26&nbsp;°C <span class="repere-nom">zone fraîche</span></p>
+    </div>
+    <p class="mention">Rendu 3D</p>
+  </div>
+  <div class="accueil-contenu">
+    <h1 id="titre-accueil">Chaud ici. Frais là. Et&nbsp;toi, tranquille.</h1>
+    <div class="accueil-colonne">
+      <p class="chapeau">Le socle chauffant connecté qui tient les deux températures de ton terrarium, jour et nuit, et se coupe seul au moindre doute.</p>
+
+      <div class="reservation" id="carte-accueil" data-reservation>
+        <p class="reservation-compteur" data-exemple><span><span data-r="reserves">37</span> réservés sur <span data-r="serie">100</span></span> <span class="jauge" aria-hidden="true"><span class="jauge-plein" data-r="jauge"></span></span></p>
+        <p class="reservation-titre">Réserve le tien, sans rien payer.</p>
+        <!-- Prix de lancement : quand il est fixé, ajouter ici
+             <p class="reservation-prix">… € au lancement, au lieu de … €</p> -->
+        <form class="reservation-form" data-form="reservation" novalidate>
+          <label for="mel-accueil">Ton e-mail</label>
+          <input class="champ" id="mel-accueil" name="email" type="email" required autocomplete="email" inputmode="email" placeholder="toi@exemple.fr" aria-describedby="note-accueil">
+          <p class="piege" aria-hidden="true"><label>Ne remplis pas ce champ <input name="site" type="text" tabindex="-1" autocomplete="off"></label></p>
+          <button class="btn" type="submit">Réserver mon socle <svg class="ico" aria-hidden="true"><use href="#i-fleche"/></svg></button>
+          <p class="reservation-erreur" role="alert" hidden></p>
+        </form>
+        <p class="reservation-fait" role="status" hidden><svg class="ico" aria-hidden="true"><use href="#i-coche"/></svg><span><span class="reservation-fait-titre">C’est noté, ta place est gardée.</span> On t’écrit à l’ouverture des commandes.</span></p>
+        <p class="sans-script">Pour réserver, écris-nous&nbsp;: <a href="mailto:contact@exotic-world.fr">contact@exotic-world.fr</a></p>
+        <p class="reservation-note" id="note-accueil">Aucun paiement maintenant. À l’ouverture des commandes, tu confirmes ou tu laisses ta place.</p>
+      </div>
+
+    </div>
+  </div>
+</section>
+
+<!-- Les sections entre l'accueil et le dernier appel. Le fil (grand écran) et la barre
+     (téléphone) y collent : ils n'apparaissent qu'une fois l'accueil passé, et s'effacent
+     avant le dernier appel. L'un et l'autre ont leur propre formulaire. -->
+<div class="suite">
+
+<nav class="fil" aria-label="Dans cette page">
+  <a class="marque" href="#haut"><svg class="marque-signe" aria-hidden="true"><use href="#i-signe"/></svg>Exotic World</a>
+  <ul>
+    <li><a href="#socle">Le socle</a></li>
+    <li><a href="#nuit">La nuit</a></li>
+    <li><a href="#animal">Ton animal</a></li>
+    <li><a href="#questions">Questions</a></li>
+  </ul>
+  <a class="btn btn-petit" href="#reserver">Réserver mon socle</a>
+</nav>
+
+<!-- ====================================================================== Le socle -->
+<section class="section" id="socle" aria-labelledby="titre-socle">
+  <div class="largeur tete">
+    <h2 id="titre-socle">Un tapis chauffant ne sait&nbsp;pas quelle température il fait.</h2>
+    <p class="chapeau">Le socle, si. Il mesure chaque zone, dose la chaleur et s’arrête quand il le faut.</p>
+  </div>
+  <figure class="photo photo-large">
+    <img src="images/facade.webp" srcset="images/facade-900.webp 900w, images/facade.webp 1800w" sizes="100vw" width="1800" height="1200" loading="lazy" decoding="async" alt="La façade du socle, de près&nbsp;: un petit écran affiche les deux températures, entre la barre orange du point chaud et la barre bleue de la zone fraîche.">
+    <figcaption class="mention">Rendu 3D</figcaption>
+  </figure>
+  <div class="largeur">
+    <ol class="trois">
+      <li>
+        <h3>Il mesure</h3>
+        <p>Une sonde dans chaque zone, lue en permanence. Les deux températures s’affichent sur le socle et sur ton téléphone.</p>
+      </li>
+      <li>
+        <h3>Il dose</h3>
+        <p>Chaque zone reçoit juste ce qu’il lui faut de chaleur pour rester à ±0,5&nbsp;°C de la température demandée, 95&nbsp;% du temps.</p>
+      </li>
+      <li>
+        <h3>Il coupe</h3>
+        <p>À 40&nbsp;°C, ou si une sonde se débranche, la zone s’arrête seule. En dernier recours, un thermostat mécanique coupe la chauffe.</p>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<!-- ====================================================================== La nuit -->
+<section class="nuit" id="nuit" aria-labelledby="titre-nuit">
+  <div class="nuit-photo">
+    <img src="images/hero-nuit.webp" srcset="images/hero-nuit-1280.webp 1280w, images/hero-nuit-1920.webp 1920w, images/hero-nuit.webp 2560w" sizes="(min-width: 760px) 106vw, 141vw" width="2560" height="1360" loading="lazy" decoding="async" alt="Le même terrarium, la nuit&nbsp;: la pièce est sombre, seules les deux barres du socle luisent doucement.">
+    <p class="mention">Rendu 3D</p>
+  </div>
+  <div class="nuit-texte">
+    <h2 id="titre-nuit">La nuit, il baisse la lumière. Pas la garde.</h2>
+    <p class="chapeau">Le soir, la chaleur descend en douceur, comme au coucher du soleil, et l’écran s’atténue. S’il se passe quoi que ce soit, tu reçois une alerte sur ton téléphone.</p>
+    <figure class="alerte">
+      <svg class="alerte-signe" aria-hidden="true"><use href="#i-signe"/></svg>
+      <div>
+        <p class="alerte-tete"><span>Exotic World</span> <span>02:27</span></p>
+        <p>Coupure de courant de 14&nbsp;min. Le chauffage a repris, les deux zones remontent.</p>
+      </div>
+      <figcaption class="lecteur">Exemple d’alerte reçue sur le téléphone.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- ====================================================================== Ton animal -->
+<section class="section" id="animal" aria-labelledby="titre-animal">
+  <div class="largeur tete">
+    <h2 id="titre-animal">Réglé pour ton animal dès le premier jour.</h2>
+    <p class="chapeau">Choisis ton reptile&nbsp;: le socle propose ses températures de jour et de nuit. Tu peux tout ajuster ensuite.</p>
+  </div>
+  <div class="largeur especes" data-especes>
+    <div class="onglets" role="tablist" aria-label="Ton animal">
+      <button class="onglet" type="button" role="tab" id="onglet-gecko-leopard" aria-controls="espece-gecko-leopard" aria-selected="true" data-action="espece" data-espece="gecko-leopard">Gecko léopard</button>
+      <button class="onglet" type="button" role="tab" id="onglet-python-royal" aria-controls="espece-python-royal" aria-selected="false" tabindex="-1" data-action="espece" data-espece="python-royal">Python royal</button>
+      <button class="onglet" type="button" role="tab" id="onglet-pogona" aria-controls="espece-pogona" aria-selected="false" tabindex="-1" data-action="espece" data-espece="pogona">Pogona</button>
+      <button class="onglet" type="button" role="tab" id="onglet-serpent-bles" aria-controls="espece-serpent-bles" aria-selected="false" tabindex="-1" data-action="espece" data-espece="serpent-bles">Serpent des blés</button>
+      <button class="onglet" type="button" role="tab" id="onglet-gecko-crete" aria-controls="espece-gecko-crete" aria-selected="false" tabindex="-1" data-action="espece" data-espece="gecko-crete">Gecko à crête</button>
+    </div>
+
+    <div class="espece" role="tabpanel" id="espece-gecko-leopard" aria-labelledby="onglet-gecko-leopard" tabindex="0">
+      <img src="images/gecko-leopard.webp" width="1038" height="706" loading="lazy" decoding="async" alt="Le terrarium d’un gecko léopard posé sur le socle&nbsp;: désert clair, dalle d’ardoise et cachette.">
+      <div class="espece-texte">
+        <h3 class="espece-nom">Gecko léopard</h3>
+        <dl class="temperatures">
+          <div class="temperature temperature-chaud"><dt>Point chaud</dt><dd>32&nbsp;°C</dd></div>
+          <div class="temperature temperature-frais"><dt>Zone fraîche</dt><dd>26&nbsp;°C</dd></div>
+        </dl>
+        <p class="espece-nuit">La nuit&nbsp;: 26&nbsp;°C et 22&nbsp;°C.</p>
+        <p>Une dalle d’ardoise chauffée par en dessous pour lézarder au chaud, puis une cachette au frais.</p>
+      </div>
+    </div>
+
+    <div class="espece" role="tabpanel" id="espece-python-royal" aria-labelledby="onglet-python-royal" tabindex="0" hidden>
+      <img src="images/python-royal.webp" width="1038" height="706" loading="lazy" decoding="async" alt="Le terrarium d’un python royal posé sur le socle&nbsp;: décor tropical, branches et cachette.">
+      <div class="espece-texte">
+        <h3 class="espece-nom">Python royal</h3>
+        <dl class="temperatures">
+          <div class="temperature temperature-chaud"><dt>Point chaud</dt><dd>32&nbsp;°C</dd></div>
+          <div class="temperature temperature-frais"><dt>Zone fraîche</dt><dd>27&nbsp;°C</dd></div>
+        </dl>
+        <p class="espece-nuit">La nuit&nbsp;: 26&nbsp;°C et 23&nbsp;°C.</p>
+        <p>Une chaleur douce et stable sous le ventre, et une zone fraîche qui ne descend jamais trop.</p>
+      </div>
+    </div>
+
+    <div class="espece" role="tabpanel" id="espece-pogona" aria-labelledby="onglet-pogona" tabindex="0" hidden>
+      <img src="images/pogona.webp" width="1038" height="706" loading="lazy" decoding="async" alt="Le terrarium d’un pogona posé sur le socle&nbsp;: décor de roche rouge et de sable.">
+      <div class="espece-texte">
+        <h3 class="espece-nom">Pogona</h3>
+        <dl class="temperatures">
+          <div class="temperature temperature-chaud"><dt>Point chaud</dt><dd>36&nbsp;°C</dd></div>
+          <div class="temperature temperature-frais"><dt>Zone fraîche</dt><dd>27&nbsp;°C</dd></div>
+        </dl>
+        <p class="espece-nuit">La nuit&nbsp;: 22&nbsp;°C et 20&nbsp;°C.</p>
+        <p>Un point chaud franc le jour, une vraie fraîcheur la nuit, et toujours de la marge sous la coupure à 40&nbsp;°C.</p>
+      </div>
+    </div>
+
+    <div class="espece" role="tabpanel" id="espece-serpent-bles" aria-labelledby="onglet-serpent-bles" tabindex="0" hidden>
+      <img src="images/serpent-bles.webp" width="1038" height="706" loading="lazy" decoding="async" alt="Le terrarium d’un serpent des blés posé sur le socle&nbsp;: sous-bois, branches et cachette.">
+      <div class="espece-texte">
+        <h3 class="espece-nom">Serpent des blés</h3>
+        <dl class="temperatures">
+          <div class="temperature temperature-chaud"><dt>Point chaud</dt><dd>29&nbsp;°C</dd></div>
+          <div class="temperature temperature-frais"><dt>Zone fraîche</dt><dd>24&nbsp;°C</dd></div>
+        </dl>
+        <p class="espece-nuit">La nuit&nbsp;: 20&nbsp;°C et 18&nbsp;°C.</p>
+        <p>Un climat tempéré, sans excès, avec des nuits nettement plus fraîches.</p>
+      </div>
+    </div>
+
+    <div class="espece" role="tabpanel" id="espece-gecko-crete" aria-labelledby="onglet-gecko-crete" tabindex="0" hidden>
+      <img src="images/gecko-crete.webp" width="1038" height="706" loading="lazy" decoding="async" alt="Le terrarium d’un gecko à crête posé sur le socle&nbsp;: jungle humide, bambous et mousse.">
+      <div class="espece-texte">
+        <h3 class="espece-nom">Gecko à crête</h3>
+        <dl class="temperatures">
+          <div class="temperature temperature-chaud"><dt>Point chaud</dt><dd>26&nbsp;°C</dd></div>
+          <div class="temperature temperature-frais"><dt>Zone fraîche</dt><dd>22&nbsp;°C</dd></div>
+        </dl>
+        <p class="espece-nuit">La nuit&nbsp;: 20&nbsp;°C et 18&nbsp;°C.</p>
+        <p>Lui craint la chaleur forte&nbsp;: le socle sait aussi chauffer très peu, et s’arrêter tôt.</p>
+      </div>
+    </div>
+
+    <p class="mention mention-ligne">Rendus 3D. Les températures sont des points de départ, à ajuster selon ton animal.</p>
+  </div>
+</section>
+
+<!-- ====================================================================== Réserver -->
+<section class="section section-creux" id="reserver" aria-labelledby="titre-reserver">
+  <div class="largeur deux">
+    <div class="tete">
+      <h2 id="titre-reserver">100 socles pour la première série.</h2>
+      <p class="chapeau">On assemble chaque socle nous-mêmes et on le fait tourner 24&nbsp;h avant de l’emballer. Réserver ne t’engage à rien.</p>
+      <ol class="etapes">
+        <li>
+          <h3>Tu réserves avec ton e-mail</h3>
+          <p>Zéro euro, zéro carte bancaire.</p>
+        </li>
+        <li>
+          <h3>On t’écrit à l’ouverture des commandes</h3>
+          <p>Tu confirmes ta commande, ou tu laisses ta place.</p>
+        </li>
+        <li>
+          <h3>Tu le reçois monté et testé</h3>
+          <p>Tu scannes son étiquette, tu le glisses sous le terrarium, c’est réglé.</p>
+        </li>
+      </ol>
+    </div>
+
+    <div class="reservation" id="carte-serie" data-reservation>
+      <p class="reservation-compteur" data-exemple><span><span data-r="reserves">37</span> réservés sur <span data-r="serie">100</span></span> <span class="jauge" aria-hidden="true"><span class="jauge-plein" data-r="jauge"></span></span></p>
+      <p class="reservation-titre">Réserve le tien, sans rien payer.</p>
+      <form class="reservation-form" data-form="reservation" novalidate>
+        <label for="mel-serie">Ton e-mail</label>
+        <input class="champ" id="mel-serie" name="email" type="email" required autocomplete="email" inputmode="email" placeholder="toi@exemple.fr" aria-describedby="note-serie">
+        <p class="piege" aria-hidden="true"><label>Ne remplis pas ce champ <input name="site" type="text" tabindex="-1" autocomplete="off"></label></p>
+        <button class="btn" type="submit">Réserver mon socle <svg class="ico" aria-hidden="true"><use href="#i-fleche"/></svg></button>
+        <p class="reservation-erreur" role="alert" hidden></p>
+      </form>
+      <p class="reservation-fait" role="status" hidden><svg class="ico" aria-hidden="true"><use href="#i-coche"/></svg><span><span class="reservation-fait-titre">C’est noté, ta place est gardée.</span> On t’écrit à l’ouverture des commandes.</span></p>
+      <p class="sans-script">Pour réserver, écris-nous&nbsp;: <a href="mailto:contact@exotic-world.fr">contact@exotic-world.fr</a></p>
+      <p class="reservation-note" id="note-serie">Aucun paiement maintenant. À l’ouverture des commandes, tu confirmes ou tu laisses ta place.</p>
+    </div>
+  </div>
+
+  <div class="largeur deux carton">
+    <figure class="photo">
+      <img src="images/socle.webp" width="2000" height="1250" loading="lazy" decoding="async" alt="Le socle seul, posé sur une table&nbsp;: deux plaques chauffantes côte à côte, la barre orange et la barre bleue en façade.">
+      <figcaption class="mention">Rendu 3D, l’aspect final peut différer</figcaption>
+    </figure>
+    <div>
+      <h3 class="titre-moyen">Dans le carton</h3>
+      <ul class="liste">
+        <li>Le socle, monté et testé</li>
+        <li>Deux sondes de température</li>
+        <li>L’alimentation 12&nbsp;V</li>
+        <li>Le guide de pose</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ====================================================================== Questions -->
+<section class="section" id="questions" aria-labelledby="titre-questions">
+  <div class="largeur deux deux-haut">
+    <div class="tete">
+      <h2 id="titre-questions">Les questions qu’on&nbsp;nous&nbsp;pose.</h2>
+      <p class="chapeau">Une autre question&#8239;? C’est nous qui montons les socles, et nous qui te répondons&nbsp;: <a href="mailto:contact@exotic-world.fr">contact@exotic-world.fr</a></p>
+    </div>
+    <div class="questions">
+      <details open>
+        <summary>Est-ce que je paie quelque chose maintenant&#8239;?</summary>
+        <p>Non. Tu réserves ta place avec ton e-mail, c’est tout. Tu ne règles qu’à l’ouverture des commandes, et seulement si tu confirmes.</p>
+      </details>
+      <details>
+        <summary>Et si je change d’avis&#8239;?</summary>
+        <p>Tu peux retirer ta réservation à tout moment, d’un clic dans nos e-mails ou en nous écrivant. Et après l’achat, tu as 14&nbsp;jours pour changer d’avis.</p>
+      </details>
+      <details>
+        <summary>Quand est-ce que je le reçois&#8239;?</summary>
+        <p>On annonce la date de livraison à l’ouverture des commandes&nbsp;: tu la connais avant de payer.</p>
+      </details>
+      <details>
+        <summary>Est-ce qu’il va sous mon terrarium&#8239;?</summary>
+        <p>La Série 01 est prévue pour les terrariums de 90&nbsp;×&nbsp;45&nbsp;cm. Tu as une autre taille&#8239;? Écris-nous, on te dit si ça convient.</p>
+      </details>
+      <details>
+        <summary>Faut-il un thermostat en plus&#8239;?</summary>
+        <p>Non. Le socle mesure et règle lui-même la température de chaque zone&nbsp;: tu n’as pas de thermostat à acheter, ni rien à brancher dessus.</p>
+      </details>
+      <details>
+        <summary>Et si mon Wi-Fi tombe&#8239;?</summary>
+        <p>Le socle continue de chauffer comme prévu&nbsp;: tes réglages sont gardés dans le socle, pas dans le téléphone.</p>
+      </details>
+      <!-- « Y a-t-il un abonnement ? » : à ajouter quand la décision est prise. -->
+    </div>
+  </div>
+</section>
+
+<!-- Téléphone : le bouton reste sous le pouce pendant la lecture. -->
+<div class="barre">
+  <p>0&nbsp;€ aujourd’hui</p>
+  <a class="btn" href="#carte-serie">Réserver mon socle</a>
+</div>
+
+</div><!-- .suite -->
+
+<!-- ====================================================================== Dernier appel -->
+<section class="fin" aria-labelledby="titre-fin">
+  <img class="fin-photo" src="images/gecko.webp" width="1600" height="1067" loading="lazy" decoding="async" alt="Un gecko léopard allongé sur sa dalle d’ardoise, chauffée par le socle.">
+  <p class="mention">Rendu 3D</p>
+  <div class="largeur">
+    <div class="reservation" data-reservation>
+      <h2 class="reservation-titre reservation-titre-grand" id="titre-fin">Lui au chaud. Toi tranquille.</h2>
+      <form class="reservation-form" data-form="reservation" novalidate>
+        <label for="mel-fin">Ton e-mail</label>
+        <input class="champ" id="mel-fin" name="email" type="email" required autocomplete="email" inputmode="email" placeholder="toi@exemple.fr" aria-describedby="note-fin">
+        <p class="piege" aria-hidden="true"><label>Ne remplis pas ce champ <input name="site" type="text" tabindex="-1" autocomplete="off"></label></p>
+        <button class="btn" type="submit">Réserver mon socle <svg class="ico" aria-hidden="true"><use href="#i-fleche"/></svg></button>
+        <p class="reservation-erreur" role="alert" hidden></p>
+      </form>
+      <p class="reservation-fait" role="status" hidden><svg class="ico" aria-hidden="true"><use href="#i-coche"/></svg><span><span class="reservation-fait-titre">C’est noté, ta place est gardée.</span> On t’écrit à l’ouverture des commandes.</span></p>
+      <p class="sans-script">Pour réserver, écris-nous&nbsp;: <a href="mailto:contact@exotic-world.fr">contact@exotic-world.fr</a></p>
+      <p class="reservation-note" id="note-fin">Zéro euro aujourd’hui. Tu confirmes ou tu laisses ta place à l’ouverture des commandes.</p>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="pied">
+  <div class="largeur">
+    <div class="pied-haut">
+      <a class="marque" href="#haut"><svg class="marque-signe" aria-hidden="true"><use href="#i-signe"/></svg>Exotic World</a>
+      <ul>
+        <li><a href="mailto:contact@exotic-world.fr">contact@exotic-world.fr</a></li>
+        <li><a href="https://app.exotic-world.fr/mentions-legales.html">Mentions légales</a></li>
+        <li><a href="https://app.exotic-world.fr/confidentialite.html">Confidentialité</a></li>
+      </ul>
+    </div>
+    <p class="pied-note">Les images de cette page sont des rendus 3D&nbsp;: l’aspect du socle final peut différer. Les températures proposées par animal sont des points de départ, à ajuster selon ton animal. ©&nbsp;2026 Exotic World.</p>
+    <!-- Affichée par site.js tant que la balise exotic-reservation est vide. -->
+    <p class="demonstration" data-r="demonstration" hidden>Démonstration&nbsp;: le formulaire n’envoie rien, le compteur est un exemple.</p>
+  </div>
+</footer>
+
+</body>
+</html>

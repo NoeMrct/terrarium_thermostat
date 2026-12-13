@@ -19,18 +19,20 @@ socle, c'est fini.
 | `exotic-world.ino` (racine) et `src/` | firmware du socle : le croquis, `partitions.csv` et `build_opt.h` (options de compilation, décision `0014`) à la racine, tous les modules dans `src/` (seul sous-dossier qu'Arduino compile) ; le dossier du dépôt se nomme `exotic-world`, comme le croquis (exigence d'Arduino) | C++ Arduino (ESP32) |
 | `sim/` | bancs d'essai du firmware sur PC (`make -C sim test`) | C++ |
 | `app/` | application (`index.html`, `app.js`), atelier (`atelier.*`), pages légales, aide | JS sans framework, CSS |
+| `site/` | site de marque : la page de réservation du socle, écrite à la main, construite vers `site/public/` par `outils/construire-site.js` (décision `0016`) | HTML, CSS, JS sans framework |
 | `serveur/` | serveur « Terrariums » : broker MQTT, comptes, historique, push, console, support, atelier | Node ≥ 20 |
 | `outils/` | générateurs, socle simulé, tests de bout en bout, publication | Node |
 | `docs/` | manuels, sécurité, conformité, **décisions** (`docs/decisions/`), **guidelines** | Markdown |
 
 Adresses : `app.exotic-world.fr` (application et atelier), `api.exotic-world.fr`
-(serveur). Le futur site de marque : voir `docs/guidelines/site-marque.md`.
+(serveur). Le site de marque (`exotic-world.fr`, pas encore en ligne) : `site/LISEZMOI.md`
+et `docs/guidelines/site-marque.md`.
 
 ## Commandes
 
 ```
 make -C sim test                    # firmware : bancs C++ (secondes)
-cd outils && npm ci && npm test     # démo, page embarquée, aide, budget, lint, types
+cd outils && npm ci && npm test     # démo, page embarquée, aide, budget, site de marque, lint, types
 cd serveur && npm ci && npm test    # serveur (node --test)
 cd outils && npm run hooks          # hook de pré-commit (lint, types, générateurs)
 ```
@@ -60,7 +62,9 @@ branches de `app/*.js`, `serveur/console/console.js` et `serveur/lib/**`.
    qui relit aussi une image de chaque version ; `stockage.cpp` relit une image
    plus courte champ par champ (`offsetof`).
 6. **Un fichier généré se régénère, il ne se retouche pas** : `app/demo.html`,
-   `app/aide*.html`, `src/page_web_gz.h`, `app/icones/`.
+   `app/aide*.html`, `src/page_web_gz.h`, `app/icones/` ; pour le site,
+   `site/public/` (jamais versionné) et les images dérivées de `site/images/`
+   (`npm run site:images`).
 7. **Tout HTML passe par `html()` / `peindre()`** (Trusted Types, CSP stricte) ;
    tout ce qui vient du socle, du serveur ou de l'utilisateur passe par `esc()` /
    `attr()`. Dans l'atelier et la console : `h()` / `s()`, jamais `innerHTML`.
@@ -139,7 +143,7 @@ branches de `app/*.js`, `serveur/console/console.js` et `serveur/lib/**`.
 | Firmware : modules, mémoire, protocole, tests | `docs/guidelines/firmware.md` |
 | Serveur : classes, données, API, tests | `docs/guidelines/serveur.md` |
 | Marque Exotic World : nom, voix, visuel | `docs/guidelines/marque.md` |
-| Site de marque (landing + pages produit) | `docs/guidelines/site-marque.md` |
+| Site de marque (landing + pages produit) | `docs/guidelines/site-marque.md`, `site/LISEZMOI.md` |
 | Contribuer, publier | `CONTRIBUTING.md`, `docs/publication.md` |
 | Protocole | `PROTOCOLE.md`, `protocole.schema.json` |
 | Sécurité, conformité | `SECURITY.md`, `docs/securite.md`, `docs/conformite.md` |

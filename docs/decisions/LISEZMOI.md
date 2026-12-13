@@ -22,3 +22,4 @@ page qui remplace l'ancienne.
 | [0013](0013-firmware-dans-src.md) | Le firmware rangé dans `src/` : seuls le croquis et `partitions.csv` restent à la racine |
 | [0014](0014-image-plus-legere.md) | Une image plus légère de 107 Ko : sans exceptions C++ (`build_opt.h`), sans ArduinoOTA dans une image signée |
 | [0015](0015-design-vivant.md) | Le design « Vivant » : le terrarium en photo par animal, quatre onglets, des feuilles qui ramènent d'où l'on vient |
+| [0016](0016-site-de-marque.md) | Le site de marque commence par une page de réservation : une action, une page écrite à la main, démonstration tant que le formulaire n'est pas branché |

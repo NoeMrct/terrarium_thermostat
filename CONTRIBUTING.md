@@ -4,7 +4,7 @@
 
 ```
 make -C sim test                 # bancs C++, sans Arduino, en quelques secondes
-cd outils && npm ci && npm test  # démonstration, page embarquée, aide, lint, types, poids
+cd outils && npm ci && npm test  # démonstration, page embarquée, aide, site de marque, lint, types, poids
 npm run hooks                    # hook de pré-commit : rejoue lint, types et générateurs
 ```
 
@@ -21,8 +21,10 @@ Le résumé de toutes les conventions (et de ce que Claude doit respecter) est d
   (`construire-demo.js`), `app/aide.html` et `app/aide.en.html`
   (`construire-aide.js`, depuis `docs/manuel.md` et `docs/manuel.en.md` — les
   deux manuels gardent la même structure de sections), `src/page_web_gz.h`
-  (`compresser-page.js`), `app/icones/` (`generer-icones.js`). La CI vérifie
-  qu'ils sont à jour.
+  (`compresser-page.js`), `app/icones/` (`generer-icones.js`), les icônes PNG et
+  l'aperçu de partage de `site/images/` (`generer-images-site.js`). La CI vérifie
+  que les premiers sont à jour ; `site/public/` (`construire-site.js`) n'est
+  jamais versionné.
 - **Les structures persistées ne grandissent que par la fin** (`src/reglages.h` :
   `ReglagesReseau`, `ReglagesGlobaux`…) : une mémoire écrite par l'ancienne
   version doit rester lisible. Les décalages sont figés par `static_assert`, et
