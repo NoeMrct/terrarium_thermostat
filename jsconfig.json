@@ -22,6 +22,7 @@
     "app/mqtt.js",
     "app/sw.js",
     "app/service.js",
+    "site/site.js",
     "serveur/console/console.js"
   ]
 }

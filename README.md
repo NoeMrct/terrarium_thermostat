@@ -1090,6 +1090,7 @@ firmware, dans `src/`, le seul sous-dossier qu'Arduino compile avec le croquis.
 | `app/aide.html`, `app/aide.en.html` | Le guide de l'utilisateur en français et en anglais, servi par l'application — **fichiers générés** depuis `docs/guide.md` et `docs/guide.en.md`, voir `outils/construire-aide.js` (la notice technique `docs/manuel.md` n'est pas servie) |
 | `app/installateur/` | Fenêtre d'installation du firmware ouverte par l'atelier (ESP Web Tools, copie vérifiée par somme) |
 | `app/mentions-legales.html`, `app/confidentialite.html` (+ `.en.html`), `app/404.html` | Pages du site |
+| `site/` | Site de marque : la page de réservation du socle, pas encore en ligne (`site/LISEZMOI.md`) ; `site/public/` est **généré**, voir `outils/construire-site.js` |
 | `serveur/` | Serveur auto-hébergé facultatif : broker MQTT avec comptes et droits par socle, historique, notifications push, administration (`serveur/README.md`) |
 | `INSTALLATION.md` | Guide d'installation, des trois niveaux à la mise en service |
 | `outils/` | Socle simulé, tests (protocole et schéma, client MQTT, application dans jsdom et dans Chromium/WebKit/Firefox, interface web, démonstration, accessibilité, régression visuelle, charge, serveur, QR, matériel par port série), lint et types, couverture, compression de la page, aide et PDF, icônes, captures, étiquette QR, provisionnement, signature du firmware, préparation de la publication, contrôle des en-têtes Netlify |

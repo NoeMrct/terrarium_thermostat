@@ -1,10 +1,12 @@
-# Guidelines — site de marque Exotic World (à venir)
+# Guidelines — site de marque Exotic World
 
-Statut : **proposition**, rien n'est encore construit. Ce document fixe le cadre
-pour que le site (une page d'accueil et une page par produit) naisse avec les
-mêmes exigences que l'application. Les choix marqués *à décider* se tranchent
-dans une décision `docs/decisions/NNNN-site-de-marque.md` avant la première
-ligne de code.
+Statut : **cadre du site complet** (une page d'accueil et une page par produit),
+pour qu'il naisse avec les mêmes exigences que l'application. Une première page
+existe, pas encore en ligne : la page de réservation du socle (`site/`,
+décision `docs/decisions/0016-site-de-marque.md`). Elle suit ce cadre pour ses
+règles (§5 à §9) ; l'architecture à gabarits et à fiches (§2 à §4) viendra avec
+la deuxième page. Les choix marqués *à décider* encore ouverts sont listés à la
+fin de cette décision.
 
 ## 1. Ce que le site doit faire
 
@@ -12,8 +14,9 @@ ligne de code.
 2. **Présenter chaque produit** sur sa page (`/produits/<slug>/`) : à quoi il
    sert, ce qu'il garantit, ce qui est dans la boîte, caractéristiques,
    questions fréquentes, comment l'obtenir.
-3. **Mener à l'action** : contact, précommande ou achat (*à décider*), et
-   « Ouvrir l'application » pour qui a déjà un socle.
+3. **Mener à l'action** : contact, précommande ou achat, et « Ouvrir
+   l'application » pour qui a déjà un socle. Tant que le socle n'a ni prix ni
+   date, l'action est la réservation par e-mail, sans paiement (décision `0016`).
 4. Héberger ce qui est public et durable : mentions légales, confidentialité,
    conditions de vente, `/.well-known/security.txt`.
 

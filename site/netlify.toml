@@ -1,0 +1,48 @@
+# Netlify — le site de marque, un second site sur le même dépôt.
+#
+# À régler une fois dans l'interface de Netlify, à la création du site : le
+# dossier de base (« Base directory ») est site. Netlify lit alors ce fichier
+# plutôt que le netlify.toml de la racine, qui publie l'application : sans
+# lui, le second site publierait app/ une deuxième fois.
+#
+# Le site n'est pas encore en ligne (docs/decisions/0016-site-de-marque.md dit
+# ce qui manque). Ce fichier fixe d'avance ce qui devra l'être ce jour-là.
+[build]
+  # Relatif au dossier de base : site/public, que la commande écrit.
+  publish = "public"
+  # Aucune dépendance à installer. En production (CONTEXT=production), la
+  # construction échoue tant que la variable EXOTIC_RESERVATION manque ou que
+  # le compteur est un exemple : la page ne part pas en ligne en démonstration.
+  # Les aperçus de branche et de pull request, eux, sont des démonstrations,
+  # marquées « noindex ».
+  command = "node ../outils/construire-site.js"
+
+# En-têtes de sécurité, comme pour l'application. La page n'a ni style ni
+# script en ligne : elle tient sous default-src 'self' (le bloc de données
+# structurées n'est pas un script, le navigateur ne l'exécute pas).
+# connect-src cite le serveur Exotic World : c'est lui qui recevra les
+# réservations (docs/guidelines/site-marque.md §9) ; outils/construire-site.js
+# refuse en production une adresse que cette ligne ne permet pas.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Content-Security-Policy = "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self' https://api.exotic-world.fr; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=(), payment=()"
+    X-Frame-Options = "DENY"
+    # HTTPS pour toujours, un an. Sans includeSubDomains : posé sur la racine
+    # du domaine, il vaudrait pour tous les sous-domaines, présents et à venir.
+    Strict-Transport-Security = "max-age=31536000"
+
+# Les photos et les polices ne changent qu'avec un nouveau nom de fichier :
+# cache d'une semaine.
+[[headers]]
+  for = "/images/*"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"
+
+[[headers]]
+  for = "/polices/*"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"

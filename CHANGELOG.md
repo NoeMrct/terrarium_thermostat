@@ -7,9 +7,19 @@ affiche le commit dont elle est issue.
 
 ## [Non publié]
 
-Application seulement : ni le firmware ni le protocole ne changent.
+Application et site de marque : ni le firmware ni le protocole ne changent.
 
 ### Ajouté
+- **Site de marque, la page de réservation du socle** (`site/`, décision `0016`) : une page qui
+  présente le socle et demande un e-mail pour réserver une place dans la première série, sans
+  paiement. Mêmes couleurs et mêmes polices que l'application, aucune ressource tierce, ni
+  cookie ni mesure d'audience ; elle se lit sans script. **Elle n'est pas en ligne** : tant que
+  le formulaire n'est pas branché, c'est une démonstration qui n'envoie rien, le dit en pied de
+  page et porte `noindex` ; `outils/construire-site.js` refuse de la construire pour la
+  production sans adresse de réservation ou avec le compteur d'exemple. Référencement : titre et
+  description, adresse canonique, aperçu de partage, données structurées (organisation, site,
+  page, questions ; le produit quand il aura un prix), `robots.txt` et `sitemap.xml`. `npm test` la vérifie
+  (`test-site.js`) ; `test-site-navigateur.js` l'ouvre dans Chromium et y passe axe-core.
 - **Application, un terrarium par animal** : dans **Réglages**, la rubrique **Nom et animal**
   demande qui vit dans le terrarium — gecko léopard, python royal, pogona, gecko à crête, serpent
   des blés, ou un autre animal. La photo du terrarium devient celle de son milieu, et

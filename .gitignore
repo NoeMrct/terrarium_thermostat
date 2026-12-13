@@ -61,6 +61,9 @@ app/version.json
 app/firmware/
 app/*.map
 
+# Site de marque construit par outils/construire-site.js (site/ → site/public/)
+site/public/
+
 # Clés de signature du firmware : jamais dans le dépôt
 *.pem
 cles/

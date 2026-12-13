@@ -18,12 +18,15 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '
                 '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.txt': 'text/plain; charset=utf-8' };
 
 // Le fichier de app/ qui correspond à une URL, ou null s'il sort du dossier.
-function fichierDe(url) {
+// `racine` : un autre dossier à servir sous la même garde (le site de marque
+// construit, pour test-site-navigateur.js).
+function fichierDe(url, racine = APP) {
+  const base = path.resolve(racine);
   let chemin;
   try { chemin = decodeURIComponent(String(url || '/').split('?')[0]); } catch (e) { return null; }
   if (chemin.endsWith('/')) chemin += 'index.html';
-  const f = path.resolve(APP, '.' + path.posix.normalize('/' + chemin));
-  return f === APP || f.startsWith(APP + path.sep) ? f : null;
+  const f = path.resolve(base, '.' + path.posix.normalize('/' + chemin));
+  return f === base || f.startsWith(base + path.sep) ? f : null;
 }
 
 // Démarre le serveur ; `port` 0 (défaut) en choisit un libre, `versionTest`
@@ -44,4 +47,4 @@ function servirApp({ port = 0, versionTest = null } = {}) {
   }).listen(port);
 }
 
-module.exports = { servirApp, fichierDe, APP };
+module.exports = { servirApp, fichierDe, APP, TYPES };

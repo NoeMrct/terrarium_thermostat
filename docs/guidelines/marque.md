@@ -88,6 +88,10 @@ le dossier soit complet.
   l'identifiant technique (`terrarium.*`, sujets `terrarium/…`) ne change pas.
 - Nom commercial du produit (« Socle chauffant connecté », gamme, modèles) :
   à fixer avant les pages produit du site.
+- Signe de la marque : la page de réservation (`site/`) accompagne « Exotic
+  World » de deux barres, orange et bleue, qui font aussi son icône et son
+  aperçu de partage. C'est une proposition : à adopter (il rejoindrait alors
+  `marque/`) ou à remplacer par l'icône de l'application.
 - Aspect du socle dans les rendus du terrarium (vert foncé, écran en façade,
   deux barres lumineuses) : c'est une proposition, à aligner sur le produit
   réel avant de réutiliser ces images sur le site ou un emballage.

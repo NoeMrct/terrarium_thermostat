@@ -15,7 +15,7 @@ qu'au socle simulé et aux tests : l'application, elle, a son propre client
 
 | Raccourci | Effet |
 |---|---|
-| `npm test` | Démonstration, interface web embarquée, page compressée et aide à jour, budget de poids, intégrité de l'installateur, lint (ESLint), types (`tsc --checkJs`) — sans broker |
+| `npm test` | Démonstration, interface web embarquée, page compressée et aide à jour, budget de poids, intégrité de l'installateur, site de marque, lint (ESLint), types (`tsc --checkJs`) — sans broker |
 | `npm run socle` | Lance un socle simulé |
 | `npm run test:protocole` | Toutes les actions de `PROTOCOLE.md`, et la conformité de chaque message à `protocole.schema.json` |
 | `npm run test:mqtt` | Le client MQTT de l'application, face à un vrai broker (QoS 1 et réémission compris) |
@@ -35,6 +35,11 @@ qu'au socle simulé et aux tests : l'application, elle, a son propre client
 | `npm run couverture` | Bilan c8 de ce que les bancs ont relevé dans `couverture-v8/` : 100 % exigés des lignes, fonctions et branches de `app/*.js`, de `serveur/console/console.js` et des scripts des pages du socle (`pages-extraites/`). Pour relever : `NODE_V8_COVERAGE=$PWD/../couverture-v8 NODE_OPTIONS="--require $PWD/couverture-navigateur.js"`, puis les bancs (broker et socle simulé lancés), `npm run recoins` et `npm run recoins:console`. La CI le fait dans les jobs `reseau` et `serveur`, et additionne le tout dans le job `couverture` (`couverture-v8.js`). Hors mesure, délibérément : `app/installateur/` (copie d'ESP Web Tools), `app/demo.html` (construite depuis l'application), les outils de ce dossier |
 | `npm run test:qr` | L'encodeur QR du firmware relu par jsQR |
 | `npm run lighthouse` | Lighthouse CI : performance, accessibilité, bonnes pratiques, SEO ≥ seuils de `.lighthouserc.json` |
+| `npm run site` | Construit le site de marque : `site/` → `site/public/` (démonstration ; `-- --production` pour la version indexable, refusée tant que le formulaire n'est pas branché) |
+| `npm run test:site` | Le site de marque construit, sans navigateur : fichiers publiés, liens et ancres, rien en ligne, référencement (titre, aperçu de partage, données structurées, `robots.txt`, `sitemap.xml`), jetons et polices de l'application, poids, formulaire et onglets dans jsdom |
+| `npm run test:site:navigateur` | Le site de marque dans Chromium, servi avec les en-têtes de `site/netlify.toml` : politique de sécurité, téléphone, page sans script, ouverture d'un double-clic, axe-core à trois largeurs (Playwright, axe-core) |
+| `npm run lighthouse:site` | Lighthouse CI sur le site de marque construit : 95 au moins partout (`.lighthouserc.site.json`) |
+| `npm run site:images` | Régénère les icônes PNG et l'aperçu de partage de `site/images/` depuis l'icône, la photo d'accueil et le texte de la page (Playwright) |
 | `npm run page:gz` | Régénère `src/page_web_gz.h` après une modification de `src/page_web.h` |
 | `npm run aide` | Régénère `app/aide.html` et `app/aide.en.html` depuis `docs/guide.md` et `docs/guide.en.md` |
 | `npm run pdf` | Imprime en PDF le manuel, en français et en anglais (`pdf/`, joints à chaque release) (Playwright) |
@@ -56,6 +61,8 @@ qu'au socle simulé et aux tests : l'application, elle, a son propre client
 `servir-app.js` est le petit serveur HTTP partagé par les bancs qui ouvrent
 l'application dans un navigateur (`test-navigateur`, `test-accessibilite`,
 `construire-pdf`) : il ne sert que `app/`, et refuse tout chemin qui en sort.
+Le banc du site de marque lui emprunte cette garde (`fichierDe`) pour servir
+le site construit.
 
 `navigateur`, `accessibilite`, `visuel`, `charge` (pour l'interface),
 `lighthouse`, `icones`, `captures` et `pdf` ont besoin de Playwright (et
@@ -322,3 +329,31 @@ deux versions de zlib peuvent compresser différemment.
 `budget.js` échoue si un fichier de `app/` dépasse sa taille gzip autorisée.
 L'application entière — HTML, CSS, scripts, client MQTT — tient sous 40 Ko
 compressés ; c'est le garde-fou contre une bibliothèque ajoutée sans y penser.
+
+## 9. Le site de marque
+
+`site/` contient la page de réservation du socle, écrite à la main
+(`site/LISEZMOI.md`, décision `0016`). `construire-site.js` la copie vers
+`site/public/` avec ce qu'elle charge, et y écrit l'adresse qui reçoit les
+réservations (variable `EXOTIC_RESERVATION`), les données structurées tirées
+de son texte, `robots.txt` et `sitemap.xml`. Aucune dépendance : c'est la
+commande que lancerait l'hébergeur.
+
+```
+node construire-site.js                 # démonstration : rien n'est envoyé, page marquée noindex
+node construire-site.js --production    # refusée sans EXOTIC_RESERVATION ou avec le compteur d'exemple
+node test-site.js                       # dans npm test
+node test-site-navigateur.js            # Playwright, axe-core
+```
+
+`test-site.js` relit le site construit sans navigateur ; ses contrôles de
+référencement comparent les données structurées au texte affiché, et ses
+contrôles de charte comparent les jetons de `site/style.css` à ceux de
+`app/style.css`. `test-site-navigateur.js` sert le site avec les en-têtes de
+`site/netlify.toml` : une ressource ou un envoi que la politique de sécurité
+refuserait en ligne est refusé dans le banc.
+
+`generer-images-site.js` refait les trois images dérivées de `site/images/`
+(icône PNG, icône iOS, aperçu de partage de 1200 × 630). Elles sont
+versionnées, comme `app/icones/` : à relancer quand l'icône, la photo
+d'accueil ou la promesse de la page changent.

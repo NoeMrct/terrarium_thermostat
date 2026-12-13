@@ -1,6 +1,6 @@
 // Configuration ESLint (format « flat »). Règles recommandées, deux
-// environnements : le navigateur pour app/ et la console du serveur
-// (serveur/console/), Node pour outils/ et serveur/. Rien d'esthétique : le
+// environnements : le navigateur pour app/, le site de marque (site/) et la
+// console du serveur (serveur/console/), Node pour outils/ et serveur/. Rien d'esthétique : le
 // but est d'attraper ce qui est faux, pas ce qui est moche.
 'use strict';
 
@@ -25,9 +25,9 @@ const navigateur = {
 
 module.exports = [
   js.configs.recommended,
-  { ignores: ['app/installateur/**', 'app/demo.html', '**/node_modules/**', 'outils/couverture/**', 'outils/pages-extraites/**', 'serveur/couverture/**', 'serveur/donnees/**', 'couverture-v8/**', 'couverture-filtree/**', 'couverture-telechargee/**'] },
+  { ignores: ['app/installateur/**', 'app/demo.html', 'site/public/**', '**/node_modules/**', 'outils/couverture/**', 'outils/pages-extraites/**', 'serveur/couverture/**', 'serveur/donnees/**', 'couverture-v8/**', 'couverture-filtree/**', 'couverture-telechargee/**'] },
   {
-    files: ['app/*.js'],
+    files: ['app/*.js', 'site/*.js'],
     languageOptions: { ecmaVersion: 2022, sourceType: 'script', globals: navigateur },
     rules: {
       'no-unused-vars': ['error', { args: 'none', caughtErrors: 'none' }],
