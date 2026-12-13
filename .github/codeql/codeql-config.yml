@@ -8,3 +8,4 @@ paths-ignore:
   - app/installateur
   - outils/couverture
   - '**/node_modules'
+  - app/demo.html   # générée par outils/construire-demo.js depuis app/ : ce code est déjà analysé dans ses sources
