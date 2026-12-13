@@ -42,6 +42,7 @@ les données structurées (tirées du texte de la page), `robots.txt` et
 |---|---|---|
 | Démonstration | par défaut, et pour les aperçus de Netlify | Le formulaire répond « ta place est gardée » sans rien envoyer, le pied de page le dit, la page porte `noindex`. |
 | Production | `--production`, ou `CONTEXT=production` (Netlify) | La page indexable. **Refusée** sans `EXOTIC_RESERVATION`, avec une adresse que `connect-src` ne permet pas, ou tant que le compteur porte `data-exemple`. |
+| Démonstration publique | `EXOTIC_SITE=demonstration`, qui l'emporte sur `CONTEXT=production` ; `netlify.toml` la pose en attendant le service de réservation | La démonstration, servie à l'adresse en .netlify.app du site Netlify. Avec `--production`, la variable est refusée, comme toute autre valeur. |
 
 `EXOTIC_RESERVATION` est l'adresse d'un service qui accepte
 
@@ -134,6 +135,9 @@ La liste est dans la décision `0016` : brancher le formulaire sur le serveur,
 un vrai compteur, l'hébergement et le DNS, le paragraphe de confidentialité
 sur la liste d'attente, les hypothèses ci-dessus.
 
-Chez Netlify, ce serait un second site sur ce dépôt : dossier de base `site`,
-variable `EXOTIC_RESERVATION` posée dans ses réglages. `netlify.toml` fait le
-reste.
+Chez Netlify, c'est un second site sur ce dépôt, de dossier de base `site`,
+qui publie pour l'instant la démonstration à son adresse en .netlify.app. Le
+jour de la vraie mise en ligne : retirer de `netlify.toml` le bloc
+`[context.production.environment]`, poser `EXOTIC_RESERVATION` dans les
+réglages du site, puis brancher le domaine. `test-site.js` lance la commande
+de Netlify comme il la lance et suit ce que `netlify.toml` demande.

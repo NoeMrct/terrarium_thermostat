@@ -59,8 +59,11 @@ par section, peu de texte par écran.
 - **Ni mesure d'audience, ni cookie, ni ressource tierce** (guideline §9).
 - **L'hébergement est préparé pour Netlify, pas encore choisi.**
   `site/netlify.toml` fixe la commande, le dossier publié et les en-têtes d'un
-  second site Netlify dont le dossier de base serait `site/`. Rien n'est en
-  ligne.
+  second site Netlify dont le dossier de base est `site/`. En attendant le
+  service de réservation, ce site publie la démonstration à son adresse en
+  .netlify.app, pour la montrer : `EXOTIC_SITE=demonstration`, posé par
+  `netlify.toml`, la garde non indexée et sans envoi même en production.
+  Rien n'est publié sur `exotic-world.fr`.
 
 ## Conséquences
 
