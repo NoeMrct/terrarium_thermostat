@@ -8,6 +8,12 @@
    remplacée par une imitation qui répond dans la page, ce qui évite d'avoir
    besoin d'un broker, d'un réseau, ou d'un serveur web.
 
+   Seules les photos des terrariums restent à côté, dans app/terrariums/ : la
+   page les lit par leur adresse relative, comme l'application (les mettre en
+   ligne ajouterait près d'un mégaoctet à un fichier suivi par git). Ouverte
+   depuis app/ ou servie par le site, la démonstration les trouve ; copiée
+   seule ailleurs, elle fonctionne sans elles, sur un fond uni.
+
      node construire-demo.js
    ============================================================================= */
 
@@ -31,6 +37,7 @@ const FAUX_MQTT = `
   const socles = {
     terraDEMO001: {
       nom: 'Terrarium du salon',
+      espece: 'gecko-leopard',
       enLigne: true,
       entretienFin: 0,
       alim: 3, saison: { active: false, delta: 5, descente: 21, plateau: 60, remontee: 21 },
@@ -46,6 +53,7 @@ const FAUX_MQTT = `
     },
     terraDEMO002: {
       nom: 'Terrarium du bureau',
+      espece: 'pogona',
       enLigne: true,
       entretienFin: 0,
       alim: 5, saison: { active: false, delta: 5, descente: 21, plateau: 60, remontee: 21 },
@@ -639,7 +647,7 @@ const FAUX_MQTT = `
   localStorage.setItem('terrarium.langue', 'fr');
   localStorage.setItem('terrarium.config.v1', JSON.stringify({
     broker: { url: 'wss://demonstration', user: '', pass: '', prefixe: 'terrarium' },
-    socles: Object.keys(socles).map(id => ({ id, jeton: 'DEMONSTRATION0000000001', nom: socles[id].nom }))
+    socles: Object.keys(socles).map(id => ({ id, jeton: 'DEMONSTRATION0000000001', nom: socles[id].nom, espece: socles[id].espece }))
   }));
 })();
 `;
@@ -664,10 +672,10 @@ const SERVICE_SRC = lire('service.js');
 if (!SERVICE_SRC.includes('export default function service(app) {')) { console.error('service.js : « export default function service(app) { » introuvable'); process.exit(1); }
 const SERVICE = '(function () {\n' + SERVICE_SRC.replace('export default function service(app) {', 'window.SERVICE = function service(app) {') + '\n})();';
 
-// La police non plus ne se charge pas en file:// (le navigateur refuse une
-// police d'une autre « origine ») : elle est mise en ligne, en base64.
-const POLICE = fs.readFileSync(path.join(APP, 'polices', 'inter-latin-wght.woff2')).toString('base64');
-const STYLE = lire('style.css').replace('url(polices/inter-latin-wght.woff2)', `url(data:font/woff2;base64,${POLICE})`);
+// Les polices non plus ne se chargent pas en file:// (le navigateur refuse une
+// police d'une autre « origine ») : elles sont mises en ligne, en base64.
+const STYLE = lire('style.css').replace(/url\(polices\/([a-z0-9-]+\.woff2)\)/g,
+  (_, nom) => `url(data:font/woff2;base64,${fs.readFileSync(path.join(APP, 'polices', nom)).toString('base64')})`);
 
 // Tout est mis en ligne dans le fichier : ouvert en file://, aucune requête ne
 // pourrait aboutir de toute façon.

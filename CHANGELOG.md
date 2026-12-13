@@ -7,6 +7,51 @@ affiche le commit dont elle est issue.
 
 ## [Non publié]
 
+Application seulement : ni le firmware ni le protocole ne changent.
+
+### Ajouté
+- **Application, un terrarium par animal** : dans **Réglages**, la rubrique **Nom et animal**
+  demande qui vit dans le terrarium — gecko léopard, python royal, pogona, gecko à crête, serpent
+  des blés, ou un autre animal. La photo du terrarium devient celle de son milieu, et
+  l'application propose des températures de départ, point chaud puis zone fraîche : 32° et 26°
+  le jour, 26° et 22° la nuit pour le gecko léopard ; 32° et 27°, 26° et 23° pour le python
+  royal ; 36° et 27°, 22° et 20° pour le pogona ; 26° et 22°, 20° et 18° pour le gecko à crête ;
+  29° et 24°, 20° et 18° pour le serpent des blés. « Appliquer ces températures » les envoie au
+  socle après confirmation ; à l'installation, choisir l'animal remplit la grille des réglages
+  de départ, qui reste modifiable. Ce ne sont que des repères : rien n'est changé sans qu'on le
+  demande. L'animal est gardé sur l'appareil, pas dans le socle ni sur le serveur.
+
+### Modifié
+- **Application redessinée, design « Vivant »** (d'après les maquettes de décembre, décision
+  `0015`) : fond sauge, cartes blanches très arrondies, vert forêt pour les commandes, titres et
+  grands chiffres en Manrope (licence OFL, hébergée avec l'application), texte en Inter ; orange
+  et bleu toujours réservés aux deux zones, thème sombre automatique conservé. **Le terrarium
+  n'est plus dessiné : c'est une photo**, un rendu 3D réaliste par animal, de jour en clair et de
+  nuit en sombre, avec une lueur orange ou bleue sous la zone qui chauffe. L'accueil d'un
+  terrarium le montre en grand sous une ligne d'état (« Tout va bien · jour jusqu'à 20:00 »),
+  puis les deux zones et trois raccourcis : **Entretien** (un tiroir propose 15 minutes, 30
+  minutes ou 1 heure ; **Reprendre** relance avant), **Vacances** et **Aide**. Un défaut
+  s'affiche en carte en haut de l'accueil, avec son conseil et « Lever les défauts ». La liste
+  montre chaque terrarium avec sa vignette et son animal ; « Ajouter un socle » passe sous la
+  liste. L'installation, l'atelier, la console et l'aide prennent les mêmes couleurs.
+- **Application, quatre onglets en bas de l'écran** : **Accueil**, **Courbes**, **Horaires**
+  (l'ancienne rubrique Programmation) et **Réglages**, qui réunit les rubriques Nom et animal,
+  Températures, Sécurité, Alertes, Journal, Appareil, Service et Mises à jour. Le nom du
+  terrarium, en haut de l'accueil, ramène à la liste. Socle hors ligne, les onglets et rubriques
+  qui ont besoin de lui sont grisés et disent pourquoi ; les courbes, les alertes, le service et
+  « Nom et animal » restent ouverts.
+- **Application, la flèche ramène d'où l'on vient** : une feuille ouverte d'ailleurs que de son
+  onglet y retourne (les vacances ouvertes depuis l'accueil reviennent à l'accueil, les
+  températures ouvertes depuis une zone à cette zone), et les réglages de l'application ouverts
+  depuis un terrarium reviennent à ce terrarium. Avant, la flèche menait toujours à l'écran
+  parent. Son libellé dit où elle mène : « Retour aux réglages », « Retour aux horaires », ou
+  simplement « Retour ». Après un rechargement ou depuis un lien, elle mène au parent, comme
+  avant.
+- **Application, poids** : le démarrage passe de 108,6 à 113,5 Ko publiés ; le premier
+  chargement de 156,9 à 186,3 Ko, dont 24,5 Ko pour Manrope, téléchargée une fois. Les photos
+  (61 à 68 Ko en clair, 25 à 29 Ko en sombre, 5 à 13 Ko la vignette) ne sont téléchargées que
+  pour les animaux affichés, puis gardées pour le hors-ligne.
+
 ## [3.6.0] — 2026-12-12
 
 Résumé : température tenue plus précisément, à ±0,5 °C de la consigne ; l'écran reste allumé le jour.

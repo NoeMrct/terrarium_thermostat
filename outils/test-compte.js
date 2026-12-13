@@ -210,7 +210,10 @@ const EMAIL = 'noe@exemple.fr';
       await p2.reload();
       await p2.waitForFunction(() => /Lecture seule/.test((document.querySelector('#detail .separe') || {}).textContent || ''), null, { timeout: 12000 }).catch(() => {});
       v('invitée en lecture seule : le badge le dit', /Lecture seule/.test(await p2.textContent('#detail .separe').catch(() => '')));
-      v('…et les réglages sont grisés', (await p2.getAttribute('#detail .rubrique[data-nom="reglages"]', 'aria-disabled').catch(() => '')) === 'true'
+      v('…l\'entretien et les vacances sont grisés sur l\'accueil', (await p2.getAttribute('#detail [data-r="commandes"] [data-action="entretien"]', 'aria-disabled').catch(() => '')) === 'true'
+        && (await p2.getAttribute('#detail [data-r="commandes"] [data-nom="vacances"]', 'aria-disabled').catch(() => '')) === 'true');
+      await p2.click('#detail .onglet[data-nom="menu"]').catch(() => {});
+      v('…et les réglages aussi, dans l\'onglet Réglages', (await p2.getAttribute('#detail .rubrique[data-nom="reglages"]', 'aria-disabled').catch(() => '')) === 'true'
         && /Lecture seule/.test(await p2.textContent('#detail .rubrique[data-nom="reglages"]').catch(() => '')));
       await ctx2.close();
       await page.click('#vue-reglages [data-action="remonter"]');

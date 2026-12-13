@@ -41,14 +41,35 @@ const App = (() => {
   const DELAI_COMMANDE = 8000;      // au-delà, on considère le socle injoignable
   const SILENCE_MS = 150000;        // en ligne mais muet depuis plus longtemps : « silencieux »
   const DUREES = [6, 24, 168, 720]; // heures proposées pour les courbes
-  // Rubriques de l'accueil d'un socle : chacune s'ouvre en feuille.
+  // Les quatre onglets d'un terrarium, en bas de l'écran : son accueil
+  // (« etat »), ses courbes, ses horaires, ses réglages (« menu »).
+  const ONGLETS = [
+    ['etat', 'ongletAccueil', 'i-maison'], ['courbes', 'ongletCourbes', 'i-courbes'],
+    ['programme', 'ongletHoraires', 'i-horloge'], ['menu', 'ongletReglages', 'i-reglages']
+  ];
+  // Rubriques de l'onglet Réglages : chacune s'ouvre en feuille. Les quatre
+  // premières règlent le terrarium, les suivantes le socle lui-même.
   const RUBRIQUES = [
-    ['reglages', 'rubTemperatures', 'i-etat'], ['programme', 'rubProgrammation', 'i-horloge'],
-    ['courbes', 'ongletCourbes', 'i-courbes'], ['alertes', 'rubAlertes', 'i-cloche'],
-    ['journal', 'rubJournal', 'i-journal'],
-    ['securite', 'rubSecurite', 'i-bouclier'], ['general', 'ongletAppareil', 'i-appareil'],
+    ['animal', 'rubAnimal', 'i-feuille'], ['reglages', 'rubTemperatures', 'i-etat'],
+    ['securite', 'rubSecurite', 'i-bouclier'], ['alertes', 'rubAlertes', 'i-cloche'],
+    ['journal', 'rubJournal', 'i-journal'], ['general', 'ongletAppareil', 'i-appareil'],
     ['service', 'ongletService', 'i-outil'], ['maj', 'rubMaj', 'i-maj']
   ];
+  // Les animaux proposés : chacun a sa photo de terrarium (app/terrariums/) et
+  // des températures de départ, point chaud puis zone fraîche, le jour et la
+  // nuit. Ce ne sont que des propositions : on reste libre de les changer.
+  // « autre » : le terrarium sans animal, et aucune proposition.
+  /** @type {Record<string, {nom: string, jour?: number[], nuit?: number[]}>} */
+  const ESPECES = {
+    'gecko-leopard': { nom: 'espGeckoLeopard', jour: [32, 26], nuit: [26, 22] },
+    'python-royal': { nom: 'espPythonRoyal', jour: [32, 27], nuit: [26, 23] },
+    'pogona': { nom: 'espPogona', jour: [36, 27], nuit: [22, 20] },
+    'gecko-crete': { nom: 'espGeckoCrete', jour: [26, 22], nuit: [20, 18] },
+    'serpent-bles': { nom: 'espSerpentBles', jour: [29, 24], nuit: [20, 18] },
+    'autre': { nom: 'espAutre' }
+  };
+  // Le salut de l'accueil : « bonjour » de 5 h à 18 h, « bonsoir » ensuite.
+  const SALUTS = ['bonjour', 'bonsoir'];
 
   // ------------------------------------------------------------------ textes
   // Le français est la référence : les tests lisent ces chaînes exactes. L'anglais
@@ -75,12 +96,13 @@ const App = (() => {
       entretienMin: 'entretien : {m} min',
       alertesAttente: '{n} alerte(s) en attente', majAppli: 'mets à jour l\'application', majSocle: 'mise à jour du socle conseillée',
       socleSilencieux: 'Ce socle est annoncé en ligne mais n\'a rien publié depuis {m} min. Vérifie son réseau.',
-      ongletCourbes: 'Courbes', ongletAppareil: 'Appareil', ongletService: 'Service',
+      ongletAccueil: 'Accueil', ongletCourbes: 'Courbes', ongletHoraires: 'Horaires', ongletReglages: 'Réglages',
+      ongletAppareil: 'Appareil', ongletService: 'Service',
       toutVaBien: 'tout va bien', defautDans: 'défaut {d} · {z}', jourJusqua: 'jour jusqu\'à {h}', nuitJusqua: 'nuit jusqu\'à {h}',
       plageJusqua: '{p} jusqu\'à {h}', enVacances: 'en vacances',
       cibleDeg: 'Cible {v}°', chauffePct: 'Chauffe · {p} %', attendPct: 'Attend son tour · {p} %', auRepos: 'Au repos', autotuneEnCours: 'Apprend sa plaque',
       chauffeCible: 'Chauffe · cible {v}°', attendCible: 'Attend · cible {v}°', reposCible: 'Au repos · cible {v}°',
-      rubTemperatures: 'Températures', rubProgrammation: 'Programmation', rubAlertes: 'Alertes', rubSecurite: 'Sécurité', rubMaj: 'Mises à jour',
+      rubAnimal: 'Nom et animal', rubTemperatures: 'Températures', rubAlertes: 'Alertes', rubSecurite: 'Sécurité', rubMaj: 'Mises à jour',
       rubJournal: 'Journal', sousJournal: 'Ce qui s\'est passé, jour par jour',
       jnlTout: 'Tout', jnlAlertes: 'Alertes', jnlReglages: 'Réglages', jnlSocle: 'Socle', jnlFiltrer: 'Filtrer le journal',
       jnlAujourdhui: 'Aujourd\'hui', jnlHier: 'Hier', jnlSansHeure: 'Avant la mise à l\'heure', jnlVide: 'Rien à afficher pour ce filtre.',
@@ -105,11 +127,25 @@ const App = (() => {
       jnlRedemarrages: 'Redémarrages à répétition', jnlCommandeRefusee: 'Commande refusée', jnlTentatives: 'Trop de tentatives sur la page locale',
       jnlEssai: 'Essai de chauffe', jnlIdentification: 'Identification d\'une sonde',
       defSonde: 'Sonde', defSurchauffe: 'Surchauffe', defFigee: 'Sonde figée', defInefficace: 'Chauffe sans effet',
-      sousTemperatures: 'Jour {j} · nuit {n}', sousProgrammation: 'Jour à {j} · nuit à {n}', sousSoleil: 'Au rythme du soleil',
-      sousCourbes: 'Dernières 24 h, 7 et 30 jours', aucuneAlerte: 'Aucune alerte en cours', defautEnCours: 'Un défaut demande ton attention',
+      sousTemperatures: 'Jour {j} · nuit {n}',
+      aucuneAlerte: 'Aucune alerte en cours', defautEnCours: 'Un défaut demande ton attention',
       sousSecurite: 'Coupure à {v}°', sousSecuriteAlim: 'Coupure à {v}° · bloc de {a} A', sousAppareil: 'Signal Wi-Fi : {q}',
       sousService: 'Sondes, essai, journal, sauvegarde', sousServiceClient: 'Demander de l\'aide au support', versionX: 'Version {v}', majDispoCourt: 'Version {v} disponible',
-      zones: 'Zones', commandesRapides: 'Commandes rapides', retourAccueil: 'Retour à l\'accueil du socle', entretienCourt: 'Entretien', reprendreCourt: 'Reprendre',
+      zones: 'Zones', commandesRapides: 'Commandes rapides', retourAccueil: 'Retour à l\'accueil du terrarium', entretienCourt: 'Entretien', reprendreCourt: 'Reprendre',
+      // l'accueil d'un terrarium, ses onglets, l'animal qui y vit
+      bonjour: 'Bonjour', bonsoir: 'Bonsoir', tousTerrariums: 'tous les terrariums', ilFait: 'Il fait',
+      souciTitre: '{z} : chauffage coupé',
+      entretienTitre: 'Entretien du terrarium', entretienTexte: 'Le chauffage se coupe le temps de nettoyer ou de manipuler ton animal, puis reprend tout seul.',
+      dureeMin: '{m} min',
+      menuTerrarium: 'Ce terrarium', menuSocle: 'Le socle', menuAppli: 'Application', sousReglagesApp: 'Compte, langue, thème, exports',
+      retourMenu: 'Retour aux réglages', retourCourt: 'Retour', anNom: 'Nom du terrarium',
+      espGeckoLeopard: 'Gecko léopard', espPythonRoyal: 'Python royal', espPogona: 'Pogona', espGeckoCrete: 'Gecko à crête',
+      espSerpentBles: 'Serpent des blés', espAutre: 'Autre animal', espAChoisir: 'Animal à choisir',
+      espQui: 'Qui vit dedans ?', espAide: 'L\'animal choisit la photo du terrarium et des températures de départ. Il n\'est gardé que sur cet appareil.',
+      espConseil: '{n} : {a}° au point chaud et {b}° en zone fraîche le jour, {c}° et {d}° la nuit.',
+      espSansConseil: 'Choisis une espèce pour voir des températures de départ. Pour un autre animal, règle-les selon ses besoins.',
+      espAppliquer: 'Appliquer ces températures', espAppliquerTitre: 'Appliquer ces températures ?', espZone: '{z} : {j}° le jour, {n}° la nuit.',
+      espAppliquerTexte: 'Elles remplacent les consignes actuelles ; tu pourras les ajuster ensuite.', espAppliquerOk: 'Appliquer',
       attention1: '1 socle demande ton attention', attentionN: '{n} socles demandent ton attention',
       baisser: 'Baisser la consigne de 0,5 degré', monter: 'Monter la consigne de 0,5 degré', periode: 'Période',
       cibleJour: 'Cible de jour · pas de 0,5°', cibleNuit: 'Cible de nuit · pas de 0,5°', jourDeg: 'Jour · {v}°', nuitDeg: 'Nuit · {v}°',
@@ -134,8 +170,8 @@ const App = (() => {
       paCopie: 'Lien copié.', paCopieImpossible: 'Copie impossible : sélectionne le lien à la main.',
       paRetirerTitre: 'Retirer l\'accès ?', paRetirerTexte: '{n} ne verra plus ce socle et ne recevra plus ses alertes.', paRetire: 'Accès retiré.',
       ciblePlage: 'Consigne de la plage « {p} »', ciblePlages: 'Consigne des plages horaires', modifierPlages: 'Modifier les plages',
-      ciblePlagesMessage: 'Les plages horaires fixent les consignes : modifie-les dans Programmation, Plages et saisons.',
-      actuellement: 'Actuellement {t} · {e}', courbe: 'Courbe', avances: 'Réglages avancés',
+      ciblePlagesMessage: 'Les plages horaires fixent les consignes : modifie-les dans Horaires, Plages et saisons.',
+      courbe: 'Courbe', avances: 'Réglages avancés',
       alNtfy: 'Alerte envoyée par le socle', alNtfyAide: 'Sujet ntfy privé : elle arrive même application fermée, même sans serveur',
       alAutresAdresses: 'Autre adresse, heartbeat', alAucune: 'Aucune alerte en cours', alUneEnCours: 'Une alerte en cours', alNEnCours: '{n} alertes en cours',
       alEssai: 'Envoyer une alerte de test', alEssaiEnvoye: 'Alerte de test envoyée : elle arrive en quelques secondes sur les téléphones abonnés.',
@@ -405,7 +441,7 @@ const App = (() => {
       progPlagesSaisons: 'Plages et saisons', progVacances: 'Mode vacances', progNPlages: '{n} plages', progJourNuit: 'Jour et nuit',
       progNon: 'Non', progVacancesDu: 'Du {a} au {b}', progVacancesEnCours: 'En cours, jusqu\'au {b}',
       progPlagesDecident: 'Plages horaires actives : ce sont elles qui fixent les heures et les consignes. Les réglages jour et nuit ci-dessous reprendront si tu les coupes.',
-      plTitre: 'Plages et saisons', vacTitre: 'Mode vacances', retourProgrammation: 'Retour à la programmation', plApercu: 'Aperçu de la journée',
+      plTitre: 'Plages et saisons', vacTitre: 'Mode vacances', retourProgrammation: 'Retour aux horaires', plApercu: 'Aperçu de la journée',
       plActives: 'Plages horaires', plActivesAide: 'Jusqu\'à 4 moments par jour, au lieu du seul jour et nuit', plDuJour: 'Plages de la journée · {n} sur 4',
       plJeuAria: 'Jours modifiés', plSemaine: 'Semaine', plWeekend: 'Week-end', plDebut: 'Début', plNom: 'Nom',
       plPlageN: 'Plage {n}', plNouvelle: 'Nouvelle plage', plModifier: 'Plage « {p} »', plConsigneZone: '{z} (°C)', plRetirerCourt: 'Retirer',
@@ -434,10 +470,10 @@ const App = (() => {
       vacRetourAvant: 'Le retour doit suivre le départ.', vacRefusees: 'Les vacances n\'ont pas été enregistrées : réessaie.',
       vacProgrammees: 'Vacances programmées', vacEnCours: 'Vacances en cours', vacResume: 'Du {a} au {b}. {c}. L\'accueil du socle affiche un bandeau « Vacances » pendant ce temps.',
       vacResumeHabituelles: 'Consignes habituelles', vacResumeBas: 'Consignes {d}° plus bas',
-      vacRevenir: 'Revenir à la programmation', vacAnnuler: 'Annuler les vacances', vacFaites: 'Vacances programmées.', vacAnnulees: 'Vacances annulées.',
+      vacRevenir: 'Terminé', vacAnnuler: 'Annuler les vacances', vacFaites: 'Vacances programmées.', vacAnnulees: 'Vacances annulées.',
       orgVacances: 'Vacances…', orgVacancesTitre1: 'Vacances pour 1 socle', orgVacancesTitre: 'Vacances pour {n} socles',
       orgVacancesAide: 'Les mêmes dates et les mêmes choix pour chaque socle coché. Un socle trop ancien pour le mode vacances est signalé.',
-      vacFirmware: 'Ce socle ne connaît pas encore le mode vacances : installe sa dernière version (rubrique Mise à jour).', vacBadge: 'Vacances'
+      vacFirmware: 'Ce socle ne connaît pas encore le mode vacances : installe sa dernière version (Réglages, « Mises à jour »).', vacBadge: 'Vacances'
     }
   };
 
@@ -503,6 +539,12 @@ const App = (() => {
   let vueCourante = 'broker';
   let demarre = false;              // demarrer() a déjà tout branché
   let pageReglages = 'menu';        // Réglages de l'application : menu, ou une de PAGES_REGLAGES
+  // D'où l'on venait, pour y retourner (remonter()) : l'écran du terrarium d'où
+  // l'on a ouvert les réglages de l'application (« pour » : la page ouverte), ou
+  // une feuille d'ailleurs que de son parent (« pour » : cette feuille).
+  /** @typedef {{pour: string, id: any, zone: number|null, panneau: string|null, adresse: string|null}} Origine */
+  let origineReglages = /** @type {Origine|null} */ (null);
+  let origineFeuille = /** @type {Origine|null} */ (null);
   const PAGES_REGLAGES = ['organiser', 'transfert', 'exports', 'partage', 'aide'];
   let socleOuvert = null;
   let panneauActif = 'etat';        // etat (accueil) ou la feuille ouverte : zone, reglages, programme…
@@ -1556,14 +1598,18 @@ const App = (() => {
   // --- Adresse de la page : #/<socle>[/<rubrique> | /zone/<n>] -------------
   // Le bouton retour du téléphone ferme la feuille au lieu de quitter
   // l'application, un rechargement rouvre le même écran, une notification
-  // ouvre son socle. Descendre empile une entrée ; remonter depuis
-  // l'application passe par l'historique quand l'entrée précédente est le
-  // parent (remonter()), sinon réécrit l'entrée courante : jamais un écran
-  // déjà quitté ne revient au retour suivant.
-  // Feuilles ouvertes depuis une autre (et non depuis l'accueil) : leur parent.
-  const SOUS_PANNEAUX = { plages: 'programme', vacances: 'programme' };
-  const TITRES_SOUS_PANNEAUX = { plages: 'plTitre', vacances: 'vacTitre' };
-  const PANNEAUX = RUBRIQUES.map(r => r[0]).concat(Object.keys(SOUS_PANNEAUX));
+  // ouvre son socle. Aller vers un autre écran empile une entrée ; remonter
+  // depuis l'application passe par l'historique quand l'entrée précédente est
+  // celle où l'on retourne (remonter()), sinon réécrit l'entrée courante :
+  // jamais un écran déjà quitté ne revient au retour suivant.
+  // Les onglets (courbes, horaires, réglages) et l'écran d'une zone ont
+  // l'accueil du terrarium pour parent. Les feuilles ouvertes depuis un onglet
+  // ont cet onglet : les plages et les vacances sous Horaires, les rubriques
+  // sous Réglages.
+  const SOUS_PANNEAUX = Object.assign({ plages: 'programme', vacances: 'programme' }, Object.fromEntries(RUBRIQUES.map(r => [r[0], 'menu'])));
+  const TITRES = Object.assign({ plages: 'plTitre', vacances: 'vacTitre' }, Object.fromEntries(ONGLETS.concat(RUBRIQUES)));
+  const RETOURS = { programme: 'retourProgrammation', menu: 'retourMenu' };
+  const PANNEAUX = Object.keys(TITRES).filter(k => k !== 'etat');
   // WebKit (Safari, et tout navigateur sur iPhone) : une page rechargée après
   // un retour dans des entrées empilées par pushState peut planter (bug WebKit
   // 300402, Navigation::initializeForNewWindow ; vu en intégration continue).
@@ -1580,35 +1626,54 @@ const App = (() => {
   }
   const adresseActuelle = () => (location.hash && location.hash !== '#' ? location.hash : '#/');
   const segments = a => a.replace(/^#\/?/, '').split('/').filter(Boolean);
-  const profondeur = a => { const p = segments(a); return p[1] === 'zone' ? 2 : p.length === 2 && SOUS_PANNEAUX[p[1]] ? 3 : p.length; };
+  const profondeur = a => { const p = segments(a); return p[1] === 'zone' ? 2 : p.length; };
   const parentDe = a => {
     const p = segments(a);
     if (p.length === 2 && SOUS_PANNEAUX[p[1]]) return `#/${p[0]}/${SOUS_PANNEAUX[p[1]]}`;
     return profondeur(a) === 2 ? '#/' + p[0] : profondeur(a) === 1 ? '#/' : null;
   };
-  function noterAdresse() {
+  // Tous les écrans au-dessus d'une adresse, du parent jusqu'à la liste.
+  const ancetres = a => { const r = []; for (let p = parentDe(a); p; p = parentDe(p)) r.push(p); return r; };
+  /** @param {boolean} [remplacer] d'un onglet à l'autre : l'entrée courante est réécrite */
+  function noterAdresse(remplacer) {
     if (routeEnCours) return;
     const a = adresseCourante(), h = adresseActuelle();
     if (!a || a === h) return;
     try {
       if (!EMPILER) history.replaceState({ terrarium: true, avant: null }, '', a);
-      // Remonter réécrit l'entrée courante : celle d'avant ne change pas, son
+      // Remonter (vers le parent, ou plus haut), ou passer d'un onglet à
+      // l'autre, réécrit l'entrée courante : celle d'avant ne change pas, son
       // adresse reste celle notée (pas forcément le parent : on peut venir
       // d'ailleurs, des réglages par exemple).
-      else if (profondeur(a) < profondeur(h)) history.replaceState({ terrarium: true, avant: history.state && history.state.terrarium ? history.state.avant : null }, '', a);
+      else if (remplacer || ancetres(h).includes(a)) history.replaceState({ terrarium: true, avant: history.state && history.state.terrarium ? history.state.avant : null }, '', a);
       else history.pushState({ terrarium: true, avant: h }, '', a);
     } catch (e) { /* file:// d'un vieux navigateur : l'écran change, l'adresse non */ }
   }
-  // Le retour de l'application (flèche d'une feuille, Échap, « Tous les
-  // socles ») : comme celui du téléphone quand l'entrée précédente est le
-  // parent — l'écran change à l'arrivée du popstate —, sinon tout de suite.
-  function remonter() {
+  // Le retour de l'application (flèche d'une feuille, Échap, le nom du
+  // terrarium, l'onglet Accueil). Une feuille ramène d'où l'on venait (les
+  // vacances ouvertes depuis l'accueil y retournent, pas aux horaires), les
+  // réglages de l'application ouverts depuis un terrarium aussi ; les autres
+  // écrans ramènent à leur parent. C'est le retour du téléphone quand l'entrée
+  // précédente est justement cet écran — l'écran change à l'arrivée du
+  // popstate —, sinon l'écran change tout de suite.
+  // D'où vient l'écran affiché : « avant », l'adresse de l'entrée précédente de
+  // l'historique quand elle est la nôtre, et « o », l'écran d'où il a été
+  // ouvert (une feuille, ou les réglages de l'application depuis un terrarium).
+  function provenance() {
     const a = adresseCourante(), etat = history.state;
-    const parent = a && parentDe(a);
-    if (EMPILER && parent && a === adresseActuelle() && etat && etat.terrarium && etat.avant === parent) {
+    const avant = EMPILER && a && a === adresseActuelle() && etat && etat.terrarium ? etat.avant : null;
+    const feuille = vueCourante === 'socle' && !ONGLETS.some(g => g[0] === panneauActif);
+    const o = feuille ? (origineFeuille && origineFeuille.pour === panneauActif ? origineFeuille : null)
+      : vueCourante === 'reglages' && origineReglages && (pageReglages === 'menu' || pageReglages === origineReglages.pour) ? origineReglages : null;
+    return { a, avant, feuille, o };
+  }
+  function remonter() {
+    const { a, avant, feuille, o } = provenance();
+    if (avant && (feuille || avant === (o ? o.adresse : parentDe(a)))) {
       try { history.back(); return; } catch (e) { /* repli ci-dessous */ }
     }
-    if (vueCourante === 'socle' && SOUS_PANNEAUX[panneauActif]) api.panneau(SOUS_PANNEAUX[panneauActif]);
+    if (o) { origineReglages = null; ouvrirEcran(o); origineFeuille = null; }
+    else if (vueCourante === 'socle' && SOUS_PANNEAUX[panneauActif]) api.panneau(SOUS_PANNEAUX[panneauActif]);
     else if (vueCourante === 'socle' && panneauActif !== 'etat') api.panneau('etat');
     else if (vueCourante === 'reglages' && pageReglages !== 'menu') api.reglagesApp('menu');
     else montrer('liste');
@@ -1626,9 +1691,22 @@ const App = (() => {
     if (id === 'reglages' && !m[2] && !socle(id)) return { id: null, reglages: m[3] && PAGES_REGLAGES.includes(m[3]) ? m[3] : 'menu' };
     return { id, zone: m[2] ? Number(m[2]) - 1 : null, panneau: m[3] && PANNEAUX.includes(m[3]) ? m[3] : null };
   }
+  // L'écran de terrarium affiché, noté pour y revenir (ouvrirEcran()) depuis
+  // « pour » : une feuille, ou une page des réglages de l'application.
+  /** @returns {Origine} */
+  const ecranCourant = pour => ({ pour, id: socleOuvert, zone: panneauActif === 'zone' ? zoneOuverte : null,
+    panneau: PANNEAUX.includes(panneauActif) ? panneauActif : null, adresse: adresseCourante() });
+  // L'écran d'un terrarium que désigne une adresse lue (accueil, zone, onglet, feuille).
+  function ouvrirEcran(r) {
+    if (vueCourante !== 'socle' || socleOuvert !== r.id) api.ouvrir(r.id);
+    const nbZones = (etats[r.id] && etats[r.id].zones && etats[r.id].zones.length) || 2;
+    if (r.zone !== null && r.zone < nbZones) api.zone(r.zone);
+    else if (r.panneau) { if (panneauActif !== r.panneau) api.panneau(r.panneau); }
+    else if (panneauActif !== 'etat') api.panneau('etat');
+  }
   // Applique l'adresse. Au démarrage, une adresse profonde (rechargement,
   // notification) reçoit ses écrans parents dans l'historique : le retour
-  // passe par l'accueil du socle puis par la liste.
+  // passe par l'onglet ou l'accueil du terrarium, puis par la liste.
   function suivreAdresse(demarrage) {
     if (vueCourante === 'broker') {          // pas encore connecté : seule l'adresse technique compte
       if (location.hash === '#/technique' && etapeAccueil !== 'technique') api.accueil('technique');
@@ -1642,13 +1720,7 @@ const App = (() => {
         if (vueCourante !== 'reglages' || pageReglages !== r.reglages) api.reglagesApp(r.reglages);
       } else if (!ouvrable) {
         if (vueCourante === 'socle' || vueCourante === 'reglages') montrer('liste');
-      } else {
-        if (vueCourante !== 'socle' || socleOuvert !== r.id) api.ouvrir(r.id);
-        const nbZones = (etats[r.id] && etats[r.id].zones && etats[r.id].zones.length) || 2;
-        if (r.zone !== null && r.zone < nbZones) api.zone(r.zone);
-        else if (r.panneau) { if (panneauActif !== r.panneau) api.panneau(r.panneau); }
-        else if (panneauActif !== 'etat') api.panneau('etat');
-      }
+      } else ouvrirEcran(r);
     } finally { routeEnCours = false; }
     // Une entrée déjà à nous (rechargement) a déjà ses parents dans l'historique.
     if (!EMPILER || !demarrage || !r || !(r.id || r.reglages) || (history.state && history.state.terrarium)) return;
@@ -1718,110 +1790,99 @@ const App = (() => {
     return { jour, fin: jour ? z.debutNuit : z.debutJour };
   }
 
-  // La ligne d'état d'un socle : une pastille, une phrase.
+  // La ligne d'état d'un socle : une pastille qui dit l'essentiel, puis, quand
+  // tout va bien, la période en cours et son icône (lune ou soleil).
+  const PERIODES = [['nuitJusqua', 'i-lune'], ['jourJusqua', 'i-soleil']];
   function ligneEtat(e) {
     const zs = e.zones;
     const k = zs.findIndex(z => z && z.defaut);
-    let c = 'ok', txt = t('toutVaBien');
+    const periode = (ic, lib) => `<span class="sr-only"> · </span><span class="etat-periode">${icone(ic)}<span>${lib}</span></span>`;
+    let c = 'ok', txt = t('toutVaBien'), suite = '';
     if (!e.enLigne) { c = 'eteint'; txt = e.horsLigneDepuis ? t('horsLigneDepuis', { h: heureOuJour(e.horsLigneDepuis) }) : t('horsLigne'); }
     else if (silencieux(e)) { c = 'warn'; txt = t('silencieux', { m: minutesSilence(e) }); }
     else if (k >= 0) { c = 'ko'; txt = t('defautDans', { d: esc(zs[k].defaut), z: nomZone(zs[k], k) }); }
     else if (e.entretienS > 0) { c = 'warn'; txt = t('entretienMin', { m: Math.ceil(e.entretienS / 60) }); }
     else {
       const p = periodeZone(zs[0], e);
-      if (zs[0] && zs[0].vacances) txt += ' · ' + t('enVacances');
-      else if (p && p.plage) txt += ' · ' + t('plageJusqua', { p: esc(p.plage), h: enHHMM(p.fin) });
-      else if (p) txt += ' · ' + t(p.jour ? 'jourJusqua' : 'nuitJusqua', { h: enHHMM(p.fin) });
+      if (zs[0] && zs[0].vacances) suite = periode('i-valise', t('enVacances'));
+      else if (p && p.plage) suite = periode('i-horloge', t('plageJusqua', { p: esc(p.plage), h: enHHMM(p.fin) }));
+      else if (p) suite = periode(PERIODES[+p.jour][1], t(PERIODES[+p.jour][0], { h: enHHMM(p.fin) }));
     }
-    return `<p class="ligne-etat ${c}"><span>${txt}</span></p>`;
+    return `<p class="ligne-etat ${c}"><span class="etat-court">${txt}</span>${suite}</p>`;
   }
 
-  // Le socle et son terrarium de trois quarts : chaque zone rougeoie (ou
-  // bleuit) selon qu'elle chauffe, une zone en défaut est cerclée de rouge.
-  // Tout en SVG : pas d'image à télécharger, et les couleurs suivent le thème.
-  function illustration(e, k, petite) {
-    const zs = e.zones;
-    const force = i => {
-      const z = zs[i];
-      if (!z || z.defaut || !e.enLigne) return 0;
-      return z.chauffe ? 1 : Math.round(Math.min(.55, .15 + (+z.demande || 0) / 250) * 10) / 10;
-    };
-    return `<svg class="ill${petite ? ' petite' : ''}" viewBox="${petite ? '24 0 294 280' : '0 0 342 280'}" aria-hidden="true">
-      <defs>${[0, 1].map(i => `<radialGradient id="g${i}${k}" class="lz${i}"><stop offset="0" stop-opacity=".95"/><stop offset=".55" stop-opacity=".38"/><stop offset="1" stop-opacity="0"/></radialGradient>`).join('')}
-        <clipPath id="c${k}"><rect width="200" height="96"/></clipPath></defs>
-      ${petite ? '' : '<ellipse cx="171" cy="215" rx="150" ry="52" class="i0"/>'}
-      <polygon points="126,98 309.6,204 216.1,258 32.5,152" class="i1"/>
-      <polygon points="32.5,152 216.1,258 216.1,272 32.5,166" class="i2"/>
-      <polygon points="216.1,258 309.6,204 309.6,218 216.1,272" class="i3"/>
-      ${petite ? '' : '<polygon points="49.8,165 84.4,185 84.4,193 49.8,173" class="i4"/><path d="M53.3 170l13.8 8" class="i5"/>'}
-      <polygon points="42.9,152 216.1,252 216.1,242 42.9,142" class="i6"/>
-      <polygon points="216.1,252 299.2,204 299.2,194 216.1,242" class="i7"/>
-      <polygon points="126,94 299.2,194 216.1,242 42.9,142" class="i8"/>
-      <g transform="matrix(.866 .5 -.866 .5 126 94)"><g clip-path="url(#c${k})">
-        ${[0, 1].map(i => `<ellipse cx="${50 + 100 * i}" cy="48" rx="72" ry="54" fill="url(#g${i}${k})" opacity="${force(i)}"${zs[i] && zs[i].chauffe && e.enLigne ? ' class="lueur"' : ''}/>`).join('')}
-        <ellipse cx="170" cy="68" rx="15" ry="12" class="i9"/>
-        ${[0, 1].map(i => zs[i] && zs[i].defaut ? `<rect x="${10 + 100 * i}" y="10" width="82" height="76" rx="8" class="i10"/>` : '').join('')}
-      </g></g>
-      <polygon points="42.9,56 216.1,156 216.1,252 42.9,152" class="v"/>
-      <polygon points="216.1,156 299.2,108 299.2,204 216.1,252" class="v"/>
-      <polygon points="126,8 299.2,108 216.1,156 42.9,56" class="v"/>
-      <path d="M42.9 56v96M216.1 156v96M299.2 108v96M42.9 152l173.2 100 83.1-48M126 8l173.2 100-83.1 48L42.9 56z" class="ar"/>
-    </svg>`;
+  // Le terrarium : la photo de son espèce (un rendu par thème, que la feuille
+  // de style pose en fond) et, sur la grande, un calque de lueur par zone.
+  // L'élément n'est posé qu'une fois : seules les lueurs changent ensuite
+  // (eclairer()), l'image ne clignote donc pas à chaque mesure.
+  const especeDe = s => (Object.keys(ESPECES).includes(s.espece) ? s.espece : 'autre');
+  // Le nom de l'espèce d'un terrarium ; rien tant qu'elle n'est pas choisie.
+  const nomEspece = s => (Object.keys(ESPECES).includes(s.espece) ? t(ESPECES[s.espece].nom) : '');
+  const terrarium = (espece, vignette) => `<div class="terrarium${vignette ? ' vignette' : ''}" data-espece="${espece}" aria-hidden="true">${vignette ? ''
+    : '<span class="halo" data-zone="0"></span><span class="halo" data-zone="1"></span>'}</div>`;
+  // Lueur d'une zone : 2 quand elle chauffe, 1 quand elle attend son tour, 0
+  // sinon (zone inconnue ou en défaut, socle hors ligne).
+  function lueur(e, i) {
+    const z = e.zones[i];
+    if (!z || z.defaut || !e.enLigne) return 0;
+    return z.chauffe ? 2 : +(+z.demande > 0);
+  }
+  function eclairer(photo, e) {
+    photo.querySelectorAll('.halo').forEach((h, i) => {
+      const f = lueur(e, i);
+      h.classList.toggle('chauffe', f === 2);
+      h.classList.toggle('attend', f === 1);
+    });
   }
 
-  // Vue de dessus, pour l'écran d'une zone : la zone choisie rougeoie d'autant
-  // plus qu'elle demande de chauffe.
-  function vueDessus(e, i) {
-    const z = e.zones[i];                         // patcherZone ne l'appelle que pour une zone connue
-    const f = !e.enLigne || z.defaut ? 0 : Math.round((.2 + .8 * Math.min(1, (+z.demande || 0) / 100)) * 10) / 10;
-    return `<svg class="ill" viewBox="0 0 342 214" aria-hidden="true">
-      <defs><radialGradient id="gd" class="lz${i}"><stop offset="0" stop-opacity=".95"/><stop offset=".55" stop-opacity=".4"/><stop offset="1" stop-opacity="0"/></radialGradient>
-        <clipPath id="cd"><rect x="30" y="20" width="282" height="166" rx="11"/></clipPath></defs>
-      <rect x="17" y="7" width="308" height="192" rx="22" class="i2"/>
-      <rect x="24" y="14" width="294" height="178" rx="16" class="i8"/>
-      <g clip-path="url(#cd)"><ellipse cx="${i ? 241 : 101}" cy="103" rx="74" ry="84" fill="url(#gd)" opacity="${f}"${z.chauffe && e.enLigne ? ' class="lueur"' : ''}/></g>
-      ${[0, 1].map(k => `<rect x="${40 + 140 * k}" y="30" width="122" height="146" rx="9" class="${k === i ? 'zc' + k : 'zo'}"/>`).join('')}
-      <circle cx="272" cy="62" r="15" class="i9"/>
-    </svg>`;
-  }
-
-  // Une zone sur la carte d'un socle (liste).
+  // Une zone sur la carte d'un terrarium (liste) : un point de sa couleur et sa
+  // température ; son nom et son état sont dits aux lecteurs d'écran.
   function zoneListe(z, i) {
-    if (!z) return `<div class="zl squelette" aria-busy="true"><span class="sr-only">${t('attenteDonnees')}</span><span class="os os-1"></span><span class="os os-2"></span></div>`;
+    if (!z) return `<span class="zl squelette" aria-busy="true"><span class="sr-only">${t('attenteDonnees')}</span><span class="os os-1"></span></span>`;
     const panne = !!z.defaut;
-    return `<div class="zl">
-      <span class="nom" data-zone="${i}">${nomZone(z, i)}</span>
+    return `<span class="zl"><i class="point-zone z${i}" aria-hidden="true"></i><span class="sr-only">${nomZone(z, i)} : </span>
       <span class="moyen${panne ? ' panne' : ''}">${panne ? '—' : deg(z.temp) + '°'}</span>
-      <span class="sous${panne ? ' ko' : ''}">${panne ? t('defautLib', { d: esc(z.defaut) })
-        : t(z.chauffe ? 'chauffeCible' : +z.demande > 0 ? 'attendCible' : 'reposCible', { v: deg(z.consigne) })}</span>${conseil(z)}
-    </div>`;
+      <span class="sr-only"> · ${panne ? t('defautLib', { d: esc(z.defaut) })
+        : t(z.chauffe ? 'chauffeCible' : +z.demande > 0 ? 'attendCible' : 'reposCible', { v: deg(z.consigne) })}</span></span>`;
   }
 
-  // Une zone sur l'accueil du socle : grand chiffre, cible, jauge ; un appui
-  // ouvre son écran.
+  // Une zone sur l'accueil du terrarium : son nom et sa pastille (flamme pour
+  // le point chaud, flocon pour la zone fraîche, pleine quand elle chauffe),
+  // le grand chiffre, la cible, la jauge ; un appui ouvre son écran.
+  const ICONES_ZONE = ['i-flamme', 'i-flocon'];
+  const grandDeg = z => (z.defaut ? '—' : `${deg(z.temp)}<span class="unite">°</span>`);
   function zoneAccueil(z, i, e) {
-    if (z && e && !e.enLigne) {
-      return `<button type="button" class="zone-accueil eteinte" data-action="zone" data-z="${i}">
-        <span class="nom" data-zone="${i}">${nomZone(z, i)}</span>
-        <span class="grand">${z.defaut ? '—' : deg(z.temp) + '°'}</span>
+    if (!z) return `<div class="zone-accueil squelette" aria-busy="true"><span class="sr-only">${t('attenteDonnees')}</span><span class="os os-1"></span><span class="os os-2"></span><span class="os os-3"></span></div>`;
+    const tete = active => `<span class="tuile-tete"><span class="nom">${nomZone(z, i)}</span><span class="pastille-zone${active ? ' active' : ''}">${icone(ICONES_ZONE[i])}</span></span>`;
+    if (!e.enLigne) {
+      return `<button type="button" class="zone-accueil eteinte" data-action="zone" data-z="${i}">${tete(false)}
+        <span class="grand">${grandDeg(z)}</span>
         <span class="sous">${t('cibleDeg', { v: deg(z.consigne) })}</span>
         <span class="etat-zone calme">${e.derniereMaj ? t('releveA', { h: heureOuJour(e.derniereMaj) }) : t('horsLigne')}</span>
       </button>`;
     }
-    if (!z) return `<div class="zone-accueil squelette" aria-busy="true"><span class="sr-only">${t('attenteDonnees')}</span><span class="os os-1"></span><span class="os os-2"></span><span class="os os-3"></span></div>`;
     const panne = !!z.defaut;
-    return `<button type="button" class="zone-accueil" data-action="zone" data-z="${i}">
-      <span class="nom" data-zone="${i}">${nomZone(z, i)}</span>
-      <span class="grand${panne ? ' panne' : ''}">${panne ? '—' : deg(z.temp) + '°'}</span>
+    return `<button type="button" class="zone-accueil" data-action="zone" data-z="${i}">${tete(z.chauffe)}
+      <span class="grand${panne ? ' panne' : ''}">${grandDeg(z)}</span>
       <span class="sous">${t('cibleDeg', { v: deg(z.consigne) })}</span>
       ${jauge(panne ? 0 : +z.demande || 0, z.chauffe)}
-      <span class="etat-zone${panne ? ' ko' : z.chauffe ? '' : ' calme'}">${panne ? t('defautLib', { d: esc(z.defaut) }) : etatZone(z)}</span>${conseil(z)}
+      <span class="etat-zone${panne ? ' ko' : z.chauffe ? '' : ' calme'}">${panne ? t('defautLib', { d: esc(z.defaut) }) : etatZone(z)}</span>
       ${z.derive ? `<span class="badge warn">${t('derive')}</span>` : ''}${z.tropChaud ? `<span class="badge warn">${t('tropChaud')}</span>` : ''}
     </button>`;
   }
 
-  // Les rubriques qui ne vivent que de réponses du socle : grisées tant qu'il
-  // ne répond pas. Courbes (historique local), alertes et service restent.
+  // Un défaut, socle en ligne : la carte dit quelle zone est coupée, ce que
+  // l'on vérifie d'abord, et offre de lever le défaut une fois la cause réglée.
+  function carteSouci(s, e) {
+    const k = e.zones.findIndex(z => z && z.defaut), z = e.zones[k];
+    return `<h2>${t('souciTitre', { z: nomZone(z, k) })}</h2><p>${t('defautLib', { d: esc(z.defaut) })}</p><p>${conseil(z)}</p>
+      <div class="boutons deux"><button type="button" class="btn" data-action="cmd" data-cmd="reset"${lectureSeule(s) ? ' aria-disabled="true"' : ''}>${icone('i-reprendre')}${t('leverDefauts')}</button>
+        <button type="button" class="btn btn-secondaire" data-action="reglagesApp" data-page="aide">${t('aiTitre')}</button></div>`;
+  }
+
+  // Les écrans qui ne vivent que de réponses du socle : grisés tant qu'il ne
+  // répond pas. Les courbes (historique local), les alertes, le service et
+  // « Nom et animal » (gardés sur ce téléphone) restent ouverts.
   const SOCLE_REQUIS = ['reglages', 'programme', 'securite', 'general', 'maj', 'journal'];
   const essaisSocle = {};           // id -> { enCours, dernier } : « Réessayer » de la carte hors ligne
   // 14:12 aujourd'hui, « hier 14:12 » ou la date au-delà.
@@ -1866,11 +1927,12 @@ const App = (() => {
   function dessinerListe() {
     const conteneur = $('#socles');
     texte($('#reglages-resume'), resumeConnexion());
+    $('#ajout-socle').hidden = !config.socles.length;     // l'écran vide a son propre bouton
 
     if (!config.socles.length) {
       cartes.forEach(c => c.remove()); cartes.clear();
       peindre($('#bandeau-liste'), '');
-      peindre(conteneur, `<div class="carte etat-vide">${illustration({ zones: [] }, 'v', true)}
+      peindre(conteneur, `<div class="carte etat-vide">${terrarium('autre', true)}
         <h2>${t('aucunSocle')}</h2><p class="aide">${t('aucunSocleAide')}</p>
         <button type="button" class="btn btn-grand mt" data-action="ajoutSocle">${icone('i-plus')}${t('installerSocle')}</button></div>`);
       return;
@@ -1890,7 +1952,7 @@ const App = (() => {
     const compacte = vueCompacte();
     conteneur.classList.toggle('compacte', compacte);
     const vus = new Set();
-    let rang = 0, numero = 0;
+    let rang = 0;
     const placer = el => { if (conteneur.children[rang] !== el) conteneur.insertBefore(el, conteneur.children[rang] || null); rang++; };
     ordreAffichage(false).forEach(it => {
       if (it.type === 'groupe') {
@@ -1902,7 +1964,7 @@ const App = (() => {
         placer(titre);
         return;
       }
-      const s = it.socle, i = numero++;
+      const s = it.socle;
       vus.add(s.id);
       let carte = cartes.get(s.id);
       if (!carte) {
@@ -1918,9 +1980,21 @@ const App = (() => {
       const zones = e.zones;
       carte.classList.toggle('alerte', zones.some(z => z && z.defaut));
       carte.classList.toggle('compacte', compacte);
-      peindre(carte, compacte ? ligneCompacte(s, e) : `<div class="socle-tete">${illustration(e, 'l' + i, true)}
-          <div class="socle-titre"><h2>${esc(s.nom || s.id)}</h2>${ligneEtat(e)}</div>${icone('i-suite')}</div>
-        <div class="socle-zones">${[0, 1].map(k => zoneListe(zones[k], k)).join('')}</div>`);
+      // La vignette n'est posée qu'une fois par forme de carte (compacte, ou
+      // l'espèce de sa photo) : seuls le titre, les mesures et l'état sont repeints.
+      const forme = compacte ? 'compacte' : especeDe(s);
+      if (carte.dataset.forme !== forme) {
+        carte.dataset.forme = forme;
+        memo.delete(carte);
+        html(carte, compacte ? '' : `<div class="socle-tete"><span class="socle-photo">${terrarium(forme, true)}</span>
+          <div class="socle-titre" data-r="titre"></div>${icone('i-suite')}</div><div data-r="etat"></div>`);
+      }
+      if (compacte) peindre(carte, ligneCompacte(s, e));
+      else {
+        peindre(carte.querySelector('[data-r="titre"]'), `<h2>${esc(s.nom || s.id)}</h2><p class="socle-sous">${nomEspece(s)}</p>
+          <div class="socle-zones">${[0, 1].map(k => zoneListe(zones[k], k)).join('')}</div>`);
+        peindre(carte.querySelector('[data-r="etat"]'), ligneEtat(e) + zones.filter(Boolean).map(conseil).join(''));
+      }
       placer(carte);
     });
     cartes.forEach((el, cle) => { if (!vus.has(cle)) { el.remove(); cartes.delete(cle); } });
@@ -1975,7 +2049,7 @@ const App = (() => {
     if (th === 'auto') delete racine.dataset.theme; else racine.dataset.theme = th;
     doc.querySelectorAll('meta[name="theme-color"]').forEach(m => {
       const sombre = th === 'auto' ? /dark/.test(String(m.getAttribute('media'))) : th === 'sombre';
-      m.setAttribute('content', sombre ? '#0d0e10' : '#ffffff');
+      m.setAttribute('content', sombre ? '#0e1210' : '#f2f4ef');
     });
   }
   const pageStatique = nom => nom + (langue === 'en' ? '.en.html' : '.html');
@@ -2159,7 +2233,7 @@ const App = (() => {
   let orgResultat = '';
   function structureOrganiser() {
     return `<section class="groupe-reglages" data-r="ordre"></section>
-      <div class="groupe-reglages"><button type="button" class="btn btn-pointille" data-action="orgNouveauGroupe">${icone('i-plus')}${t('orgNouveauGroupe')}</button></div>
+      <div class="groupe-reglages nu"><button type="button" class="btn btn-pointille" data-action="orgNouveauGroupe">${icone('i-plus')}${t('orgNouveauGroupe')}</button></div>
       ${sectionRg('org-aff', t('rgAffichage'), `<label class="ligne-reglage interrupteur" for="org-compacte"><span class="lib">${t('orgVueCompacte')}<small>${t('orgVueCompacteAide')}</small></span>
           <input type="checkbox" id="org-compacte" role="switch"></label><div data-r="apercu"></div>`)}
       ${sectionRg('org-grp', t('orgActions'), `<div data-r="cases"></div>
@@ -3069,8 +3143,11 @@ const App = (() => {
   }
 
   // ------------------------------------------------------------------ détail
+  // L'en-tête de l'accueil : un salut, puis le nom du terrarium, qui ramène à
+  // la liste (son chevron pointe vers le bas).
   function enteteSocle(s, e) {
-    return `<h2 tabindex="-1">${esc(s.nom || s.id)}</h2>${ligneEtat(e)}
+    return `<p class="salut">${t(SALUTS[Math.floor((new Date().getHours() + 19) % 24 / 13)])}</p>
+      <h2 tabindex="-1"><button type="button" class="nom-terrarium" data-action="montrer" data-vue="liste">${esc(s.nom || s.id)}${icone('i-suite')}<span class="sr-only"> · ${t('tousTerrariums')}</span></button></h2>
       <div class="separe">${accesRetire(s) ? `<span class="badge warn">${t('accesRetire')}</span>` : lectureSeule(s) ? `<span class="badge neutre">${t('lectureSeuleCourt')}</span>` : s.partage ? `<span class="badge neutre">${t('partageReglage')}</span>` : ''}${e.zones.some(z => z && z.vacances) ? `<span class="badge ok">${t('vacBadge')}</span>` : ''}${e.alertesEnAttente ? `<span class="badge warn">${t('alertesAttente', { n: e.alertesEnAttente })}</span>` : ''}${badgeProto(e)}</div>`;
   }
 
@@ -3079,12 +3156,8 @@ const App = (() => {
     const zs = e.zones.filter(Boolean), g = generaux[s.id];
     const deux = cle => zs.map(z => deg(z[cle]) + '°').join(' / ');
     switch (k) {
+      case 'animal': return nomEspece(s) || t('espAChoisir');
       case 'reglages': return zs.length && !(programmes[s.id] && programmes[s.id].actif) ? t('sousTemperatures', { j: deux('jour'), n: deux('nuit') }) : '';
-      case 'programme': return g && vacancesProgrammees(g) && g.vacancesEnCours ? t('progVacancesEnCours', { b: jourCourt(g.vacancesFin - 1) })
-        : programmes[s.id] && programmes[s.id].actif ? t('progNPlages', { n: programmes[s.id].semaine.length })
-        : g && g.soleilActif ? t('sousSoleil')
-        : zs[0] && zs[0].debutJour !== undefined ? t('sousProgrammation', { j: enHHMM(zs[0].debutJour), n: enHHMM(zs[0].debutNuit) }) : '';
-      case 'courbes': return t('sousCourbes');
       case 'alertes': return e.alertesEnAttente ? t('alertesAttente', { n: e.alertesEnAttente })
         : zs.some(z => z.defaut) ? t('defautEnCours') : t('aucuneAlerte');
       case 'securite': {
@@ -3104,17 +3177,37 @@ const App = (() => {
     }
   }
 
+  // Les gestes du quotidien, en pilules sous les zones : l'entretien (ou la
+  // reprise, s'il est en cours), les vacances, l'aide. Socle muet ou partagé en
+  // lecture seule : les deux premiers sont grisés, un appui dit pourquoi.
   function vivantCommandes(e) {
-    const enCours = e.entretienS > 0;
-    // Socle muet : les commandes qui lui parlent sont grisées (un appui dit
-    // pourquoi) ; les alertes restent, elles vivent dans l'application.
     const off = e.enLigne && !lectureSeule(socle(socleOuvert)) ? '' : ' aria-disabled="true"';
-    return rond(`data-action="cmd" data-cmd="entretien" data-params='{"minutes":${enCours ? 0 : 10}}'${off}`, enCours ? 'i-ok' : 'i-pause', t(enCours ? 'reprendreCourt' : 'entretienCourt'))
-      + rond(`data-action="cmd" data-cmd="reset"${off}`, 'i-reprendre', t('leverDefauts'))
-      + rond('data-action="panneau" data-nom="alertes"', 'i-cloche', t('rubAlertes'))
-      + rond(`data-action="panneau" data-nom="maj"${off}`, 'i-maj', t('rubMaj'));
+    const pilule = (classe, a, ic, lib) => `<button type="button" class="${classe}" ${a}>${icone(ic)}${lib}</button>`;
+    return (e.entretienS > 0 ? pilule('btn', `data-action="cmd" data-cmd="entretien" data-params='{"minutes":0}'${off}`, 'i-ok', t('reprendreCourt'))
+      : pilule('btn', `data-action="entretien"${off}`, 'i-pause', t('entretienCourt')))
+      + pilule('btn btn-secondaire', `data-action="panneau" data-nom="vacances"${off}`, 'i-valise', t('vacBadge'))
+      + pilule('btn btn-secondaire', 'data-action="reglagesApp" data-page="aide"', 'i-aide', t('aiTitre'));
   }
-  const rond = (a, ic, lib) => `<button type="button" class="rond-lib" ${a}><span class="rond">${icone(ic)}</span>${lib}</button>`;
+
+  // L'entretien : un tiroir demande pour combien de temps couper le chauffage.
+  // Son contenu est reposé à chaque ouverture (la langue a pu changer).
+  function demanderEntretien() {
+    let dlg = $('#dlg-entretien');
+    if (!dlg) {
+      dlg = doc.createElement('dialog');
+      dlg.id = 'dlg-entretien'; dlg.className = 'feuille tiroir';
+      doc.body.appendChild(dlg);
+    }
+    html(dlg, `<h2>${t('entretienTitre')}</h2><p class="aide">${t('entretienTexte')}</p>
+      <div class="choix-duree">${[15, 30, 60].map(m => `<button type="button" class="btn btn-secondaire" data-action="entretienDuree" data-minutes="${m}">${m < 60 ? t('dureeMin', { m }) : t('dureeH', { h: 1 })}</button>`).join('')}</div>
+      <button type="button" class="btn btn-fantome btn-plein" data-action="entretienFermer">${t('cancel')}</button>`);
+    ouvrirDialogue(dlg);
+    dlg.querySelector('button').focus();
+  }
+
+  // Une rubrique ou un onglet fermé : 1 quand le socle est partagé en lecture
+  // seule, 2 quand il ne répond pas ; 0 sinon.
+  const fermee = (k, s, e) => (lectureSeule(s) && LECTURE_BLOQUE.includes(k) ? 1 : !e.enLigne && SOCLE_REQUIS.includes(k) ? 2 : 0);
 
   function dessinerSocle() {
     const s = socle(socleOuvert);
@@ -3122,29 +3215,42 @@ const App = (() => {
     const e = etats[s.id] || { enLigne: false, zones: [] };
     const detail = $('#detail');
 
-    // L'ossature (accueil et feuille) n'est posée qu'une fois par socle ouvert.
+    // L'ossature (accueil, feuille, onglets) n'est posée qu'une fois par socle ouvert.
     if (detail.dataset.socle !== s.id) {
       detail.dataset.socle = s.id;
       html(detail, `<div class="accueil" data-r="accueil">
           <header class="accueil-tete" data-r="entete"></header>
           <section class="carte hors-ligne" data-r="horsligne" hidden></section>
-          <div class="illustration" data-r="illus"></div>
-          <section class="zones-accueil" aria-label="${t('zones')}" data-r="zones"></section>
-          <nav class="commandes" aria-label="${t('commandesRapides')}" data-r="commandes"></nav>
-          <nav class="rubriques" aria-label="${t('sectionsSocle')}">${RUBRIQUES.map(([k, cle, ic]) =>
-            `<button type="button" class="rubrique" data-action="panneau" data-nom="${k}">${icone(ic)}<span><strong>${t(cle)}</strong><small data-r="s-${k}"></small></span>${icone('i-suite')}</button>`).join('')}</nav>
+          <section class="carte souci" data-r="souci" hidden></section>
+          <div class="accueil-corps">
+            <section class="carte vedette"><div data-r="etat"></div>${terrarium(especeDe(s))}</section>
+            <div class="accueil-cote">
+              <section class="zones-accueil" aria-label="${t('zones')}" data-r="zones"></section>
+              <nav class="actions-accueil" aria-label="${t('commandesRapides')}" data-r="commandes"></nav>
+            </div>
+          </div>
         </div>
         <section class="feuille-panneau" data-r="feuille" aria-labelledby="titre-feuille" hidden>
-          <header class="feuille-tete"><button type="button" class="rond" data-action="remonter" aria-label="${t('retourAccueil')}">${icone('i-retour')}</button>
-            <div><h2 id="titre-feuille" tabindex="-1" data-r="titre"></h2><small class="discret">${esc(s.nom || s.id)}</small></div><span></span></header>
+          <header class="feuille-tete"><button type="button" class="rond" data-action="remonter">${icone('i-retour')}</button>
+            <div><h2 id="titre-feuille" tabindex="-1" data-r="titre"></h2><small class="discret" data-r="nom"></small></div><span></span></header>
           <div class="pile" data-r="panneau"></div>
-        </section>`);
+        </section>
+        <nav class="onglets" aria-label="${t('sectionsSocle')}">${ONGLETS.map(([k, cle, ic]) =>
+          `<button type="button" class="onglet" data-action="onglet" data-nom="${k}"><span class="onglet-ico">${icone(ic)}</span>${t(cle)}</button>`).join('')}</nav>`);
     }
     const accueil = panneauActif === 'etat';
+    // Les quatre écrans de tête (accueil, courbes, horaires, réglages) gardent
+    // la barre d'onglets ; une feuille ouverte depuis l'un d'eux la masque.
+    const tete = ONGLETS.some(o => o[0] === panneauActif);
+    const feuille = detail.querySelector('[data-r="feuille"]');
     detail.querySelector('[data-r="accueil"]').hidden = !accueil;
-    detail.querySelector('[data-r="feuille"]').hidden = accueil;
-    const retour = $('#vue-socle > .retour');
-    if (retour) retour.hidden = !accueil;
+    feuille.hidden = accueil;
+    detail.classList.toggle('avec-onglets', tete);
+    detail.querySelector('.onglets').hidden = !tete;
+    detail.querySelectorAll('.onglet').forEach((/** @type {any} */ b) => {
+      b.setAttribute('aria-disabled', String(!!fermee(b.dataset.nom, s, e)));
+      if (b.dataset.nom === panneauActif) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    });
 
     if (accueil) {
       peindre(detail.querySelector('[data-r="entete"]'), enteteSocle(s, e));
@@ -3154,27 +3260,33 @@ const App = (() => {
       peindre(hl, e.enLigne
         ? (muet ? `<div class="aide">${t('socleSilencieux', { m: minutesSilence(e) })}</div>` : '')
         : carteHorsLigne(s, e));
+      const souci = detail.querySelector('[data-r="souci"]');
+      const enDefaut = !!e.enLigne && e.zones.some(z => z && z.defaut);
+      souci.hidden = !enDefaut;
+      peindre(souci, enDefaut ? carteSouci(s, e) : '');
       detail.querySelector('[data-r="accueil"]').classList.toggle('eteint', !e.enLigne);
-      peindre(detail.querySelector('[data-r="illus"]'), illustration(e, 'a'));
+      peindre(detail.querySelector('[data-r="etat"]'), ligneEtat(e));
+      const photo = detail.querySelector('.vedette .terrarium');
+      photo.dataset.espece = especeDe(s);
+      eclairer(photo, e);
       peindre(detail.querySelector('[data-r="zones"]'), [0, 1].map(k => zoneAccueil(e.zones[k], k, e)).join(''));
       peindre(detail.querySelector('[data-r="commandes"]'), vivantCommandes(e));
-      const lecture = lectureSeule(s);
-      RUBRIQUES.forEach(([k]) => {
-        const parLecture = lecture && LECTURE_BLOQUE.includes(k);
-        const bloque = (!e.enLigne && SOCLE_REQUIS.includes(k)) || parLecture;
-        const b = detail.querySelector(`.rubrique[data-nom="${k}"]`);
-        if (b) { b.classList.toggle('inactive', bloque); b.setAttribute('aria-disabled', String(bloque)); }
-        texte(detail.querySelector(`[data-r="s-${k}"]`), parLecture ? t('lectureSeuleCourt') : bloque ? t('reglableAuRetour') : sousTitre(k, s, e));
-      });
       return;
     }
 
-    const rub = RUBRIQUES.find(r => r[0] === panneauActif);
+    feuille.classList.toggle('racine', tete);
+    feuille.dataset.panneau = panneauActif;
     texte(detail.querySelector('[data-r="titre"]'), panneauActif === 'zone'
       ? ((e.zones[zoneOuverte] && e.zones[zoneOuverte].nom) || t('zoneN', { n: zoneOuverte + 1 }))
-      : t(TITRES_SOUS_PANNEAUX[panneauActif] || /** @type {any} */ (rub)[1]));
-    const retourFeuille = detail.querySelector('.feuille-tete [data-action="remonter"]');
-    if (retourFeuille) retourFeuille.setAttribute('aria-label', t(SOUS_PANNEAUX[panneauActif] ? 'retourProgrammation' : 'retourAccueil'));
+      : t(TITRES[panneauActif]));
+    texte(detail.querySelector('[data-r="nom"]'), s.nom || s.id);
+    const retour = detail.querySelector('.feuille-tete [data-action="remonter"]');
+    retour.hidden = tete;
+    // La flèche dit où elle mène : le parent de la feuille, nommé, ou
+    // simplement « Retour » quand on vient d'ailleurs (les vacances ouvertes
+    // depuis l'accueil, les réglages depuis une zone).
+    const { a, avant, o } = provenance(), parent = parentDe(a);
+    retour.setAttribute('aria-label', t((avant || (o ? o.adresse : parent)) === parent ? RETOURS[SOUS_PANNEAUX[panneauActif]] || 'retourAccueil' : 'retourCourt'));
     // Le contenu n'est reconstruit (et ses champs réinitialisés) que si sa
     // structure change : autre feuille, zones qui arrivent, réglages chargés.
     const conteneur = detail.querySelector('[data-r="panneau"]');
@@ -3201,6 +3313,8 @@ const App = (() => {
     const zones = e.zones, g = generaux[s.id];
     switch (panneauActif) {
       case 'zone': return structureZone();
+      case 'menu': return structureMenu();
+      case 'animal': return structureAnimal(s);
       case 'reglages': return structureZones(zones, 'temperatures');
       case 'programme': return structureProgrammation() + structureZones(zones, 'programme') + carteSoleil(g);
       case 'plages': return structurePlages(s);
@@ -3215,6 +3329,60 @@ const App = (() => {
     }
   }
 
+  // --- L'onglet Réglages d'un terrarium : ses rubriques, en deux groupes (le
+  // terrarium, puis le socle lui-même), et la porte des réglages de l'application.
+  function structureMenu() {
+    const lignes = RUBRIQUES.map(([k, cle, ic]) =>
+      `<button type="button" class="rubrique" data-action="panneau" data-nom="${k}">${icone(ic)}<span><strong>${t(cle)}</strong><small data-r="s-${k}"></small></span>${icone('i-suite')}</button>`);
+    const groupe = (titre, interieur) => `<h3 class="titre-menu">${titre}</h3><nav class="rubriques" aria-label="${titre}">${interieur}</nav>`;
+    return groupe(t('menuTerrarium'), lignes.slice(0, 4).join('')) + groupe(t('menuSocle'), lignes.slice(4).join(''))
+      + groupe(t('menuAppli'), `<button type="button" class="rubrique" data-action="reglagesApp">${icone('i-compte')}<span><strong>${t('reglagesApp')}</strong><small>${t('sousReglagesApp')}</small></span>${icone('i-suite')}</button>`);
+  }
+  // Socle muet, ou partagé en lecture seule : les rubriques qui lui parlent
+  // sont grisées, et leur sous-titre dit pourquoi.
+  function patcherMenu(s, e, c) {
+    RUBRIQUES.forEach(([k]) => {
+      const f = fermee(k, s, e);
+      const b = c.querySelector(`.rubrique[data-nom="${k}"]`);
+      b.classList.toggle('inactive', !!f);
+      b.setAttribute('aria-disabled', String(!!f));
+      texte(c.querySelector(`[data-r="s-${k}"]`), f === 1 ? t('lectureSeuleCourt') : f ? t('reglableAuRetour') : sousTitre(k, s, e));
+    });
+  }
+
+  // --- Nom et animal : le nom du terrarium et l'espèce qui y vit. L'espèce
+  // choisit la photo du terrarium et propose des températures de départ ; elle
+  // n'est gardée que sur cet appareil, comme le nom.
+  const pucesEspece = action => `<div class="puces repli" role="group" aria-label="${t('espQui')}">${Object.keys(ESPECES).map(k =>
+    `<button type="button" class="puce" data-action="${action}" data-espece="${k}" aria-pressed="false">${t(ESPECES[k].nom)}</button>`).join('')}</div>`;
+  const marquerEspece = (racine, k) => racine.querySelectorAll('.puce[data-espece]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.espece === k)));
+  // La vignette d'une espèce et, en une phrase, les températures proposées
+  // pour elle (aucune pour « autre »).
+  function apercuEspece(k) {
+    const esp = ESPECES[k];
+    return `${terrarium(k, true)}<p class="aide">${esp.jour ? t('espConseil', { n: t(esp.nom), a: deg(esp.jour[0]), b: deg(esp.jour[1]), c: deg(esp.nuit[0]), d: deg(esp.nuit[1]) })
+      : t('espSansConseil')}</p>`;
+  }
+  function structureAnimal(s) {
+    return `<section class="carte"><label for="an-nom">${t('anNom')}</label>
+        <input id="an-nom" class="champ-nom" data-id="${attr(s.id)}" maxlength="40" autocomplete="off"></section>
+      <section class="carte"><h2>${t('espQui')}</h2><p class="aide">${t('espAide')}</p>
+        ${pucesEspece('espece')}
+        <div class="apercu-espece" data-r="apercu"></div>
+        <button type="button" class="btn btn-secondaire btn-plein mt" data-action="appliquerEspece">${t('espAppliquer')}</button></section>`;
+  }
+  function patcherAnimal(s, e, c) {
+    const k = especeDe(s);
+    // Le nom suit ce qui est enregistré, sauf pendant sa saisie.
+    const champ = c.querySelector('#an-nom');
+    if (doc.activeElement !== champ) champ.value = s.nom || s.id;
+    marquerEspece(c, s.espece);
+    peindre(c.querySelector('[data-r="apercu"]'), apercuEspece(k));
+    // Les températures proposées ne partent que vers un socle qui répond et que l'on peut régler.
+    const bouton = c.querySelector('[data-action="appliquerEspece"]');
+    bouton.hidden = !ESPECES[k].jour;
+    bouton.setAttribute('aria-disabled', String(!!fermee('reglages', s, e)));
+  }
   // --- Alertes : en cours, alerte de test (F18), alertes du socle par ntfy (U31)
   // Le socle prévient lui-même, application fermée, par un sujet ntfy privé que
   // l'application tire au sort et lui donne : le socle ne rend que l'hôte de
@@ -3752,6 +3920,8 @@ const App = (() => {
     const r = n => c.querySelector(`[data-r="${n}"]`);
     switch (panneauActif) {
       case 'zone': patcherZone(e); break;
+      case 'menu': patcherMenu(s, e, c); break;
+      case 'animal': patcherAnimal(s, e, c); break;
       case 'plages': patcherPlages(s, e, r); break;
       case 'vacances': patcherVacances(s, e, r); break;
       case 'reglages': case 'programme': case 'securite':
@@ -3945,18 +4115,38 @@ const App = (() => {
       <div class="boutons centre"><button type="button" class="btn btn-secondaire" data-action="actualiserJournal"${j.chargement ? ' disabled' : ''}>${t('jnlActualiser')}</button></div>`;
   }
 
-  // --- Une zone, façon climatisation : la cible en grand, réglée par pas de
-  // 0,5 °C ; l'envoi part une seconde après le dernier appui.
+  // --- Une zone : un cadran dit ce qu'il fait (la mesure le long de l'arc, la
+  // cible en repère), une carte règle la cible par pas de 0,5 °C ; l'envoi
+  // part une seconde après le dernier appui.
   let zoneOuverte = 0, periodeChoisie = null;      // null : la période en cours
+  // L'arc du cadran : trois quarts de tour, du bas à gauche au bas à droite,
+  // pour la plage des consignes (10 à 45 °C).
+  const ARC = { min: 10, max: 45, piste: 'M60.8 219.2A112 112 0 1 1 219.2 219.2' };
+  function pointArc(v) {
+    const p = Math.max(0, Math.min(1, ((+v || ARC.min) - ARC.min) / (ARC.max - ARC.min)));
+    const a = (135 + 270 * p) * Math.PI / 180;
+    return { p, x: (140 + 112 * Math.cos(a)).toFixed(1), y: (140 + 112 * Math.sin(a)).toFixed(1) };
+  }
+  // Du SVG plutôt qu'un style en ligne, que la CSP refuse ; les couleurs
+  // viennent de la feuille de style (celle de la zone, par data-z).
+  function cadran(z, e, cible) {
+    const panne = !!z.defaut;
+    const m = pointArc(panne ? 0 : z.temp), c = pointArc(cible);
+    return `<svg class="cadran-arc" viewBox="0 0 280 250" aria-hidden="true"><path class="piste" d="${ARC.piste}"/>
+        <path class="mesure" d="M60.8 219.2A112 112 0 ${+(m.p > 2 / 3)} 1 ${m.x} ${m.y}"/><circle class="repere" cx="${c.x}" cy="${c.y}" r="7"/></svg>
+      <div class="cadran-centre"><span class="cadran-sur">${t(e.enLigne ? 'ilFait' : 'horsLigne')}</span>
+        <span class="cadran-temp">${grandDeg(z)}</span>
+        <span class="cadran-etat${panne ? ' ko' : ''}">${panne ? t('defautLib', { d: esc(z.defaut) }) : e.enLigne ? etatZone(z)
+          : e.derniereMaj ? t('releveA', { h: heureOuJour(e.derniereMaj) }) : ''}</span></div>`;
+  }
   function structureZone() {
     const i = zoneOuverte;
     return `<div class="clim" data-z="${i}">
-      <p class="ligne-etat centre" data-r="zetat"></p>
-      <div class="illustration" data-r="zvue"></div>
-      <div class="reglage-cible">
-        <button type="button" class="rond grand-rond" data-action="cible" data-pas="-0.5" aria-label="${t('baisser')}">${icone('i-retour')}</button>
-        <div><div class="cible-geante" aria-live="polite" data-r="zcible"></div><p class="aide" data-r="zlib"></p></div>
-        <button type="button" class="rond grand-rond" data-action="cible" data-pas="0.5" aria-label="${t('monter')}">${icone('i-suite')}</button>
+      <div class="cadran" data-r="zvue"></div>
+      <div class="carte reglage-cible">
+        <button type="button" class="rond grand-rond" data-action="cible" data-pas="-0.5" aria-label="${t('baisser')}">${icone('i-moins')}</button>
+        <div><p class="aide sur-cible" data-r="zlib"></p><div class="cible-geante" aria-live="polite" data-r="zcible"></div></div>
+        <button type="button" class="rond grand-rond" data-action="cible" data-pas="0.5" aria-label="${t('monter')}">${icone('i-plus')}</button>
       </div>
       <div class="segment" role="group" aria-label="${t('periode')}" data-r="zseg"></div>
       <p class="ensuite" data-r="zensuite"></p>
@@ -3978,20 +4168,19 @@ const App = (() => {
     const per = periodeAffichee(z, e), p = periodeZone(z, e);
     const champ = /** @type {any} */ ($('#' + (per === 'jour' ? 'j' : 'n') + i));
     const valeur = champ && champ.value !== '' ? nombre(champ.value) : z[per];
-    peindre(r('zetat'), `<span>${t('actuellement', { t: z.defaut ? '—' : deg(z.temp) + '°', e: z.defaut ? t('defautLib', { d: esc(z.defaut) }) : etatZone(z).toLowerCase() })}</span>`);
-    peindre(r('zvue'), vueDessus(e, i));
     // Plages horaires actives : ce sont elles qui fixent la consigne ; la zone
     // montre celle du moment et renvoie vers les plages.
     const parPlages = plagesActives(socleOuvert);
+    const cible = parPlages ? z.consigne : valeur;
+    peindre(r('zvue'), cadran(z, e, cible));
     c.querySelectorAll('[data-action="cible"]').forEach(b => b.setAttribute('aria-disabled', String(parPlages || lectureSeule(socle(socleOuvert)))));
     const seg = r('zseg');
     if (seg) seg.classList.toggle('un', parPlages);
+    peindre(r('zcible'), `${deg(cible)}<span>°</span>`);
     if (parPlages) {
-      peindre(r('zcible'), `${deg(z.consigne)}<span>°</span>`);
       texte(r('zlib'), z.plage ? t('ciblePlage', { p: z.plage }) : t('ciblePlages'));
       peindre(seg, `<button type="button" data-action="panneau" data-nom="plages" aria-pressed="false">${t('modifierPlages')}</button>`);
     } else {
-      peindre(r('zcible'), `${deg(valeur)}<span>°</span>`);
       texte(r('zlib'), t(per === 'jour' ? 'cibleJour' : 'cibleNuit'));
       peindre(seg, ['jour', 'nuit'].map(k => `<button type="button" data-action="periode" data-p="${k}" aria-pressed="${per === k}">${icone(k === 'jour' ? 'i-soleil' : 'i-lune')}${t(k === 'jour' ? 'jourDeg' : 'nuitDeg', { v: deg(z[k]) })}</button>`).join(''));
     }
@@ -4002,7 +4191,7 @@ const App = (() => {
       + rond('data-action="panneau" data-nom="courbes"', 'i-courbes', t('courbe'))
       + rond('data-action="panneau" data-nom="reglages"', 'i-reglages', t('avances')));
   }
-
+  const rond = (a, ic, lib) => `<button type="button" class="rond-lib" ${a}><span class="rond">${icone(ic)}</span>${lib}</button>`;
   // Le bouton de l'apprentissage de la plaque (commande « autotune ») change avec
   // l'état de la zone : il vit dans sa propre région, à côté d'Enregistrer, pour
   // ne pas reconstruire le formulaire. Une plaque pas encore apprise (3.6) le dit.
@@ -4658,6 +4847,12 @@ const App = (() => {
       if (!el) return;
       const d = el.dataset;
       if (d.dlg) { repondreConfirmation(d.dlg === 'oui'); return; }
+      // Un geste grisé (socle muet, partage en lecture seule) dit pourquoi au lieu d'agir.
+      const grise = () => {
+        if (el.getAttribute('aria-disabled') !== 'true') return false;
+        message(t(lectureSeule(socle(socleOuvert)) ? 'lectureSeuleErreur' : 'reglableAuRetour'));
+        return true;
+      };
       switch (d.action) {
         case 'ouvrir':            api.ouvrir(d.id); break;
         case 'montrer':           if (d.vue === 'liste' && vueCourante === 'socle' && panneauActif === 'etat') remonter(); else montrer(d.vue); break;
@@ -4705,7 +4900,13 @@ const App = (() => {
           if (pa.socle) serveur.appel('DELETE', `/api/socles/${encodeURIComponent(pa.socle)}/invitations/${encodeURIComponent(d.inv)}`)
             .then(() => chargerPartage(/** @type {string} */ (pa.socle)), e => message(e.message, true));
           break;
-        case 'panneau':           if (el.getAttribute('aria-disabled') === 'true') message(t(lectureSeule(socle(socleOuvert)) ? 'lectureSeuleErreur' : 'reglableAuRetour')); else api.panneau(d.nom); break;
+        case 'panneau':           if (!grise()) api.panneau(d.nom); break;
+        case 'onglet':            if (!grise()) api.onglet(d.nom); break;
+        case 'espece':            api.espece(d.espece); break;
+        case 'appliquerEspece':   if (!grise()) api.appliquerEspece(); break;
+        case 'entretien':         if (!grise()) demanderEntretien(); break;
+        case 'entretienDuree':    fermerDialogue($('#dlg-entretien')); api.action('entretien', { minutes: +d.minutes }); break;
+        case 'entretienFermer':   fermerDialogue($('#dlg-entretien')); break;
         case 'plEditer':          editerPlage(+d.k); break;
         case 'alEssai':           if (socleOuvert) alerteEssai(socleOuvert); break;
         case 'alCopierSujet': {
@@ -4726,7 +4927,7 @@ const App = (() => {
         case 'exporterCsv':       api.exporterCsv(); break;
         case 'exporterMinute':    api.exporterMinute().catch(e => message(e.message, true)); break;
         case 'envoyerPeriode':    api.envoyerPeriode().catch(e => message(e.message, true)); break;
-        case 'cmd':               if (el.getAttribute('aria-disabled') === 'true') message(t(lectureSeule(socle(socleOuvert)) ? 'lectureSeuleErreur' : 'reglableAuRetour')); else api.action(d.cmd, d.params ? JSON.parse(d.params) : undefined); break;
+        case 'cmd':               if (!grise()) api.action(d.cmd, d.params ? JSON.parse(d.params) : undefined); break;
         case 'mettreAJour':       api.mettreAJour(d.version); break;
         case 'majAutoOp':         api.majAutoOp(d.op, d.jours !== undefined ? +d.jours : undefined); break;
         case 'scanner':           api.scanner(); break;
@@ -4758,6 +4959,7 @@ const App = (() => {
         case 'instQuitter':       api.instQuitter(); break;
         case 'instPlusTard':      api.instPlusTard(); break;
         case 'instHoraires':      horairesInst = d.mode === 'soleil' ? 'soleil' : 'fixe'; peindreHoraires(); break;
+        case 'instEspece':        choisirEspeceInstallation(d.espece); break;
         case 'instNotifs':        api.instNotifs(); break;
         case 'instVoir':          api.instVoir(); break;
       }
@@ -5102,6 +5304,9 @@ const App = (() => {
     const s = socle(inst.id), e = etats[inst.id] || {}, g = generaux[inst.id] || {};
     const zones = (e.zones && e.zones.length ? e.zones : [{}, {}]).slice(0, 4);
     $('#a-nom').value = s && s.nom && s.nom !== s.id ? s.nom : '';
+    // L'animal : aucune puce choisie à l'arrivée ; un choix montre son terrarium
+    // et remplit les températures proposées, qui restent modifiables.
+    html($('#inst-espece'), `<p class="etiquette">${t('espQui')}</p>${pucesEspece('instEspece')}<div class="apercu-espece">${apercuEspece('autre')}</div>`);
     peindre($('#inst-zones'), `<span></span><span class="col-tete">${icone('i-soleil')}${t('instJour')}</span><span class="col-tete">${icone('i-lune')}${t('instNuit')}</span>` +
       zones.map((z, i) => {
         const nom = (z && z.nom) || t('zoneN', { n: i + 1 });
@@ -5116,6 +5321,16 @@ const App = (() => {
     peindreHoraires();
     const max = Math.min(...zones.map(z => (z && +z.max) || 40));
     texte($('#inst-securite'), t('instSecurite', { max: deg(max) }));
+  }
+
+  // L'espèce choisie à l'installation : sa puce, sa vignette, et ses
+  // températures dans la grille (« autre » n'en propose pas : la grille reste).
+  function choisirEspeceInstallation(k) {
+    const racine = $('#inst-espece'), esp = ESPECES[k];
+    marquerEspece(racine, k);
+    html(racine.querySelector('.apercu-espece'), apercuEspece(k));
+    if (!esp.jour) return;
+    [0, 1].forEach(i => doc.querySelectorAll(`#o-j${i}, #o-n${i}`).forEach((/** @type {any} */ el) => { el.value = deg(esp[el.id[2] === 'j' ? 'jour' : 'nuit'][i]); }));
   }
 
   function peindreHoraires() {
@@ -5169,7 +5384,11 @@ const App = (() => {
       if (action === 'globaux') generaux[s.id] = r;
     }
     const nomSocle = String($('#a-nom').value || '').trim();
-    if (nomSocle && nomSocle !== s.nom) { s.nom = nomSocle; sauver(); }
+    if (nomSocle && nomSocle !== s.nom) s.nom = nomSocle;
+    // L'animal choisi (sa puce) reste sur cet appareil, comme le nom.
+    const puce = /** @type {any} */ ($('#inst-espece .puce[aria-pressed="true"]'));
+    if (puce) s.espece = puce.dataset.espece;
+    sauver();
     if (commandes.length) commander(s.id, 'etat').catch(() => {});
   }
 
@@ -5205,6 +5424,10 @@ const App = (() => {
     const z = zones[0] || {};
     texte($('#inst-resume'), g.soleilActif ? t('instResumeSoleil', { id: s.id })
       : t('instResume', { id: s.id, j: enHHMM(z.debutJour !== undefined ? z.debutJour : 480), n: enHHMM(z.debutNuit !== undefined ? z.debutNuit : 1200) }));
+    // Le terrarium de l'espèce choisie, ses zones allumées comme elles chauffent.
+    const photo = $('#inst-photo');
+    peindre(photo, terrarium(especeDe(s)));
+    eclairer(photo, { enLigne: e.enLigne, zones });
     const legende = zones.map((zz, i) => `<span><span class="pastille z${i + 1}" aria-hidden="true"></span>${nomZone(zz, i)} <strong>${deg(zz.temp)}°</strong></span>`).join('');
     peindre($('#inst-courbe'), `<figcaption>${legende}</figcaption>${courbeFin || `<p class="aide">${t('instCourbeVide')}</p>`}`);
     peindreNotifsInstallation();
@@ -5256,7 +5479,9 @@ const App = (() => {
     if (fc) fc.hidden = e !== 'compte';
     if (e === 'compte') dessinerCompte();
     doc.body.dataset.accueil = e;
-    if (e === 'bienvenue') peindre($('#bienvenue-ill'), illustration({ enLigne: true, zones: [{ chauffe: true }, { chauffe: true }] }, 'b'));
+    // La bienvenue montre un terrarium habité, ses deux zones allumées.
+    const ill = $('#bienvenue-ill');
+    if (e === 'bienvenue' && peindre(ill, terrarium('gecko-leopard'))) eclairer(ill, { enLigne: true, zones: [{ chauffe: true }, { chauffe: true }] });
     const lue = $('#bienvenue-etiquette');
     if (lue) {
       lue.hidden = !etiquetteLue && !invitationLue;
@@ -5644,6 +5869,8 @@ const App = (() => {
     reglagesApp(page) {
       const p = PAGES_REGLAGES.includes(page) ? page : 'menu';
       const avant = vueCourante === 'reglages' ? pageReglages : null;
+      // Ouverts depuis un terrarium (aide, exports, copie des réglages) : le retour y ramènera.
+      if (!avant) origineReglages = vueCourante === 'socle' ? ecranCourant(p) : null;
       if (p === 'exports' && avant !== 'exports') { exMail.charge = false; exMail.erreur = ''; }
       if (p === 'partage' && avant !== 'partage') { pa.acces = {}; pa.lien = null; }
       if (p === 'transfert' && avant !== 'transfert') tr.erreurs = {};     // page rouverte : les lectures ratées sont retentées
@@ -5815,6 +6042,7 @@ const App = (() => {
     ouvrir(id) {
       socleOuvert = id;
       panneauActif = 'etat';
+      origineFeuille = null;
       clearTimeout(minuteurCible);
       $('#detail').dataset.socle = '';          // ossature reconstruite à chaque ouverture
       montrer('socle');
@@ -5826,24 +6054,31 @@ const App = (() => {
     // Change de panneau et charge ce qui lui manque. Rien n'est demandé au socle
     // avant d'en avoir besoin : chaque requête traverse le broker, et un socle
     // hors ligne ne répondra de toute façon pas.
-    panneau(nom) {
+    /** @param {string} nom @param {boolean} [remplacer] d'un onglet à l'autre : rien ne s'empile */
+    panneau(nom, remplacer) {
       if (nom !== 'etat' && nom !== 'zone' && !PANNEAUX.includes(nom)) return;     // une rubrique qui n'existe plus (lien, banc d'essai)
       const avant = panneauActif;
+      // Une feuille ouverte d'ailleurs que de son parent (les vacances depuis
+      // l'accueil, les réglages d'une zone depuis son écran) : la flèche de
+      // retour y ramènera. Pas quand c'est l'adresse qui mène ici (retour du
+      // téléphone, rechargement) : son historique dit déjà où retourner.
+      origineFeuille = routeEnCours || avant === nom || avant === (SOUS_PANNEAUX[nom] || 'etat') ? null : ecranCourant(nom);
       panneauActif = nom;
       dessiner();
-      noterAdresse();
+      noterAdresse(remplacer);
       const id = socleOuvert;
       if (!id) return;
-      // Retour à l'accueil : le focus revient là d'où l'on venait.
+      // Retour à l'accueil : le focus revient là d'où l'on venait (la tuile
+      // d'une zone, la pilule des vacances), à défaut sur le nom du terrarium.
       if (nom === 'etat') {
-        const b = $(avant === 'zone' ? `#detail .zone-accueil[data-z="${zoneOuverte}"]` : `#detail .rubrique[data-nom="${avant}"]`);
+        const b = $(avant === 'zone' ? `#detail .zone-accueil[data-z="${zoneOuverte}"]` : `#detail .accueil [data-nom="${avant}"]`) || $('#detail h2');
         if (b) b.focus();
         return;
       }
       doc.documentElement.scrollTop = 0;
       const titre = $('#titre-feuille');
       // Retour d'une sous-feuille : le focus revient sur la ligne qui l'ouvrait.
-      const ligne = SOUS_PANNEAUX[avant] === nom ? $(`#detail [data-action="panneau"][data-nom="${avant}"]`) : null;
+      const ligne = SOUS_PANNEAUX[avant] === nom ? $(`#detail .feuille-panneau [data-action="panneau"][data-nom="${avant}"]`) : null;
       if (ligne) ligne.focus(); else if (titre) titre.focus();
       if (['programme', 'plages'].includes(nom)) chargerProgramme(id, nom === 'plages' && avant !== nom);
       if (nom === 'courbes' && !courbes[id]) api.courbes(24);
@@ -5856,7 +6091,36 @@ const App = (() => {
         commander(id, 'majauto').then(r => { majAutos[id] = r.majAuto; dessiner(); }).catch(() => {});
     },
 
-    // L'écran d'une zone, façon climatisation.
+    // Un onglet du terrarium. « Accueil » remonte ; depuis l'accueil, un onglet
+    // s'empile (le retour du téléphone ramène à l'accueil) ; d'un onglet à
+    // l'autre, il remplace l'entrée courante.
+    onglet(nom) {
+      if (nom === panneauActif) return;
+      if (nom === 'etat') remonter(); else api.panneau(nom, panneauActif !== 'etat');
+    },
+
+    // L'animal d'un terrarium : gardé sur cet appareil, il choisit la photo et
+    // les températures proposées.
+    espece(k) {
+      socle(socleOuvert).espece = k;
+      sauver();
+      dessiner();
+    },
+    // Les températures proposées pour l'espèce, envoyées à chaque zone connue
+    // après confirmation. Avec des plages horaires, ce sont elles qui décident.
+    async appliquerEspece() {
+      const id = socleOuvert, esp = ESPECES[especeDe(socle(id))], zones = etats[id].zones;
+      if (plagesActives(id)) { message(t('ciblePlagesMessage')); return; }
+      const connues = [0, 1].filter(i => zones[i]);
+      const lignes = connues.map(i => t('espZone', { z: zones[i].nom || t('zoneN', { n: i + 1 }), j: deg(esp.jour[i]), n: deg(esp.nuit[i]) }));
+      if (!await confirmer({ titre: t('espAppliquerTitre'), texte: lignes.join(' ') + ' ' + t('espAppliquerTexte'), ok: t('espAppliquerOk') })) return;
+      for (const i of connues) {
+        if (!await envoyer(id, 'zone', { z: i, jour: esp.jour[i], nuit: esp.nuit[i] })) return;
+      }
+      commander(id, 'etat').catch(() => {});
+    },
+
+    // L'écran d'une zone : un cadran pour ce qu'il fait, une carte pour la cible.
     zone(i) {
       zoneOuverte = i;
       periodeChoisie = null;

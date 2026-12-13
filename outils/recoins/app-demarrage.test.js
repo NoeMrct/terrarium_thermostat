@@ -259,15 +259,17 @@ test('liste et accueil : socle muet, hors ligne avec son adresse IP, protocole p
   h.App.ouvrir('terra777777');
   await h.avancer(20);
   assert.ok(h.$('#detail [data-r="entete"] .badge.warn'));
-  // Alertes en attente et plages actives : les résumés des rubriques le disent.
+  // Alertes en attente et plages actives : l'en-tête de l'accueil et les résumés des rubriques le disent.
   h.repondre((id, c) => (c.action === 'programme' ? { actif: true, weekend: false, semaine: [{ debut: 480, nom: 'A', consignes: [30, 26] }], weekEnd: [{ debut: 480, nom: 'A', consignes: [30, 26] }] } : undefined));
   h.App.ouvrir('terraDEF456');
   await h.publier('terrarium/terraDEF456/reponse', { req: 'x', ok: true, zones: [zone(0), zone(1)], uptime: 1, alertesEnAttente: 2 });
+  await h.avancer(20);
+  assert.match(h.texte('#detail [data-r="entete"] .badge.warn'), /2 alerte/);
   h.App.panneau('programme');
   await h.avancer(50);
-  h.App.panneau('etat');
+  assert.match(h.texte('#detail [data-r="prog-plages"]'), /1 plages/);
+  h.App.panneau('menu');
   await h.avancer(20);
-  assert.match(h.texte('#detail [data-r="s-programme"]'), /1 plages/);
   assert.match(h.texte('#detail [data-r="s-alertes"]'), /2 alerte/);
   // La vue compacte : un socle muet y est dit muet.
   const c = await appli({ stockage: { 'terrarium.compacte': '1' } });
@@ -283,20 +285,34 @@ test('boutons et champs : commandes (acceptée, grisée hors ligne, en lecture s
   h.repondre((id, c) => (c.action === 'entretien' ? { zonesSimultanees: 0 } : undefined));
   h.App.ouvrir(ID);
   await h.avancer(20);
-  await h.cliquer('#detail [data-action="cmd"][data-cmd="entretien"]');
+  // L'entretien : le tiroir demande la durée, puis la commande part.
+  await h.cliquer('#detail [data-action="entretien"]');
+  assert.ok(h.$('#dlg-entretien').open);
+  await h.cliquer('#dlg-entretien [data-action="entretienFermer"]');
+  assert.ok(!h.$('#dlg-entretien').open);
+  assert.equal(h.commandes('entretien').length, 0);
+  await h.cliquer('#detail [data-action="entretien"]');
+  await h.cliquer('#dlg-entretien [data-action="entretienDuree"][data-minutes="30"]');
   await h.avancer(20);
-  assert.equal(h.commandes('entretien').length, 1);
+  assert.deepEqual(h.commandes('entretien').map(c => c.minutes), [30]);
+  // Hors ligne : la commande est grisée, un appui dit pourquoi.
   h.bus.publier(`terrarium/${ID}/statut`, 'hors ligne', { retain: true });
   await h.avancer(20);
-  await h.cliquer('#detail [data-action="cmd"][data-cmd="reset"]');
-  assert.ok(h.messages.at(-1).texte);
+  await h.cliquer('#detail [data-action="entretien"]');
+  assert.equal(h.messages.at(-1).texte, 'Réglable au retour du socle');
+  assert.ok(!h.$('#dlg-entretien').open);
+  // En lecture seule : lever un défaut, ouvrir une rubrique qui règle le socle.
   h.App.ouvrir('terraDEF456');
-  await socleEnLigne(h, { id: 'terraDEF456' });
+  await socleEnLigne(h, { id: 'terraDEF456', zones: [zone(0, { defaut: 'SONDE' }), zone(1)] });
   await h.avancer(20);
   await h.cliquer('#detail [data-action="cmd"][data-cmd="reset"]');
   assert.match(h.messages.at(-1).texte, /lecture seule/);
+  assert.equal(h.commandes('reset').length, 0);
+  await h.cliquer('#detail .onglet[data-nom="menu"]');
+  await h.avancer(20);
   await h.cliquer('#detail .rubrique[data-nom="general"]');
   assert.match(h.messages.at(-1).texte, /lecture seule/);
+  assert.equal(h.texte('#titre-feuille'), 'Réglages');
   // Un clic sur le document lui-même, un changement sur un champ sans identifiant.
   h.doc.dispatchEvent(new h.w.MouseEvent('click', { bubbles: true }));
   h.doc.body.insertAdjacentHTML('beforeend', '<select id="" class="libre"><option>a</option></select>');

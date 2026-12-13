@@ -33,8 +33,9 @@ const FEUILLES = [
       'app/mentions-legales.html', 'app/mentions-legales.en.html', 'app/confidentialite.html',
       'app/confidentialite.en.html', 'app/404.html', 'app/atelier.html', 'app/atelier.js', 'outils/construire-aide.js',
       'serveur/console/index.html', 'serveur/console/console.js'],
-    // app.js, illustration du socle : lz${i} (lueur), 'zc' + k (zone choisie).
-    prefixes: ['lz', 'zc']
+    // Plus aucune classe composée à l'exécution : le terrarium est une photo,
+    // choisie par l'attribut data-espece.
+    prefixes: []
   },
   {
     feuille: 'app/atelier.css',

@@ -25,7 +25,7 @@ const DEMARRAGE = ['index.html', 'style.css', 'app.js', 'mqtt.js', 'sw.js', 'man
 // Chargés à la demande : l'anglais (C2), l'onglet Service.
 const A_LA_DEMANDE = ['textes.en.js', 'service.js'];
 // Déjà compressée (woff2) : mesurée telle quelle, téléchargée une fois.
-const POLICES = ['polices/inter-latin-wght.woff2'];
+const POLICES = ['polices/inter-latin-wght.woff2', 'polices/manrope-latin-wght.woff2'];
 const MINIFIES = ['app.js', 'mqtt.js', 'sw.js', 'textes.en.js', 'service.js'];
 const MODULES = ['textes.en.js', 'service.js'];   // modules ES : minifiés comme tels
 

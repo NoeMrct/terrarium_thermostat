@@ -102,7 +102,7 @@ thermomètre infrarouge avant d'installer un animal.
 
 Ce manuel est la notice technique (support, atelier, montage soi-même) ; l'application sert aux
 utilisateurs un guide plus court, `docs/guide.md`. Elle ne leur montre rien de technique : la santé
-du socle, le bloc d'alimentation, l'alerte de test et les outils de l'onglet **Service** ne
+du socle, le bloc d'alimentation, l'alerte de test et les outils de la rubrique **Service** ne
 paraissent que pour un compte de l'équipe (support ou administrateur du serveur) ou une connexion
 directe au broker.
 
@@ -119,7 +119,7 @@ Pour se connecter, deux cas :
   adresse `wss://…:8884/mqtt`, l'identifiant et le mot de passe qu'il t'a donnés ; **Tester la
   connexion** dit tout de suite si c'est bon.
 
-Le bouton **+** lance l'**installation d'un socle**, en trois étapes :
+**Ajouter un socle**, sous la liste, lance l'**installation d'un socle**, en trois étapes :
 
 1. **L'étiquette** : scanne le QR (sous le socle, sur la boîte, ou sur son écran), ou recopie la
    référence (`terraXXXXXX`) et le code d'appairage. Une étiquette récente porte un lien : l'appareil
@@ -130,17 +130,20 @@ Le bouton **+** lance l'**installation d'un socle**, en trois étapes :
    relié à ton compte » avec le serveur Terrariums). Un mauvais code ramène à l'étiquette ; un socle
    qui n'arrive pas au bout de quatre minutes donne les causes habituelles. **Terminer plus tard**
    garde le socle dans la liste.
-3. **Les réglages de départ** : le nom du terrarium, les consignes de jour et de nuit de chaque zone
+3. **Les réglages de départ** : le nom du terrarium, l'animal qui y vit (il remplit les consignes
+   proposées pour son espèce, voir « Régler »), les consignes de jour et de nuit de chaque zone
    (et leurs noms), horaires fixes ou au rythme du soleil. La coupure de sécurité est rappelée.
 
-**C'est prêt** montre les premières minutes de chauffe et propose d'activer les alertes.
+**C'est prêt** montre le terrarium de l'espèce choisie et les premières minutes de chauffe, et
+propose d'activer les alertes.
 
 L'application peut s'installer comme une vraie application (bouton « Installer l'application », ou
 Partager → Sur l'écran d'accueil sur iPhone). Elle fonctionne alors hors ligne pour sa partie
 interface, et se met à jour toute seule en proposant « Recharger ».
 
-Sous la liste des socles, **Réglages de l'application** rassemble le compte, la langue, le thème
-(clair, sombre, ou celui du téléphone), le code de verrouillage et l'aide. **Organiser mes socles** y range la liste : ordre (flèches), noms, **groupes**
+En haut de la liste, le bouton rond ouvre les **Réglages de l'application** (on y vient aussi par
+l'onglet Réglages d'un terrarium) : le compte, la langue, le thème (clair, sombre, ou celui du
+téléphone), le code de verrouillage et l'aide. **Organiser mes socles** y range la liste : ordre (flèches), noms, **groupes**
 (« Maison », « Élevage »…, un socle descendu en fin de groupe passe dans le suivant), **vue
 compacte** (une ligne par socle et ses deux températures, pour qui en a beaucoup) et **actions
 groupées** : entretien de 30 minutes ou levée des défauts sur tous les socles cochés, avec le compte
@@ -169,11 +172,41 @@ avec ton compte.
 
 ## 7. Régler
 
-L'accueil d'un socle montre ses deux zones en grand, quatre boutons ronds (Entretien, Lever les
-défauts, Alertes, Mises à jour) et ses rubriques. Un appui sur une zone ouvre son écran : la cible
-en grand, réglée par les chevrons ‹ › de 0,5 °C en 0,5 °C, pour le jour ou pour la nuit ; elle part
-au socle une seconde après le dernier appui. Les rubriques **Températures**, **Programmation** et
-**Sécurité** donnent tout le reste.
+L'accueil d'un terrarium le montre en photo, dans le décor de son espèce : une lueur orange du côté
+du point chaud et une bleue du côté de la zone fraîche s'allument quand leur tapis chauffe
+(atténuées quand la zone attend son tour). Au-dessus, une ligne d'état (tout va bien, entretien,
+vacances ; jour, nuit ou plage en cours, et jusqu'à quand) ; en dessous, les deux zones en grand et
+trois raccourcis : **Entretien** (15 minutes, 30 minutes ou 1 heure ; **Reprendre** pendant qu'il
+court), **Vacances** et **Aide**. Un défaut fait apparaître une carte en haut de l'accueil, avec
+son conseil et **Lever les défauts**. Le nom du terrarium ramène à la liste.
+
+Quatre onglets en bas de l'écran : **Accueil**, **Courbes**, **Horaires** et **Réglages**. Ce
+dernier range les rubriques du terrarium (**Nom et animal**, **Températures**, **Sécurité**,
+**Alertes**), celles du socle (**Journal**, **Appareil**, **Service**, **Mises à jour**) et la porte
+des réglages de l'application. La flèche d'une rubrique ramène à l'écran d'où l'on vient.
+
+Un appui sur une zone ouvre son écran : un cadran pour la mesure, la cible en grand, réglée par
+− et + de 0,5 °C en 0,5 °C, pour le jour ou pour la nuit ; elle part au socle une seconde après le
+dernier appui. La rubrique **Températures**, l'onglet **Horaires** et la rubrique **Sécurité**
+donnent tout le reste.
+
+**Nom et animal** : le nom du terrarium et l'espèce qui y vit. L'espèce choisit la photo du
+terrarium (dans la liste, sur l'accueil, à l'installation) et propose des températures de départ,
+envoyées au socle par **Appliquer ces températures** après confirmation (pas tant que des plages
+horaires sont actives : ce sont elles qui portent les consignes). Elle n'est gardée que sur
+l'appareil, comme le nom : un autre téléphone, ou un proche invité, choisit la sienne.
+
+| Espèce | Point chaud, jour / nuit | Zone fraîche, jour / nuit |
+|---|---|---|
+| Gecko léopard | 32 / 26 °C | 26 / 22 °C |
+| Python royal | 32 / 26 °C | 27 / 23 °C |
+| Pogona | 36 / 22 °C | 27 / 20 °C |
+| Gecko à crête | 26 / 20 °C | 22 / 18 °C |
+| Serpent des blés | 29 / 20 °C | 24 / 18 °C |
+| Autre animal | aucune proposition | aucune proposition |
+
+Ce sont des repères de départ, sous la coupure de sécurité (40 °C d'origine) : à ajuster à
+l'animal, au terrarium et à la mesure d'un thermomètre indépendant.
 
 | Réglage | Ce que c'est | Valeur de départ |
 |---|---|---|
@@ -195,7 +228,7 @@ réglée (le bloc, et si deux tapis peuvent chauffer ensemble ou à tour de rôl
 que dans **Service**, quand le bloc ou les tapis changent, après une confirmation. Rubrique **Appareil** : le cyclage saisonnier, les statistiques, la santé du
 socle, les sauvegardes de réglages.
 
-Avec le firmware 3.5, l'application règle aussi ce qui suit (le soleil dans Programmation, la zone
+Avec le firmware 3.5, l'application règle aussi ce qui suit (le soleil dans Horaires, la zone
 prioritaire dans Sécurité, le reste dans Appareil) ; dans
 l'interface locale, c'est **Réglages → Réglages généraux** :
 
@@ -211,7 +244,7 @@ l'interface locale, c'est **Réglages → Réglages généraux** :
 
 ### Plages horaires, saisons, préchauffage et vacances
 
-**Programmation** s'ouvre sur la journée en cours : la période ou la plage du moment, ses cibles
+L'onglet **Horaires** s'ouvre sur la journée en cours : la période ou la plage du moment, ses cibles
 et l'heure du prochain changement, et une frise des 24 heures où un trait marque l'instant présent.
 Deux lignes mènent plus loin.
 
@@ -317,7 +350,7 @@ Le socle garde ses derniers événements ; les plus anciens s'effacent d'eux-mê
 
 ## 11. Entretenir
 
-- **Entretien** (bouton rond de l'accueil du socle) : coupe le chauffage le temps de nettoyer, puis reprend tout
+- **Entretien** (raccourci de l'accueil du terrarium) : coupe le chauffage le temps de nettoyer, puis reprend tout
   seul à l'heure dite.
 - **Sauvegarde des réglages** (rubrique Appareil) : un fichier JSON avec consignes, horaires et
   réglages de l'appareil, à réimporter sur un socle de rechange.
@@ -418,7 +451,7 @@ seconde : jamais avec un animal dessus).
 
 ### Assistance à distance (avec le serveur Terrariums)
 
-Dans l'onglet **Service** d'un socle, la carte **Assistance** sert à écrire au support et à lire
+Dans la rubrique **Service** d'un socle, la carte **Assistance** sert à écrire au support et à lire
 ses réponses (une notification prévient d'une réponse). Si le support a besoin de regarder le
 socle, il vous le demande : l'application l'affiche, et vous choisissez **Autoriser le support
 (24 h)** ou **Refuser**.
@@ -427,7 +460,7 @@ socle, il vous le demande : l'application l'affiche, et vous choisissez **Autori
   prévenu), jamais au-delà de 7 jours. Vous le fermez à tout moment : **Fermer l'accès** dans
   l'application, ou sur la page locale du socle.
 - Pendant l'accès, l'écran du socle affiche **Support connecté** ; chaque geste du support est
-  noté au journal du socle (onglet Service, ou page locale).
+  noté au journal du socle (rubrique Service, ou page locale).
 - Votre code d'appairage ne quitte pas votre téléphone : l'application tire une clé valable le
   temps de l'accès, que le socle accepte et refuse ensuite de lui-même. La coupure de sécurité à
   40 °C reste active quoi qu'il arrive.

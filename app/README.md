@@ -142,31 +142,36 @@ sur `localhost`.
    remplace le code ; le jeton de session sert de mot de passe au broker.
    « Mon compte » (bas de la liste) gère les clés, exporte et supprime le
    compte. Avec un broker MQTT : son adresse `wss://…` et ses identifiants.
-2. **+** ouvre l'assistant d'installation : l'étiquette (scan ou saisie de la
-   référence et du code), le Wi-Fi (rejoindre `terrarium-config-…`, choisir son
-   réseau sur la page qui s'ouvre ; l'application coche Wi-Fi, serveur, heure et
-   code à mesure qu'elle les voit), puis les réglages de départ (nom,
-   consignes, horaires). Une relance de l'application reprend l'étape en cours.
+2. **Ajouter un socle** ouvre l'assistant d'installation : l'étiquette (scan ou
+   saisie de la référence et du code), le Wi-Fi (rejoindre `terrarium-config-…`,
+   choisir son réseau sur la page qui s'ouvre ; l'application coche Wi-Fi,
+   serveur, heure et code à mesure qu'elle les voit), puis les réglages de
+   départ (nom, animal, consignes, horaires). Une relance de l'application
+   reprend l'étape en cours.
 3. « Ajouter à l'écran d'accueil » depuis le menu du navigateur : l'application
    s'installe avec son icône, sans barre d'adresse. Les icônes PNG de
    `icones/` sont là pour ça — iOS ignore les icônes SVG, et sans elles
    l'écran d'accueil montrerait une capture floue de la page.
-4. Rubrique **Alertes** d'un socle → « Activer les notifications » pour être
-   prévenu d'un défaut sans avoir à regarder l'écran.
+4. Onglet **Réglages** d'un terrarium, rubrique **Alertes** → « Activer les
+   notifications » pour être prévenu d'un défaut sans avoir à regarder l'écran.
 
-Chaque socle a un accueil : le terrarium dessiné, dont les zones s'éclairent
-quand elles chauffent, ses deux zones en grand (un appui ouvre l'écran de la
-zone, cible réglée par chevrons de 0,5 °C), quatre boutons ronds (Entretien,
-Lever les défauts, Alertes, Mises à jour) et des rubriques qui s'ouvrent en
-feuilles :
+Chaque terrarium a un accueil : sa photo dans le décor de l'espèce choisie
+(`terrariums/`, un rendu par espèce, en clair et en sombre), où une lueur
+s'allume du côté de chaque zone qui chauffe ; une ligne d'état ; ses deux
+zones en grand (un appui ouvre l'écran de la zone : un cadran, la cible
+réglée par − et + de 0,5 °C) ; trois raccourcis (Entretien, Vacances, Aide).
+Quatre onglets en bas de l'écran : Accueil, **Courbes**, **Horaires** et
+**Réglages**, dont les rubriques s'ouvrent en feuilles :
 
-| Rubrique | Ce qu'on y fait |
+| Onglet ou rubrique | Ce qu'on y fait |
 |---|---|
-| **Températures** | Nom, consignes jour/nuit, bande et calibration de chaque zone, autotune |
-| **Programmation** | Horaires et rampe ; jour et nuit au soleil (firmware 3.5) |
-| **Courbes** | 6 h à 30 jours d'historique, demandés au socle à l'ouverture |
-| **Alertes** | Notifications du navigateur ou du serveur |
+| **Courbes** (onglet) | 6 h à 30 jours d'historique, demandés au socle à l'ouverture |
+| **Horaires** (onglet) | Horaires et rampe ; jour et nuit au soleil (firmware 3.5) ; plages, saisons, vacances |
+| **Nom et animal** | Le nom du terrarium, l'espèce (sa photo, ses températures de départ proposées) ; gardés sur l'appareil |
+| **Températures** | Consignes jour/nuit et calibration de chaque zone, apprentissage de la plaque |
 | **Sécurité** | Coupure max par zone, alimentation, zone prioritaire |
+| **Alertes** | Notifications du navigateur ou du serveur |
+| **Journal** | Ce qui s'est passé, jour par jour |
 | **Appareil** | Santé, écran, coût et rapport, cyclage saisonnier, statistiques 24 h, sauvegardes, redémarrage |
 | **Service** | Assistance (avec le serveur Terrariums : écrire au support, autoriser ou fermer son accès au socle), sondes, essai de chauffe, calibration, journal, résumés, surveillance, sauvegarde du socle (firmware 3.5, module chargé à la demande) |
 | **Mises à jour** | Firmware : version publiée, installation par le socle, étape en cours |
@@ -229,7 +234,19 @@ l'application le propose (« Recharger ») au lieu de l'imposer au milieu d'un
 réglage. Le nom du cache est réécrit à chaque déploiement par
 `outils/preparer-publication.js` (commande de build Netlify) : rien à incrémenter
 à la main. Le même script écrit `version.json`, que l'application affiche en pied
-de page et dans le diagnostic.
+de page et dans le diagnostic. Les photos des terrariums (`terrariums/`) ne sont
+pas dans la coque : chacune entre dans le cache à son premier affichage, et
+reste disponible hors connexion ensuite.
+
+**Le terrarium est une photo, choisie par la feuille de style.** Un rendu 3D par
+espèce (gecko léopard, python royal, pogona, gecko à crête, serpent des blés, et
+un terrarium sans animal), en clair et en sombre, en grand et en vignette :
+28 fichiers WebP, 0,7 Mo en tout, dont un seul est chargé par écran. L'élément
+`.terrarium` porte `data-espece` ; `style.css` en déduit l'image de fond selon
+le thème, et deux lueurs (`.halo`, une par zone) s'allument par-dessus quand la
+zone chauffe. Aucun style en ligne, aucune balise `<img>` à tenir à jour. L'espèce
+n'est connue que de l'appareil (`config.socles[].espece`) : ni le socle ni le
+serveur ne la reçoivent.
 
 **Le client MQTT est écrit pour l'application.** `mqtt.js` fait quelques
 kilo-octets là où MQTT.js en faisait 369 : connexion, abonnements, publication

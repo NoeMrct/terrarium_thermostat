@@ -75,21 +75,36 @@ test('vue compacte : hors ligne, défaut, silencieux, tout va bien ; socle sans 
   assert.match(t, /tout va bien/);
 });
 
-test('vue de dessus d\'une zone : la seconde zone, une zone inconnue, socle hors ligne ou zone en défaut', async () => {
+test('lueurs du terrarium et cadran d\'une zone : la seconde zone inconnue, une zone qui attend son tour, zone en défaut, socle hors ligne', async () => {
   const h = creerApp({ stockage: CONFIG });
   await h.avancer(10);
   await socleEnLigne(h, { zones: [zone(0, { demande: undefined })] });
   h.App.ouvrir(ID);
-  h.App.zone(1);                                  // la zone 2 n'a encore rien publié
   await h.avancer(100);
-  assert.ok(h.$('#detail svg.ill'));
+  // La zone 1 chauffe, la zone 2 n'a encore rien publié : une seule lueur sous le terrarium.
+  const lueurs = () => h.$$('#detail .vedette .halo').map(x => x.className);
+  assert.deepEqual(lueurs(), ['halo chauffe', 'halo']);
+  h.App.zone(1);                                  // son écran attend ses mesures : cadran vide
+  await h.avancer(100);
+  assert.equal(h.$('#detail .cadran').innerHTML, '');
+  // Elle arrive en défaut : aucun arc de mesure, le défaut écrit au centre.
   await h.publier(`terrarium/${ID}/zone2/etat`, zone(1, { defaut: 'SONDE' }));
   await h.avancer(100);
+  assert.match(h.texte('#detail .cadran-etat.ko'), /SONDE/);
+  assert.match(h.$('#detail .cadran .mesure').getAttribute('d'), /^M60\.8 219\.2A112 112 0 0 1 60\.8 219\.2$/);
+  // La zone 1 attend son tour : sa lueur s'atténue ; la zone en défaut reste éteinte.
+  await h.publier(`terrarium/${ID}/zone1/etat`, zone(0, { chauffe: false, demande: 40 }));
+  h.App.panneau('etat');
+  await h.avancer(100);
+  assert.deepEqual(lueurs(), ['halo attend', 'halo']);
+  // Hors ligne : plus aucune lueur, et le cadran le dit.
   await h.publier(`terrarium/${ID}/statut`, 'hors ligne', { retain: true });
   await h.avancer(100);
+  assert.deepEqual(lueurs(), ['halo', 'halo']);
   h.App.zone(0);
   await h.avancer(100);
-  assert.match(h.$('#detail svg.ill').outerHTML, /opacity="0"/);
+  assert.equal(h.texte('#detail .cadran-sur'), 'hors ligne');
+  assert.match(h.texte('#detail .cadran-etat'), /Relevé à/);
 });
 
 test('carte hors ligne : dernière nouvelle d\'hier, d\'avant-hier, en français et en anglais', async () => {
@@ -129,7 +144,7 @@ test('retour en arrière : depuis la liste rien au-dessus ; history.back qui éc
   await h.avancer(10);
   h.w.history.back = () => { throw new Error('SecurityError'); };
   await remonter(h);                                   // l'historique refuse : l'écran remonte quand même
-  assert.ok(h.$('#detail .rubrique'));
+  assert.equal(h.$('#detail [data-r="accueil"]').hidden, false);
   h.App.reglagesApp('organiser');
   await h.avancer(10);
   await remonter(h);

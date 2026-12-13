@@ -142,7 +142,7 @@ test('stockage qui refuse : vue compacte, reprise d\'installation ; thème sombr
     P.removeItem = function (k) { if (k === 'terrarium.installation') throw new w.DOMException('refusé', 'SecurityError'); return vraie.call(this, k); };
   } });
   assert.equal(h.doc.documentElement.dataset.theme, 'sombre');
-  assert.ok(h.$$('meta[name="theme-color"]').every(m => m.getAttribute('content') === '#0d0e10'));
+  assert.ok(h.$$('meta[name="theme-color"]').every(m => m.getAttribute('content') === '#0e1210'));
   h.stockageRefuse(['getItem'], ['terrarium.compacte']);
   await socleEnLigne(h);
   await h.avancer(20);
@@ -205,22 +205,28 @@ test('historique local : mesures absentes, zone 2 en défaut, tout effacer deux 
 test('boutons, formulaires et champs : rubriques, commandes, notifications du serveur, code, verrou, quitter l\'installation, organiser, copier les réglages, restaurer un fichier', async () => {
   const conf = { ...CONFIG_COMPTE, socles: [{ id: ID, jeton: CODE, nom: 'Pythons' }, { id: 'terraDEF456', jeton: CODE, nom: 'Boas' }] };
   const h = await appli({ adresse: 'https://app.exemple.fr/', config: conf, serveur: { socles: [ID, 'terraDEF456'], equipe: true } });
-  await socleEnLigne(h);
+  await socleEnLigne(h, { zones: [zone(0), zone(1, { defaut: 'SONDE' })] });
   await socleEnLigne(h, { id: 'terraDEF456' });
   h.repondre((id, c) => (c.action === 'reset' ? {} : undefined));
   h.App.ouvrir(ID);
   await h.avancer(20);
-  // Une rubrique : ouverte au toucher ; une commande sans paramètres.
-  await h.cliquer('#detail .rubrique[data-nom="courbes"]');
+  // Un onglet : ouvert au toucher ; une commande sans paramètres (lever le défaut).
+  await h.cliquer('#detail .onglet[data-nom="courbes"]');
   assert.equal(h.texte('#titre-feuille'), 'Courbes');
-  h.App.panneau('etat');
+  assert.equal(h.$('#detail .onglet[data-nom="courbes"]').getAttribute('aria-current'), 'page');
+  await h.cliquer('#detail .onglet[data-nom="etat"]');
   await h.avancer(20);
   await h.cliquer('#detail [data-action="cmd"][data-cmd="reset"]');
   await h.avancer(20);
   assert.equal(h.commandes('reset').length, 1);
-  // Hors ligne : la rubrique qui demande le socle le dit.
+  // Hors ligne : l'onglet et la rubrique qui demandent le socle le disent.
   h.bus.publier(`terrarium/${ID}/statut`, 'hors ligne', { retain: true });
   await h.avancer(20);
+  await h.cliquer('#detail .onglet[data-nom="programme"]');
+  assert.equal(h.messages.at(-1).texte, 'Réglable au retour du socle');
+  await h.cliquer('#detail .onglet[data-nom="menu"]');
+  await h.avancer(20);
+  assert.equal(h.texte('#titre-feuille'), 'Réglages');
   await h.cliquer('#detail .rubrique[data-nom="reglages"]');
   assert.equal(h.messages.at(-1).texte, 'Réglable au retour du socle');
   // Les notifications du serveur, demandées depuis les alertes (sans service worker : refusées).

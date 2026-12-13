@@ -18,7 +18,7 @@
    IndexedDB, WebCrypto, Pointer Events).
    ============================================================================= */
 
-/* global document, navigator, caches, window, localStorage, indexedDB, location, App, ServiceWorkerRegistration, Notification */
+/* global document, navigator, caches, window, localStorage, indexedDB, location, App, ServiceWorkerRegistration, Notification, getComputedStyle, Image */
 const fs = require('fs');
 const { servirApp } = require('./servir-app');
 let playwright;
@@ -79,7 +79,7 @@ const serveur = servirApp({ port: PORT, versionTest: { version: 'test', commit: 
   v('connecté au broker via le client maison', (await page.textContent('#lien')) === 'connecté', await page.textContent('#lien'));
 
   console.log('\n== Installation du socle');
-  await page.click('.titre-page [data-action="ajoutSocle"]');
+  await page.click('#vue-liste [data-action="ajoutSocle"]:visible');      // liste vide : le bouton de l'écran d'accueil
   await page.waitForTimeout(300);
   if (await page.isVisible('[data-pas="scan"]')) await page.click('[data-pas="scan"] [data-action="instPas"]');
   v('l\'assistant s\'ouvre, étape 1 sur 3', await page.isVisible('#form-socle') && (await page.textContent('#inst-etape')) === 'Étape 1 sur 3');
@@ -101,11 +101,23 @@ const serveur = servirApp({ port: PORT, versionTest: { version: 'test', commit: 
   await page.evaluate(() => App.montrer('liste'));
   await page.waitForFunction(() => /\d+,\d°/.test(document.querySelector('#socles').innerHTML), null, { timeout: 8000 }).catch(() => {});
   v('températures affichées', /\d+,\d°/.test(await page.innerHTML('#socles')));
-  const police = await page.evaluate(() => document.fonts.check('200 60px Inter'));
-  v('la police Inter est chargée', police);
+  const police = await page.evaluate(() => document.fonts.check('200 60px Inter') && document.fonts.check('700 30px Manrope'));
+  v('les polices Inter et Manrope sont chargées', police);
   await page.click('#socles .socle');
   await page.waitForTimeout(600);
-  v('accueil du socle ouvert', (await page.innerHTML('#detail')).includes('Banc réel') && await page.isVisible('#detail .ill'));
+  v('accueil du socle ouvert', (await page.innerHTML('#detail')).includes('Banc réel') && await page.isVisible('#detail .vedette .terrarium'));
+  // La photo du terrarium : un fichier à côté de la page, que la CSP (img-src 'self') laisse passer.
+  const photo = await page.evaluate(() => new Promise(res => {
+    const m = /url\("?([^")]+)"?\)/.exec(getComputedStyle(document.querySelector('#detail .vedette .terrarium')).backgroundImage);
+    if (!m) { res('aucune image'); return; }
+    const img = new Image();
+    img.onload = () => res(img.naturalWidth >= 480 ? 'ok' : `trop petite (${img.naturalWidth} px)`);
+    img.onerror = () => res('refusée : ' + m[1]);
+    img.src = m[1];
+  }));
+  v('la photo du terrarium se charge', photo === 'ok', photo);
+  v('quatre onglets en bas de l\'écran, l\'accueil courant', (await page.$$('#detail .onglets:not([hidden]) .onglet')).length === 4
+    && (await page.getAttribute('#detail .onglet[data-nom="etat"]', 'aria-current')) === 'page');
   await page.click('#detail .zone-accueil[data-z="0"]');
   await page.waitForTimeout(400);
   const cibleAvant = await page.textContent('#detail [data-r="zcible"]');
@@ -119,7 +131,7 @@ const serveur = servirApp({ port: PORT, versionTest: { version: 'test', commit: 
     await page.evaluate(() => { const a = document.activeElement; return a ? `${a.tagName.toLowerCase()}${a.id ? '#' + a.id : ''}.${[...a.classList].join('.')}` : 'aucun'; }));
 
   console.log('\n== Panneaux');
-  await page.click('.rubrique[data-nom=courbes]');
+  await page.click('#detail .onglet[data-nom="courbes"]');
   await page.waitForFunction(() => /point\(s\)/.test(document.querySelector('#legendeCourbe').textContent), null, { timeout: 8000 }).catch(() => {});
   v('courbes chargées', /point\(s\)/.test(await page.textContent('#legendeCourbe')));
   const [telechargement] = await Promise.all([
@@ -127,8 +139,9 @@ const serveur = servirApp({ port: PORT, versionTest: { version: 'test', commit: 
     page.click('[data-action="exporterCsv"]')
   ]);
   v('export CSV téléchargé', !!telechargement && /\.csv$/.test(telechargement.suggestedFilename()), telechargement ? telechargement.suggestedFilename() : 'aucun');
-  await page.click('#vue-socle [data-action="remonter"]');
-  await page.click('.rubrique[data-nom=general]');
+  // D'un onglet à l'autre, puis une rubrique de l'onglet Réglages.
+  await page.click('#detail .onglet[data-nom="menu"]');
+  await page.click('#detail .rubrique[data-nom="general"]');
   await page.waitForFunction(() => !!document.querySelector('#gSD') && document.querySelector('#detail').textContent.includes('Sur 24 heures'), null, { timeout: 8000 }).catch(() => {});
   v('feuille Appareil chargée, santé affichée', !!(await page.$('#gSD')) && (await page.innerHTML('#detail')).includes('Santé'));
   // Le nom d'hôte (terraSIM001.local) poussait sa tuile hors de l'écran des
@@ -181,12 +194,12 @@ const serveur = servirApp({ port: PORT, versionTest: { version: 'test', commit: 
   }
   await page.setViewportSize({ width: 390, height: 844 });
 
-  console.log('\n== Programmation : frise, plages et vacances (F5, F6)');
-  await page.click('#vue-socle [data-action="remonter"]');
-  await page.click('.rubrique[data-nom=programme]');
+  console.log('\n== Horaires : frise, plages et vacances (F5, F6)');
+  await page.click('#vue-socle [data-action="remonter"]');          // de la feuille Appareil à l'onglet Réglages
+  await page.click('#detail .onglet[data-nom="programme"]');
   await page.waitForFunction(() => !!document.querySelector('#detail .frise-heures span[style*="left"]'), null, { timeout: 8000 }).catch(() => {});
   v('frise de la journée : heures placées malgré la CSP', !!(await page.$('#detail .frise-heures span[style*="left"]')));
-  await page.click('[data-action="panneau"][data-nom="plages"]');
+  await page.click('#detail .feuille-panneau [data-action="panneau"][data-nom="plages"]');
   await page.waitForFunction(() => document.querySelectorAll('#detail .ligne-plage').length >= 1, null, { timeout: 8000 }).catch(() => {});
   v('Plages et saisons : les plages du socle', (await page.$$('#detail .ligne-plage')).length >= 1, (await page.$$('#detail .ligne-plage')).length);
   await page.click('#detail [data-action="plEditer"][data-k="0"]');
@@ -202,7 +215,7 @@ const serveur = servirApp({ port: PORT, versionTest: { version: 'test', commit: 
   };
   v('Plages et saisons tient dans 320 px', await tientDansLEcran());
   await page.click('#vue-socle [data-action="remonter"]');
-  await page.click('[data-action="panneau"][data-nom="vacances"]');
+  await page.click('#detail .feuille-panneau [data-action="panneau"][data-nom="vacances"]');
   await page.waitForFunction(() => !!document.querySelector('#vac-debut'), null, { timeout: 8000 }).catch(() => {});
   v('Mode vacances : dates de départ et de retour', !!(await page.$('#vac-debut')) && !!(await page.$('#vac-fin')));
   v('Mode vacances tient dans 320 px', await tientDansLEcran());
@@ -220,23 +233,35 @@ const serveur = servirApp({ port: PORT, versionTest: { version: 'test', commit: 
   await page.waitForTimeout(400);
 
   console.log('\n== Service (module importé à la demande)');
-  await page.click('#vue-socle [data-action="remonter"]');
-  await page.click('.rubrique[data-nom=service]');
+  await page.click('#detail .onglet[data-nom="menu"]');
+  await page.click('#detail .rubrique[data-nom="service"]');
   await page.waitForFunction(() => document.querySelector('#detail').textContent.includes('28FF0000000000A1'), null, { timeout: 8000 }).catch(() => {});
   v('le module Service s\'importe et liste les sondes', (await page.innerHTML('#detail')).includes('28FF0000000000A1'));
   await page.click('#vue-socle [data-action="remonter"]');
-  for (const largeur of [320, 390]) {
+  // L'onglet Réglages (ses neuf rubriques, la barre d'onglets), puis l'accueil
+  // (la photo, les deux zones, les trois commandes) : rien ne dépasse de l'écran.
+  const tient = async (largeur, selecteur) => {
     await page.setViewportSize({ width: largeur, height: 800 });
     await page.waitForTimeout(150);
     await animationsFinies();
-    const r = await page.evaluate(() => {
-      const el = [...document.querySelectorAll('#detail .rubrique, #detail .rond-lib, #detail .zone-accueil')];
+    return page.evaluate(sel => {
+      const el = [...document.querySelectorAll(sel)].filter(x => x.getClientRects().length);
       return { n: el.length, deborde: el.some(x => x.getBoundingClientRect().right > window.innerWidth + 1) || document.documentElement.scrollWidth > window.innerWidth + 1 };
-    });
-    v(`à ${largeur} px, l'accueil tient dans l'écran`, r.n >= 14 && !r.deborde, `${r.n} éléments`);
+    }, selecteur);
+  };
+  for (const largeur of [320, 390]) {
+    const r = await tient(largeur, '#detail .rubrique, #detail .onglet');
+    v(`à ${largeur} px, l'onglet Réglages tient dans l'écran`, r.n === 13 && !r.deborde, `${r.n} éléments`);
+  }
+  await page.click('#detail .onglet[data-nom="etat"]');
+  await page.waitForFunction(() => !document.querySelector('#detail [data-r="accueil"]').hidden, null, { timeout: 4000 }).catch(() => {});
+  for (const largeur of [320, 390]) {
+    const r = await tient(largeur, '#detail .vedette .terrarium, #detail .zone-accueil, #detail .actions-accueil .btn, #detail .onglet');
+    v(`à ${largeur} px, l'accueil tient dans l'écran`, r.n === 10 && !r.deborde, `${r.n} éléments`);
   }
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.click('.rubrique[data-nom=general]');
+  await page.click('#detail .onglet[data-nom="menu"]');
+  await page.click('#detail .rubrique[data-nom="general"]');
   await page.waitForTimeout(300);
 
   console.log('\n== Fichier de réglages chiffré (U19)');
@@ -268,7 +293,8 @@ const serveur = servirApp({ port: PORT, versionTest: { version: 'test', commit: 
   }
   await page.evaluate(() => App.ouvrir(document.querySelector('#tr-vers').value));
   await page.waitForTimeout(400);
-  await page.click('.rubrique[data-nom=general]');
+  await page.click('#detail .onglet[data-nom="menu"]');
+  await page.click('#detail .rubrique[data-nom="general"]');
   await page.waitForTimeout(400);
 
   console.log('\n== Dialogues');
@@ -279,9 +305,10 @@ const serveur = servirApp({ port: PORT, versionTest: { version: 'test', commit: 
   await page.waitForTimeout(300);
   v('« Annuler » referme le dialogue sans agir', !(await page.isVisible('#dlg-confirm')) && !(await page.textContent('#message')).includes('acceptée'));
   // Les réglages de l'application : depuis la liste (d'une feuille, d'abord
-  // l'accueil du socle, puis la liste).
+  // l'onglet Réglages, puis l'accueil du terrarium, dont le nom ramène à la liste).
   await page.click('#vue-socle [data-action="remonter"]');
-  await page.click('[data-action="montrer"][data-vue="liste"]');
+  await page.click('#detail .onglet[data-nom="etat"]');
+  await page.click('#detail .nom-terrarium');
   await page.click('#vue-liste [data-action="reglagesApp"]');
   v('les réglages de l\'application s\'ouvrent à leur adresse', await page.isVisible('#vue-reglages') && await page.evaluate(() => location.hash) === '#/reglages');
   v('ni diagnostic, ni export ou import de la configuration', !(await page.$('#vue-reglages [data-action="diagnostic"]'))
@@ -292,7 +319,8 @@ const serveur = servirApp({ port: PORT, versionTest: { version: 'test', commit: 
   console.log('\n== Retrait annulable');
   await page.click('#socles .socle');
   await page.waitForTimeout(400);
-  await page.click('.rubrique[data-nom=general]');
+  await page.click('#detail .onglet[data-nom="menu"]');
+  await page.click('#detail .rubrique[data-nom="general"]');
   await page.waitForTimeout(400);
   await page.click('[data-action="retirerSocle"]');
   await page.waitForTimeout(300);
@@ -373,7 +401,12 @@ const serveur = servirApp({ port: PORT, versionTest: { version: 'test', commit: 
     return { actif: !!(r && (r.active || r.installing || r.waiting)), cache: cles, entrees };
   });
   v('agent de service enregistré', sw.actif, sw.cache.join(','));
-  v('coque mise en cache (mqtt.js, aide, icônes)', sw.entrees.includes('/mqtt.js') && sw.entrees.includes('/aide.html') && sw.entrees.includes('/icones/icone-192.png'), sw.entrees.length + ' entrées');
+  v('coque mise en cache (mqtt.js, aide, icônes, les deux polices)', sw.entrees.includes('/mqtt.js') && sw.entrees.includes('/aide.html') && sw.entrees.includes('/icones/icone-192.png')
+    && sw.entrees.includes('/polices/inter-latin-wght.woff2') && sw.entrees.includes('/polices/manrope-latin-wght.woff2'), sw.entrees.length + ' entrées');
+  // Les photos de terrarium ne sont pas dans la coque (0,7 Mo) : celles qui ont
+  // été affichées entrent dans le cache, et s'afficheront hors connexion.
+  const photos = sw.entrees.filter(e => /^\/terrariums\/.+\.webp$/.test(e));
+  v('les photos de terrarium affichées sont gardées pour le hors-ligne', photos.length > 0, photos.join(', ') || 'aucune');
   // Un fichier hors de la coque entre dans le cache à sa première lecture (la
   // copie est prise avant de rendre la réponse : clonée après, elle échouait
   // en silence) ; version.json n'y entre jamais.

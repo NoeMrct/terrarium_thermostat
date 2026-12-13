@@ -21,3 +21,4 @@ page qui remplace l'ancienne.
 | [0012](0012-regulation-par-modele.md) | Régulation par modèle de la plaque : 95 % du temps à ±0,5 °C, 1 °C de dépassement au plus, vérifiés par un banc |
 | [0013](0013-firmware-dans-src.md) | Le firmware rangé dans `src/` : seuls le croquis et `partitions.csv` restent à la racine |
 | [0014](0014-image-plus-legere.md) | Une image plus légère de 107 Ko : sans exceptions C++ (`build_opt.h`), sans ArduinoOTA dans une image signée |
+| [0015](0015-design-vivant.md) | Le design « Vivant » : le terrarium en photo par animal, quatre onglets, des feuilles qui ramènent d'où l'on vient |

@@ -27,7 +27,11 @@ const DEMO = 'file://' + path.resolve(__dirname, '..', 'app', 'demo.html');
 const ECRANS = [
   ['liste', () => { localStorage.setItem('terrarium.langue', 'fr'); App.montrer('liste'); }],
   ['etat', () => App.ouvrir('terraDEMO002')],
-  ['zone', () => App.zone(1)],
+  // L'entretien : le tiroir qui demande pour combien de temps couper le chauffage.
+  ['entretien (tiroir)', () => document.querySelector('#detail [data-action="entretien"]').click()],
+  ['zone', () => { const d = document.querySelector('#dlg-entretien'); if (d && d.open) d.close(); App.zone(1); }],
+  ['onglet réglages', () => App.panneau('menu')],
+  ['nom et animal', () => App.panneau('animal')],
   ['reglages', () => App.panneau('reglages')],
   ['programme', () => App.panneau('programme')],
   ['plages et saisons', () => App.panneau('plages')],
