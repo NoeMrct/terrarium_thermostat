@@ -70,9 +70,13 @@ const attendre = ms => new Promise(r => setTimeout(r, ms));
   const App = w.eval('App');
   App.ouvrir('terraDEMO001');
   await attendre(700);
-  v('l\'accueil du socle se remplit', $('#detail').innerHTML.includes('Point chaud') && !!$('#detail .ill'));
-  v('neuf rubriques sous les commandes rapides (plus de Consommation)', $('#detail').querySelectorAll('.rubrique').length === 9 && $('#detail').querySelectorAll('.rond-lib').length === 4
-    && !$('#detail [data-nom="conso"]'));
+  v('l\'accueil du socle se remplit', $('#detail').innerHTML.includes('Point chaud') && !!$('#detail .vedette .terrarium[data-espece="gecko-leopard"]'));
+  v('quatre onglets et trois commandes rapides sur l\'accueil', $('#detail').querySelectorAll('.onglet').length === 4 && $('#detail').querySelectorAll('.actions-accueil .btn').length === 3);
+  App.onglet('menu');
+  await attendre(300);
+  v('huit rubriques dans Réglages, puis les réglages de l\'application (plus de Consommation)', $('#detail').querySelectorAll('.rubrique[data-action="panneau"]').length === 8
+    && !!$('#detail .rubrique[data-action="reglagesApp"]') && !$('#detail [data-nom="conso"]'));
+  App.onglet('etat');
   App.zone(0);
   // L'écran montre la cible de la période en cours : la nuit (après 20 h),
   // c'est la consigne de nuit. Ces contrôles portent sur celle de jour.

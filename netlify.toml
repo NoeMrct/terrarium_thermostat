@@ -47,8 +47,9 @@
 # générale, qui refuse scripts et style en ligne — page brute, sans mise en
 # forme ni script. outils/verifier-netlify.js (CI) contrôle les paires.
 
-# La démonstration embarque ses scripts, son style et sa police dans la page : elle a
-# besoin d'une politique plus souple, et n'a aucun broker à joindre.
+# La démonstration embarque ses scripts, son style et ses polices dans la page : elle a
+# besoin d'une politique plus souple, et n'a aucun broker à joindre. Les photos
+# des terrariums, elle les lit dans /terrariums/ (img-src 'self').
 [[headers]]
   for = "/demo.html"
   [headers.values]
@@ -80,9 +81,16 @@
   [headers.values]
     Cache-Control = "no-cache"
 
-# La police (Inter, OFL) ne change qu'avec un nouveau nom de fichier : cache d'une semaine.
+# Les polices (Inter et Manrope, OFL) ne changent qu'avec un nouveau nom de fichier : cache d'une semaine.
 [[headers]]
   for = "/polices/*"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"
+
+# Les photos des terrariums (une par espèce, en clair et en sombre) ne changent
+# qu'avec un nouveau nom de fichier : cache d'une semaine.
+[[headers]]
+  for = "/terrariums/*"
   [headers.values]
     Cache-Control = "public, max-age=604800"
 

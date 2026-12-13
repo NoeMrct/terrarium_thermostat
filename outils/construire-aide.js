@@ -135,8 +135,8 @@ function page(md, p) {
 <title>${esc(titre)}</title>
 <meta name="description" content="${esc(p.description)}">
 <link rel="icon" href="icone.svg">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0d0e10" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f2f4ef" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1210" media="(prefers-color-scheme: dark)">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'none'; base-uri 'self'">
 <link rel="stylesheet" href="style.css">
 </head>

@@ -6,8 +6,9 @@
    Les tests fonctionnels ne voient pas une marge qui saute, une couleur qui
    change de jeton, un bouton qui déborde. Ici, le rendu est rendu déterministe
    (horloge figée, Math.random amorcé, police imposée : DejaVu Sans, présente
-   ici comme sur les exécuteurs GitHub) et la moindre dérive au-delà du seuil
-   fait échouer, avec une image de différence dans outils/captures/.
+   ici comme sur les exécuteurs GitHub, photos des terrariums attendues avant
+   chaque capture) et la moindre dérive au-delà du seuil fait échouer, avec
+   une image de différence dans outils/captures/.
 
      node construire-demo.js && node test-visuel.js            # compare
      node test-visuel.js --mettre-a-jour                       # refait les références
@@ -16,7 +17,7 @@
    Dépend de Playwright (même version que la CI, voir package.json) et de pngjs.
    ============================================================================= */
 
-/* global App, localStorage */
+/* global App, localStorage, document, getComputedStyle, Image */
 const fs = require('fs');
 const path = require('path');
 const { PNG } = require('pngjs');
@@ -44,6 +45,9 @@ const ECRANS = [
   ['zone',     () => App.zone(0)],
   ['reglages', () => App.panneau('reglages')],
   ['courbes',  () => App.panneau('courbes')],
+  ['horaires', () => App.panneau('programme')],
+  ['onglet-reglages', () => App.panneau('menu')],
+  ['animal',   () => App.panneau('animal')],
   ['appareil', () => App.panneau('general')],
   ['reglages-app', () => App.reglagesApp('menu')],
   ['organiser', () => App.reglagesApp('organiser')],
@@ -75,6 +79,13 @@ const INIT = `
     });
   })();`;
 
+// Les photos des terrariums sont des fonds d'image, lus à côté de la page :
+// la capture attend que celles de l'écran soient décodées (sinon, la carte
+// serait prise vide, ou pleine, selon la vitesse du disque).
+const photosPretes = () => Promise.all([...new Set([...document.querySelectorAll('.terrarium, .halo')]
+  .map(el => /url\("(.+?)"\)/.exec(getComputedStyle(el).backgroundImage)).filter(Boolean).map(m => m[1]))]
+  .map(adresse => { const image = new Image(); image.src = adresse; return image.decode().then(() => true, () => false); }));
+
 function comparer(a, b) {
   if (a.width !== b.width || a.height !== b.height) return { differents: a.width * a.height, total: a.width * a.height, diff: null };
   const diff = new PNG({ width: a.width, height: a.height });
@@ -102,13 +113,14 @@ function comparer(a, b) {
     // se construit toujours au même instant, puis avance d'un pas connu.
     await page.clock.install({ time: new Date('2026-10-13T14:30:00') });
     const erreurs = [];
-    page.on('pageerror', e => erreurs.push(e.message));
+    page.on('pageerror', e => erreurs.push('erreur de page ' + e.message));
     await page.goto(DEMO);
     await page.clock.runFor(6000);
     for (const [ecran, action, avance] of ECRANS) {
       if (avance) await page.clock.runFor(avance);
       await page.evaluate(action);
       await page.clock.runFor(1500);
+      if ((await page.evaluate(photosPretes)).includes(false)) erreurs.push(`${ecran} : une photo de terrarium ne se charge pas`);
       await page.waitForTimeout(150);
       const nom = `${sc.nom}-${ecran}.png`;
       const capture = PNG.sync.read(await page.screenshot({ animations: 'disabled' }));
@@ -130,7 +142,7 @@ function comparer(a, b) {
         fs.writeFileSync(path.join(SORTIE, 'actuel-' + nom), PNG.sync.write(capture));
       }
     }
-    if (erreurs.length) { ko++; console.log(`   [ECHEC] ${sc.nom} : erreur de page ${erreurs[0]}`); }
+    if (erreurs.length) { ko++; console.log(`   [ECHEC] ${sc.nom} : ${erreurs[0]}`); }
     await ctx.close();
   }
   await navigateur.close();

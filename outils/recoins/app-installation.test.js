@@ -4,8 +4,9 @@
    vérifié ou refusé pour une autre raison, sondes en échec, téléphone hors
    ligne, échec après les délais, reprise après relance, avec un compte),
    réglages de départ (noms coupés à 17 octets, consignes illisibles,
-   horaires fixes ou au soleil, position manquante), fin (courbe des
-   premières minutes, alertes, voir le socle) ; le scanner d'étiquettes.
+   horaires fixes ou au soleil, position manquante, animal choisi), fin
+   (terrarium de l'espèce, courbe des premières minutes, alertes, voir le
+   socle) ; le scanner d'étiquettes.
      node --test outils/recoins/*.test.js */
 
 const test = require('node:test');
@@ -153,6 +154,58 @@ test('parcours : horaires fixes (le soleil coupé), courbe des premières minute
   assert.ok(h.aDit('Le socle reste dans ta liste'));
   await h.cliquer('#vue-installation [data-action="instRetour"]');     // plus d'assistant : la liste
   assert.equal(vue(h), 'liste');
+});
+
+test('réglages de départ : l\'animal choisi remplit ses températures et reste sur l\'appareil, « autre » ne touche à rien ; fin : le terrarium de l\'espèce, ses zones allumées', async () => {
+  const h = await assistant();
+  h.App.nouveauSocle();
+  await saisirReference(h, 'terraABC123');
+  await socleEnLigne(h, { zones: [zone(0, { jour: 30, nuit: 25 }), zone(1, { jour: 27, nuit: 23, chauffe: false, demande: 20 })] });
+  await h.avancer(50);
+  h.socle.etat = { zones: [zone(0, { jour: 30, nuit: 25 }), zone(1, { jour: 27, nuit: 23, chauffe: false, demande: 20 })], uptime: 5, heure: '2026-11-20 11:00' };
+  await h.avancer(4100);
+  await h.cliquer('#vue-installation [data-action="instPas"][data-pas="reglages"]');
+  await h.avancer(20);
+  const grille = () => ['#o-j0', '#o-n0', '#o-j1', '#o-n1'].map(c => h.$(c).value);
+  const presse = () => h.$$('#inst-espece .puce[aria-pressed="true"]').map(b => b.dataset.espece);
+  // À l'arrivée : aucune puce, les réglages du socle, le terrarium sans animal.
+  assert.deepEqual(presse(), []);
+  assert.deepEqual(grille(), ['30,0', '25,0', '27,0', '23,0']);
+  assert.equal(h.$('#inst-espece .terrarium').dataset.espece, 'autre');
+  // Une espèce : sa vignette, ses températures dans la grille (elles restent modifiables).
+  await h.cliquer('#inst-espece .puce[data-espece="pogona"]');
+  assert.deepEqual(presse(), ['pogona']);
+  assert.equal(h.$('#inst-espece .terrarium').dataset.espece, 'pogona');
+  assert.match(h.texte('#inst-espece .apercu-espece'), /^Pogona : 36,0° au point chaud/);
+  assert.deepEqual(grille(), ['36,0', '22,0', '27,0', '20,0']);
+  // « Autre animal » : aucune température proposée, la grille reste comme elle est.
+  h.$('#o-j0').value = '35';
+  await h.cliquer('#inst-espece .puce[data-espece="autre"]');
+  assert.deepEqual(presse(), ['autre']);
+  assert.match(h.texte('#inst-espece .apercu-espece'), /Choisis une espèce/);
+  assert.deepEqual(grille(), ['35', '22,0', '27,0', '20,0']);
+  await h.cliquer('#inst-espece .puce[data-espece="gecko-crete"]');
+  await valider(h);
+  assert.equal(pas(h), 'fin');
+  assert.deepEqual(h.commandes('zone').map(c => [c.z, c.jour, c.nuit]), [[0, 26, 20], [1, 22, 18]]);
+  assert.equal(JSON.parse(h.w.localStorage.getItem('terrarium.config.v1')).socles[0].espece, 'gecko-crete');
+  // Fin : le terrarium de l'espèce, la zone qui chauffe allumée, celle qui attend atténuée.
+  assert.equal(h.$('#inst-photo .terrarium').dataset.espece, 'gecko-crete');
+  assert.deepEqual(h.$$('#inst-photo .halo').map(x => x.className), ['halo chauffe', 'halo attend']);
+  // Sans rien choisir : aucune espèce n'est notée, la fin montre le terrarium sans animal.
+  const sans = await assistant();
+  sans.App.nouveauSocle();
+  await saisirReference(sans, 'terraABC123');
+  await socleEnLigne(sans);
+  await sans.avancer(50);
+  sans.socle.etat = { zones: [zone(0), zone(1)], uptime: 5, heure: '2026-11-20 11:00' };
+  await sans.avancer(4100);
+  await sans.cliquer('#vue-installation [data-action="instPas"][data-pas="reglages"]');
+  await sans.avancer(20);
+  await valider(sans);
+  assert.equal(pas(sans), 'fin');
+  assert.equal(JSON.parse(sans.w.localStorage.getItem('terrarium.config.v1')).socles[0].espece, undefined);
+  assert.equal(sans.$('#inst-photo .terrarium').dataset.espece, 'autre');
 });
 
 test('Wi-Fi : code refusé (puis après « plus tard »), téléphone hors ligne, échec après les délais, reprise après relance', async () => {

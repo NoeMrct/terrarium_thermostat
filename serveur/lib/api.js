@@ -22,7 +22,7 @@ const { Tunnels } = require('./tunnel');
 const { COLONNES, ENTETE_CSV, ligneCsv, parMinute } = require('./historique');
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-                '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.map': 'application/json',
+                '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.map': 'application/json',
                 '.webmanifest': 'application/manifest+json', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8', '.woff2': 'font/woff2' };
 const LIMITE_CORPS = 64 * 1024;
 // Ce que dit chaque colonne d'un point d'historique (réponse JSON).

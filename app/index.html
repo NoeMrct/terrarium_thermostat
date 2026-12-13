@@ -12,8 +12,8 @@
 <meta name="description" content="Pilotage à distance des socles chauffants de terrarium">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icone.svg">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0d0e10" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f2f4ef" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1210" media="(prefers-color-scheme: dark)">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -28,7 +28,6 @@
 <svg hidden aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
   <symbol id="i-haut" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6.5 10.5L12 5l5.5 5.5"/></symbol>
   <symbol id="i-bas" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M6.5 13.5L12 19l5.5-5.5"/></symbol>
-  <symbol id="i-curseurs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7.5h9M17 7.5h3M4 16.5h3M11 16.5h9"/><circle cx="15" cy="7.5" r="2"/><circle cx="9" cy="16.5" r="2"/></symbol>
   <symbol id="i-retour" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></symbol>
   <symbol id="i-cadenas" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
   <symbol id="i-maj" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10M8 10l4 4 4-4M5 19h14"/></symbol>
@@ -66,6 +65,9 @@
   <symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8v.5"/></symbol>
   <symbol id="i-maison" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-6.5 8 6.5M6 9.5V19h12V9.5M10 19v-5h4v5"/></symbol>
   <symbol id="i-telecharger" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 19h14"/></symbol>
+  <symbol id="i-feuille" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 4.5c-8.6-.4-14 4-14 10.2 0 1.5.3 2.8.9 4.1 7.6.9 13.6-4.2 13.1-14.3z"/><path d="M5 20c2.2-5.2 5.4-8.6 9.5-10.5"/></symbol>
+  <symbol id="i-moins" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/></symbol>
+  <symbol id="i-compte" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></symbol>
 </svg>
 
 <header id="entete">
@@ -90,9 +92,10 @@
 
 <section id="vue-broker" class="vue" aria-label="Bienvenue">
   <div id="bienvenue" class="bienvenue">
-    <div class="bienvenue-ill" id="bienvenue-ill"></div>
-    <h2 class="titre-ecran" tabindex="-1" data-i18n="bienvenue">Bienvenue</h2>
-    <p class="chapeau" data-i18n="bienvenue-texte">Tes socles chauffants, d'un coup d'œil : températures, alertes et réglages, où que tu sois.</p>
+    <p class="marque"><svg class="ico" aria-hidden="true"><use href="#i-feuille"/></svg><span>Exotic World</span></p>
+    <div class="carte vedette" id="bienvenue-ill"></div>
+    <h2 class="titre-ecran" tabindex="-1" data-i18n="bienvenue">Ton terrarium, à la bonne température.</h2>
+    <p class="chapeau" data-i18n="bienvenue-texte">Le socle chauffe et surveille pour toi : températures, alertes et réglages, où que tu sois.</p>
     <p class="bandeau-ok" id="bienvenue-etiquette" role="status" hidden></p>
     <div class="actions-colonne">
       <button class="btn btn-plein btn-grand" type="button" data-action="accueil" data-etape="connexion" data-i18n="se-connecter-serveur">Se connecter</button>
@@ -178,14 +181,15 @@
   </footer>
 </section>
 
-<section id="vue-liste" class="vue" aria-label="Mes socles">
-  <div class="titre-page"><h2 data-i18n="mes-socles">Mes socles</h2>
-    <button type="button" class="rond" data-action="ajoutSocle"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg><span class="sr-only" data-i18n="ajouter-titre">Ajouter un socle</span></button></div>
+<section id="vue-liste" class="vue" aria-label="Mes terrariums" data-i18n-aria="mes-socles">
+  <div class="titre-page"><h2 data-i18n="mes-socles">Mes terrariums</h2>
+    <button type="button" class="rond" data-action="reglagesApp"><svg class="ico" aria-hidden="true"><use href="#i-compte"/></svg><span class="sr-only" data-i18n="reglages-app">Réglages de l'application</span></button></div>
   <div id="bandeau-liste"></div>
   <div id="socles"></div>
-  <nav class="rubriques rubriques-app" aria-label="Application" data-i18n-aria="application">
-    <button type="button" class="rubrique" data-action="reglagesApp"><svg class="ico" aria-hidden="true"><use href="#i-curseurs"/></svg><span><strong data-i18n="reglages-app">Réglages de l'application</strong><small id="reglages-resume"></small></span><svg class="ico" aria-hidden="true"><use href="#i-suite"/></svg></button>
-  </nav>
+  <div class="pied-liste">
+    <button type="button" class="btn btn-contour btn-plein btn-grand" id="ajout-socle" data-action="ajoutSocle"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg><span data-i18n="ajouter-titre">Ajouter un socle</span></button>
+    <p class="discret" id="reglages-resume"></p>
+  </div>
 </section>
 
 <section id="vue-reglages" class="vue" aria-labelledby="titre-reglages">
@@ -276,6 +280,7 @@
     <p class="chapeau" data-i18n="inst-reg-texte">Ton socle sort de l'atelier avec ces réglages. Ajuste-les à ton animal, tu pourras y revenir.</p>
     <label for="a-nom" data-i18n="inst-nom">Nom du terrarium</label>
     <input id="a-nom" placeholder="Terrarium du salon" data-i18n-ph="a-nom-ph" maxlength="40" autocomplete="off">
+    <div class="choix-espece" id="inst-espece"></div>
     <div class="inst-grille" id="inst-zones"></div>
     <fieldset class="inst-horaires">
       <legend data-i18n="inst-horaires">Horaires</legend>
@@ -297,6 +302,7 @@
   </form>
 
   <div class="inst-pas" data-pas="fin" hidden>
+    <div class="carte vedette inst-photo" id="inst-photo"></div>
     <h2 class="titre-ecran" tabindex="-1" data-i18n="inst-fin-titre">C'est prêt</h2>
     <p class="chapeau" data-i18n="inst-fin-texte">Ton terrarium chauffe. Voici ses premières minutes.</p>
     <figure class="inst-courbe" id="inst-courbe"></figure>
@@ -313,8 +319,7 @@
   </div>
 </section>
 
-<section id="vue-socle" class="vue" aria-label="Détail du socle">
-  <button class="btn btn-fantome btn-petit retour" type="button" data-action="montrer" data-vue="liste"><svg class="ico" aria-hidden="true"><use href="#i-retour"/></svg><span data-i18n="tous-les-socles">Tous les socles</span></button>
+<section id="vue-socle" class="vue" aria-label="Terrarium" data-i18n-aria="vue-socle">
   <div id="detail"></div>
 </section>
 

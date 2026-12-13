@@ -243,7 +243,10 @@ function creerApp(adressePage, avantChargement) {
     verifier('WebKit : lien profond rouvert, l\'adresse suit sans empiler d\'entrée',
              rouvertK && k.w.location.hash === `#/${ID}/securite` && k.w.history.length === longueurK, `${k.w.location.hash}, ${k.w.history.length} entrée(s)`);
     k.$('#detail [data-action="remonter"]').click();
-    verifier('…la flèche remonte tout de suite, sans retour dans l\'historique',
+    verifier('…la flèche ramène tout de suite d\'où l\'on vient (les courbes), sans retour dans l\'historique',
+             /Courbes/.test(k.texte('#titre-feuille')) && k.w.location.hash === `#/${ID}/courbes` && k.w.history.length === longueurK, k.w.location.hash);
+    k.$('#detail .onglet[data-nom="etat"]').click();
+    verifier('…et l\'onglet Accueil ramène à l\'accueil du terrarium, toujours sans rien empiler',
              k.$('#detail [data-r="feuille"]').hidden && k.w.location.hash === '#/' + ID && k.w.history.length === longueurK, k.w.location.hash);
     k.w.close();
     App.ouvrir(ID);
@@ -273,18 +276,34 @@ function creerApp(adressePage, avantChargement) {
              !carte.hidden && carte.textContent.includes('Le socle ne répond plus') && carte.querySelectorAll('.etapes-hl li').length === 3);
     verifier('…avec un lien vers la page locale du socle',
              /^http:\/\/terrafantome\.local\/$/.test((carte.querySelector('a.btn') || {}).href || ''), (carte.querySelector('a.btn') || {}).href);
-    const reglages = $('#detail .rubrique[data-nom="reglages"]');
-    verifier('les rubriques qui parlent au socle sont grisées',
-             reglages.getAttribute('aria-disabled') === 'true' && reglages.classList.contains('inactive') &&
-             reglages.textContent.includes('Réglable au retour du socle'));
-    verifier('…pas les courbes ni les alertes, qui vivent dans l\'application',
-             $('#detail .rubrique[data-nom="courbes"]').getAttribute('aria-disabled') === 'false' &&
-             $('#detail .rubrique[data-nom="alertes"]').getAttribute('aria-disabled') === 'false');
-    reglages.click();
+    // Ce qui parle au socle est grisé : l'onglet Horaires, les commandes
+    // rapides, et dans l'onglet Réglages les rubriques du socle.
+    const onglet = n => $(`#detail .onglet[data-nom="${n}"]`);
+    verifier('l\'onglet Horaires, qui parle au socle, est grisé',
+             onglet('programme').getAttribute('aria-disabled') === 'true');
+    verifier('…pas les courbes ni les réglages, qui vivent dans l\'application',
+             onglet('courbes').getAttribute('aria-disabled') === 'false' && onglet('menu').getAttribute('aria-disabled') === 'false');
+    onglet('programme').click();
     verifier('…un appui dit pourquoi, sans ouvrir de feuille vide',
              texte('#message').includes('Réglable au retour') && $('#detail [data-r="feuille"]').hidden, texte('#message'));
-    verifier('les commandes rapides vers le socle aussi',
-             $('#detail [data-cmd="reset"]').getAttribute('aria-disabled') === 'true');
+    verifier('les commandes rapides vers le socle aussi (entretien, vacances), pas l\'aide',
+             $('#detail [data-r="commandes"] [data-action="entretien"]').getAttribute('aria-disabled') === 'true' &&
+             $('#detail [data-r="commandes"] [data-nom="vacances"]').getAttribute('aria-disabled') === 'true' &&
+             !$('#detail [data-r="commandes"] [data-page="aide"]').hasAttribute('aria-disabled'));
+    onglet('menu').click();
+    await attendre(100);
+    const reglages = $('#detail .rubrique[data-nom="reglages"]');
+    verifier('dans l\'onglet Réglages, les rubriques qui parlent au socle sont grisées',
+             reglages.getAttribute('aria-disabled') === 'true' && reglages.classList.contains('inactive') &&
+             reglages.textContent.includes('Réglable au retour du socle'));
+    verifier('…pas le nom et l\'animal ni les alertes, qui vivent dans l\'application',
+             $('#detail .rubrique[data-nom="animal"]').getAttribute('aria-disabled') === 'false' &&
+             $('#detail .rubrique[data-nom="alertes"]').getAttribute('aria-disabled') === 'false');
+    reglages.click();
+    verifier('…un appui dit pourquoi, et l\'on reste sur le menu',
+             texte('#message').includes('Réglable au retour') && /Réglages/.test(texte('#titre-feuille')), texte('#message'));
+    onglet('etat').click();
+    await attendre(300);
     carte.querySelector('[data-action="reessayerSocle"]').click();
     verifier('« Réessayer » montre la recherche en cours',
              await jusqua(() => /Recherche du socle/.test($('#detail [data-r="horsligne"]').textContent), 2000) &&
@@ -307,7 +326,7 @@ function creerApp(adressePage, avantChargement) {
   verifier('la coupure est enregistrée', texte('#message').includes('enregistrés'), texte('#message'));
   App.panneau('programme');
   const formComplet = await jusqua(() => !!$('#H0') && !!$('#R0'));
-  verifier('les horaires et la rampe sont dans Programmation', formComplet);
+  verifier('les horaires et la rampe sont dans l\'onglet Horaires', formComplet);
   verifier('l\'horaire est présenté en HH:MM', $('#H0') && /^\d{2}:\d{2}$/.test($('#H0').value),
            $('#H0') && $('#H0').value);
   $('#H0').value = '07:30';
@@ -539,8 +558,14 @@ function creerApp(adressePage, avantChargement) {
     $('#detail [data-page="transfert"]').click();
     verifier('Appareil → « Copier, exporter ou importer… » : ce socle en source', w.location.hash === '#/reglages/transfert' && $('#tr-de').value === ID, w.location.hash);
     $('#vue-reglages [data-action="remonter"]').click();
+    verifier('…la flèche ramène d\'où l\'on vient : la rubrique Appareil de ce terrarium',
+             await jusqua(() => w.location.hash === `#/${ID}/general` && /Appareil/.test(texte('#titre-feuille')), 2000, 30), w.location.hash);
+    // Ouverte depuis la liste, la même page remonte aux réglages, puis à la liste.
+    App.montrer('liste');
+    App.reglagesApp('transfert');
     $('#vue-reglages [data-action="remonter"]').click();
-    verifier('…la flèche remonte aux réglages, puis à la liste (pas au socle d\'où l\'on vient)',
+    $('#vue-reglages [data-action="remonter"]').click();
+    verifier('…ouverte depuis la liste, elle remonte aux réglages de l\'application, puis à la liste',
              await jusqua(() => $('#vue-liste').style.display !== 'none' && w.location.hash === '#/', 2000, 30), w.location.hash);
   }
 
@@ -799,7 +824,7 @@ function creerApp(adressePage, avantChargement) {
   {
     App.ouvrir(ID);
     App.panneau('programme');
-    verifier('le soleil est dans Programmation', await jusqua(() => !!$('#gSO') && !!$('#gLat'), 6000));
+    verifier('le soleil est dans l\'onglet Horaires', await jusqua(() => !!$('#gSO') && !!$('#gLat'), 6000));
     $('#gSO').checked = true;
     $('#gLat').value = '';
     $('#gLon').value = '';
@@ -897,11 +922,11 @@ function creerApp(adressePage, avantChargement) {
     App.ouvrir(ID);
     App.panneau('programme');
     const det = () => texte('#detail');
-    verifier('la Programmation dit où en est la journée', await jusqua(() => /Maintenant/.test(det()) && !!$('#detail .frise svg rect'), 6000), det().slice(0, 60));
+    verifier('l\'onglet Horaires dit où en est la journée', await jusqua(() => /Maintenant/.test(det()) && !!$('#detail .frise svg rect'), 6000), det().slice(0, 60));
     verifier('…et mène aux plages et aux vacances', !!$('[data-action="panneau"][data-nom="plages"]') && !!$('[data-action="panneau"][data-nom="vacances"]'));
     $('[data-action="panneau"][data-nom="plages"]').click();
     verifier('Plages et saisons : le programme du socle est lu', await jusqua(() => w.document.querySelectorAll('#detail .ligne-plage').length === 2 && !!$('#pl-actif'), 6000), w.document.querySelectorAll('#detail .ligne-plage').length);
-    verifier('…le retour mène à la Programmation', $('#detail .feuille-tete [data-action="remonter"]').getAttribute('aria-label') === 'Retour à la programmation');
+    verifier('…le retour mène aux Horaires', $('#detail .feuille-tete [data-action="remonter"]').getAttribute('aria-label') === 'Retour aux horaires');
     $('[data-action="plEditer"][data-k="-1"]').click();
     verifier('« Ajouter une plage » ouvre sa boîte', await jusqua(() => !!$('#dlg-plage[open]') && !!$('#dp-debut'), 2000));
     $('#dp-debut').value = '12:00'; $('#dp-nom').value = 'Pic'; $('#dp-c0').value = '35'; $('#dp-c1').value = '27';
@@ -919,7 +944,8 @@ function creerApp(adressePage, avantChargement) {
     App.zone(0);
     verifier('…le socle annonce la plage en cours, la zone la montre', await jusqua(() => /Consigne de la plage « (Jour|Pic|Nuit) »/.test(texte('#detail [data-r="zlib"]')), 8000),
              texte('#detail [data-r="zlib"]'));
-    App.panneau('plages');
+    App.onglet('programme');             // une feuille ramène d'où l'on vient : on repart des horaires, pas de la zone
+    $('[data-action="panneau"][data-nom="plages"]').click();
     await jusqua(() => !!$('#pl-saisons-actif'), 4000);
     $('#pl-saisons-actif').checked = true;
     $('#pl-saisons-actif').dispatchEvent(new w.Event('change', { bubbles: true }));
@@ -928,7 +954,7 @@ function creerApp(adressePage, avantChargement) {
     $('#pl-pre-actif').dispatchEvent(new w.Event('change', { bubbles: true }));
     verifier('préchauffage : la montée apprise est montrée', await jusqua(() => /°\/h/.test(texte('[data-r="pl-montee"]')), 6000), texte('[data-r="pl-montee"]'));
     $('#detail .feuille-tete [data-action="remonter"]').click();
-    verifier('la Programmation compte les plages', await jusqua(() => /3 plages/.test(texte('[data-r="prog-plages"]')), 6000), texte('[data-r="prog-plages"]'));
+    verifier('les Horaires comptent les plages', await jusqua(() => /3 plages/.test(texte('[data-r="prog-plages"]')), 6000), texte('[data-r="prog-plages"]'));
     App.panneau('vacances');
     verifier('Mode vacances : dates et choix', await jusqua(() => !!$('#vac-debut') && !!$('[data-action="vacProgrammer"]'), 6000));
     $('input[name="vac-mode"][value="-2"]').checked = true;
@@ -985,6 +1011,45 @@ function creerApp(adressePage, avantChargement) {
     $('#al-ntfy').dispatchEvent(new w.Event('change', { bubbles: true }));
     verifier('couper : le socle n\'envoie plus rien de lui-même', await jusqua(() => /n'envoie plus/.test(texte('#message')) && !$('[data-action="alEssai"]'), 6000), texte('#message'));
     App.panneau('etat');
+  }
+
+  titre('23 quinquies. Nom et animal : la photo de l\'espèce, ses températures proposées au socle');
+  {
+    App.ouvrir(ID);
+    await jusqua(() => !!$('#detail .vedette .terrarium'), 4000);
+    const photo = () => $('#detail .vedette .terrarium');
+    const espece = () => JSON.parse(w.localStorage.getItem('terrarium.config.v1')).socles.find(x => x.id === ID).espece;
+    verifier('l\'accueil : la photo du terrarium (sans animal tant qu\'aucun n\'est choisi), quatre onglets, trois commandes',
+             photo().dataset.espece === 'autre' && w.document.querySelectorAll('#detail .onglet').length === 4 &&
+             w.document.querySelectorAll('#detail [data-r="commandes"] button').length === 3, photo().dataset.espece);
+    $('#detail .onglet[data-nom="menu"]').click();
+    $('#detail .rubrique[data-nom="animal"]').click();
+    verifier('Réglages → « Nom et animal » : le nom du terrarium et les six choix',
+             await jusqua(() => !!$('#an-nom') && w.document.querySelectorAll('#detail .puce[data-espece]').length === 6, 4000) &&
+             $('#an-nom').value === JSON.parse(w.localStorage.getItem('terrarium.config.v1')).socles.find(x => x.id === ID).nom, $('#an-nom') && $('#an-nom').value);
+    $('#detail .puce[data-espece="gecko-leopard"]').click();
+    verifier('une espèce choisie : gardée sur l\'appareil, sa photo et ses températures proposées',
+             espece() === 'gecko-leopard' && $('#detail .apercu-espece .terrarium').dataset.espece === 'gecko-leopard' &&
+             /32,0° au point chaud et 26,0° en zone fraîche le jour, 26,0° et 22,0° la nuit/.test(texte('#detail .apercu-espece')), texte('#detail .apercu-espece'));
+    $('#detail [data-action="appliquerEspece"]').click();
+    await jusqua(() => !!$('#dlg-confirm[open] [data-dlg="oui"]'), 3000);
+    verifier('« Appliquer ces températures » : confirmation, zone par zone',
+             /32,0° le jour, 26,0° la nuit\..*26,0° le jour, 22,0° la nuit\./.test(texte('#dlg-texte')), texte('#dlg-texte'));
+    $('#dlg-confirm [data-dlg="oui"]').click();
+    const pris = await jusqua(() => /enregistrés/.test(texte('#message')), 8000);
+    // Relues dans la feuille « Températures », une fois la seconde zone servie et l'état revenu.
+    const lues = () => ['j0', 'n0', 'j1', 'n1'].map(c => ($('#' + c) ? parseFloat($('#' + c).value) : NaN)).join();
+    App.panneau('reglages');
+    verifier('le socle les prend : 32 et 26 °C au point chaud, 26 et 22 °C en zone fraîche',
+             pris && await jusqua(() => lues() === '32,26,26,22', 8000, 100), lues());
+    App.montrer('liste');
+    await jusqua(() => !!$('#socles .socle .terrarium'), 4000);
+    const carte = $(`#socles .socle[data-id="${ID}"]`);
+    verifier('la liste : la vignette de l\'espèce et son nom en sous-titre',
+             carte.querySelector('.terrarium.vignette').dataset.espece === 'gecko-leopard' && carte.querySelector('.socle-sous').textContent === 'Gecko léopard',
+             carte.querySelector('.socle-sous').textContent);
+    App.ouvrir(ID);
+    verifier('…et l\'accueil montre ce terrarium', await jusqua(() => photo() && photo().dataset.espece === 'gecko-leopard', 4000));
   }
 
   titre('24. Lien de l\'étiquette : l\'installation part de l\'adresse, sans rien recopier');
