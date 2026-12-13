@@ -542,6 +542,10 @@ button { font: inherit; }
 .btn:active { transform: scale(.98); }
 .btn:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .btn:disabled { opacity: .55; cursor: default; }
+/* Action qui attend le serveur ou le socle (occupe() dans app.js) : un anneau
+   qui tourne à côté du libellé, dès 150 ms d'attente. */
+.btn.occupe { cursor: progress; }
+.btn.occupe::after { content: ""; flex: none; width: 1em; height: 1em; box-sizing: border-box; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: tourne .9s linear infinite; }
 /* Secondaire : blanc sur la page, en creux dans une carte. */
 .btn-secondaire { background: var(--carte); color: var(--texte); box-shadow: var(--ombre); }
 .carte .btn-secondaire { background: var(--creux); box-shadow: none; }
@@ -923,7 +927,7 @@ html #bandeau-demo {
 /* ----------------------------------------------------------------- préférences */
 @media (prefers-reduced-motion: reduce) {
   .socle, .btn, .rond, .interrupteur input, .interrupteur input::after, #message, .halo, .onglet-ico { transition: none; }
-  .os, dialog.feuille[open], .halo.chauffe, .feuille-panneau { animation: none; }
+  .os, dialog.feuille[open], .halo.chauffe, .feuille-panneau, .btn.occupe::after { animation: none; }
 }
 @media (forced-colors: active) {
   .carte, .btn, .rond, input, select, .rubrique, .zone-accueil, .onglets, .puce { border: 1px solid CanvasText; }

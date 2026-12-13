@@ -22,6 +22,13 @@ Application seulement : ni le firmware ni le protocole ne changent.
   demande. L'animal est gardé sur l'appareil, pas dans le socle ni sur le serveur.
 
 ### Modifié
+- **Application, « Se connecter » sans attente** : l'application contacte le serveur dès
+  l'écran d'accueil, au lieu d'attendre l'appui. Sur app.exotic-world.fr, ce premier contact
+  avec api.exotic-world.fr prenait 2,5 s (ouverture de la connexion, mesurée le 13 décembre),
+  pendant lesquelles le bouton ne montrait rien ; la réponse est ensuite gardée cinq minutes.
+  Et tout bouton dont l'action attend le serveur ou le socle (connexion, code reçu par e-mail,
+  clé d'accès, enregistrement des réglages, déverrouillage…) affiche un anneau qui tourne dès
+  150 ms d'attente : l'appui est vu tout de suite.
 - **Application redessinée, design « Vivant »** (d'après les maquettes de décembre, décision
   `0015`) : fond sauge, cartes blanches très arrondies, vert forêt pour les commandes, titres et
   grands chiffres en Manrope (licence OFL, hébergée avec l'application), texte en Inter ; orange
