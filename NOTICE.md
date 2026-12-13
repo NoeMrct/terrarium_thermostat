@@ -33,10 +33,13 @@ la documentation accompagnant une distribution binaire : c'est ce fichier.
 |---|---|---|---|
 | ESP Web Tools | 10.4.0 | Apache-2.0 | `app/installateur/`, fenêtre d'installation de l'atelier (copie telle quelle, licence jointe dans `app/installateur/LICENSE`, sommes dans `LISEZMOI.md`) |
 | esptool-js, Improv Wi-Fi (dépendances d'ESP Web Tools) | incluses dans le paquet | Apache-2.0 | idem |
+| Inter (police variable, sous-ensemble latin) | 4.001 | SIL Open Font License 1.1 | `app/polices/inter-latin-wght.woff2`, licence et avis de droit d'auteur dans `app/polices/OFL.txt` |
+| Manrope (police variable, sous-ensemble latin) | 4.505 | SIL Open Font License 1.1 | `app/polices/manrope-latin-wght.woff2`, même fichier de licence |
 
 L'application elle-même (`app/app.js`, `app/mqtt.js`, `app/sw.js`, styles,
-icônes) est originale et sous MIT. Aucune police, bibliothèque ou image tierce
-n'est chargée à l'exécution.
+icônes, photos des terrariums : des rendus 3D d'une scène faite pour le projet)
+est originale et sous MIT. Rien n'est chargé depuis un serveur tiers à
+l'exécution : les deux polices sont servies avec l'application.
 
 ## Serveur (installé par `npm ci` dans `serveur/`)
 
