@@ -13,10 +13,12 @@ Application et site de marque : ni le firmware ni le protocole ne changent.
 - **Site de marque, la page de réservation du socle** (`site/`, décision `0016`) : une page qui
   présente le socle et demande un e-mail pour réserver une place dans la première série, sans
   paiement. Mêmes couleurs et mêmes polices que l'application, aucune ressource tierce, ni
-  cookie ni mesure d'audience ; elle se lit sans script. **Elle n'est pas en ligne** : tant que
-  le formulaire n'est pas branché, c'est une démonstration qui n'envoie rien, le dit en pied de
-  page et porte `noindex` ; `outils/construire-site.js` refuse de la construire pour la
-  production sans adresse de réservation ou avec le compteur d'exemple. Référencement : titre et
+  cookie ni mesure d'audience ; elle se lit sans script. **Elle n'est pas sur exotic-world.fr** :
+  tant que le formulaire n'est pas branché, c'est une démonstration qui n'envoie rien, le dit en
+  pied de page et porte `noindex`. Un second site Netlify la publie telle quelle à son adresse en
+  .netlify.app (`EXOTIC_SITE=demonstration`, posé par `site/netlify.toml`) ;
+  `outils/construire-site.js` refuse de construire la vraie production sans adresse de
+  réservation ou avec le compteur d'exemple. Référencement : titre et
   description, adresse canonique, aperçu de partage, données structurées (organisation, site,
   page, questions ; le produit quand il aura un prix), `robots.txt` et `sitemap.xml`. `npm test` la vérifie
   (`test-site.js`) ; `test-site-navigateur.js` l'ouvre dans Chromium et y passe axe-core.

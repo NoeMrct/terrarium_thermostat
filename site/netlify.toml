@@ -5,17 +5,27 @@
 # plutôt que le netlify.toml de la racine, qui publie l'application : sans
 # lui, le second site publierait app/ une deuxième fois.
 #
-# Le site n'est pas encore en ligne (docs/decisions/0016-site-de-marque.md dit
-# ce qui manque). Ce fichier fixe d'avance ce qui devra l'être ce jour-là.
+# La vraie mise en ligne attend ce que docs/decisions/0016-site-de-marque.md
+# liste. En attendant, la branche de production publie la démonstration (bloc
+# [context.production.environment] plus bas) ; le reste est fixé d'avance.
 [build]
   # Relatif au dossier de base : site/public, que la commande écrit.
   publish = "public"
   # Aucune dépendance à installer. En production (CONTEXT=production), la
   # construction échoue tant que la variable EXOTIC_RESERVATION manque ou que
-  # le compteur est un exemple : la page ne part pas en ligne en démonstration.
-  # Les aperçus de branche et de pull request, eux, sont des démonstrations,
-  # marquées « noindex ».
+  # le compteur est un exemple, sauf si EXOTIC_SITE vaut « demonstration »
+  # (bloc suivant). Les aperçus de branche et de pull request sont toujours
+  # des démonstrations, marquées « noindex ».
   command = "node ../outils/construire-site.js"
+
+# Démonstration publique, en attendant le service de réservation : la branche
+# de production construit la même page qu'en local, marquée « noindex », dont
+# le formulaire n'envoie rien et le dit en pied de page. Elle se montre à
+# l'adresse en .netlify.app du site, sans toucher au DNS du domaine.
+# Le jour de la vraie mise en ligne : retirer ce bloc, et donner
+# EXOTIC_RESERVATION dans les réglages du site chez Netlify.
+[context.production.environment]
+  EXOTIC_SITE = "demonstration"
 
 # En-têtes de sécurité, comme pour l'application. La page n'a ni style ni
 # script en ligne : elle tient sous default-src 'self' (le bloc de données

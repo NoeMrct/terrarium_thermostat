@@ -8,7 +8,8 @@
 
    1. la construction : seuls la page et ce qu'elle charge sont publiés ; une
       démonstration est marquée « noindex » ; la production est refusée tant
-      que la page affirmerait une chose fausse ;
+      que la page affirmerait une chose fausse ; la commande de Netlify,
+      lancée comme il la lance, donne ce que site/netlify.toml demande ;
    2. la page : tout ce qu'elle charge existe et vient du site, rien n'est en
       ligne (elle vit sous default-src 'self'), ancres, titres, images ;
    3. le référencement : titre, description, adresse canonique, aperçu de
@@ -27,6 +28,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const zlib = require('zlib');
+const { spawnSync } = require('child_process');
 const { JSDOM } = require('jsdom');
 const site = require('./construire-site');
 
@@ -45,6 +47,12 @@ const blancs = t => String(t).replace(/[ \t\r\n]+/g, ' ').trim();
 const court = (liste, n = 3) => liste.slice(0, n).join(' | ') + (liste.length > n ? ` (+${liste.length - n})` : '');
 /** Le message de l'erreur que lève `f`, ou une chaîne vide si elle passe. */
 const refus = f => { try { f(); return ''; } catch (e) { return e.message; } };
+
+/** Les variables qu'un netlify.toml donne à un contexte ([context.<nom>.environment]). */
+function environnement(toml, contexte) {
+  const bloc = String(toml).split(/^\[/m).find(b => b.startsWith(`context.${contexte}.environment]`));
+  return bloc ? Object.fromEntries([...bloc.matchAll(/^\s*([A-Z][A-Z0-9_]*)\s*=\s*"([^"]*)"\s*$/gm)].map(m => [m[1], m[2]])) : {};
+}
 
 /** Tous les fichiers d'un dossier, chemins relatifs avec des « / ». */
 function lister(dossier, prefixe = '') {
@@ -135,6 +143,38 @@ function ouvrir(html, script, reponse = { ok: true, status: 201 }) {
     !adresse(RESERVATION) && !adresse(canonique + 'api/reservation') && /https/.test(adresse('http://api.exotic-world.fr/api/reservation'))
     && /connect-src/.test(adresse('https://ailleurs.exemple/api')) && /identifiants/.test(adresse('https://a:b@api.exotic-world.fr/x'))
     && !adresse('http://127.0.0.1:8080/api/reservation', false) && /https/.test(adresse('http://127.0.0.1:8080/api/reservation')));
+
+  const mode = (args, env) => { try { return site.enProduction(args, env); } catch (e) { return e.message; } };
+  v('production : --production, ou CONTEXT=production ; les aperçus de Netlify restent en démonstration',
+    mode(['--production'], {}) === true && mode([], { CONTEXT: 'production' }) === true
+    && mode([], { CONTEXT: 'deploy-preview' }) === false && mode([], { CONTEXT: 'branch-deploy' }) === false && mode([], {}) === false);
+  v('EXOTIC_SITE=demonstration garde la démonstration ; contradiction et faute de frappe refusées',
+    mode([], { CONTEXT: 'production', EXOTIC_SITE: 'demonstration' }) === false
+    && /contredisent/.test(String(mode(['--production'], { EXOTIC_SITE: 'demonstration' })))
+    && /seule la valeur/.test(String(mode([], { CONTEXT: 'production', EXOTIC_SITE: 'demo' }))));
+
+  // La commande de Netlify, lancée comme il la lance : depuis site/, avec CONTEXT=production et les
+  // variables que site/netlify.toml donne à ce contexte. Rien d'autre de l'environnement ne passe.
+  const lancer = env => {
+    const ici = fs.mkdtempSync(path.join(os.tmpdir(), 'site-'));
+    const r = spawnSync(process.execPath, [path.join(__dirname, 'construire-site.js'), '--sortie', ici],
+      { cwd: site.SITE, encoding: 'utf8', env: { PATH: process.env.PATH || '', ...env } });
+    const fichier = path.join(ici, 'index.html');
+    const publiee = fs.existsSync(fichier) ? new JSDOM(fs.readFileSync(fichier, 'utf8')).window.document : null;
+    fs.rmSync(ici, { recursive: true, force: true });
+    return { code: r.status, journal: blancs((r.stdout || '') + ' ' + (r.stderr || '')), publiee };
+  };
+  const contexteNetlify = environnement(netlify, 'production');
+  const branche = lancer({ CONTEXT: 'production', ...contexteNetlify });
+  const verdict = (q, c, r) => v(q, c, c ? '' : `code ${r.code} : ${r.journal.slice(0, 120)}`);
+  if (contexteNetlify.EXOTIC_SITE === 'demonstration')
+    verdict('Netlify, branche de production : la démonstration publique, « noindex »', branche.code === 0 && !!branche.publiee
+      && branche.publiee.querySelector('meta[name="robots"]').content === 'noindex'
+      && branche.publiee.querySelector('meta[name="exotic-reservation"]').content === '', branche);
+  else
+    verdict('Netlify, branche de production : refusée sans EXOTIC_RESERVATION', branche.code === 1 && /production refusée/.test(branche.journal), branche);
+  const sansVariable = lancer({ CONTEXT: 'production' });
+  verdict('sans EXOTIC_SITE, la production reste refusée', sansVariable.code === 1 && /production refusée/.test(sansVariable.journal), sansVariable);
 
   // ------------------------------------------------------------------ la page
   console.log('\n== La page');

@@ -26,6 +26,11 @@
      refusée tant que la page affirmerait une chose fausse — pas d'adresse de
      réservation, ou un compteur encore marqué data-exemple.
 
+   EXOTIC_SITE=demonstration garde la démonstration même quand Netlify pose
+   CONTEXT=production. site/netlify.toml la pose tant que le service de
+   réservation n'existe pas : la page se montre à l'adresse publique du site,
+   sans être indexée ni promettre une place qu'elle ne garde pas.
+
    Aucune dépendance : l'hébergeur lance ce fichier sans rien installer.
 
      node construire-site.js [--production] [--sortie dossier]
@@ -224,6 +229,22 @@ function preparerSortie(sortie) {
   fs.mkdirSync(sortie, { recursive: true });
 }
 
+/** Production ou démonstration. Production : --production, ou CONTEXT=production que pose Netlify sur
+    sa branche de production ; ses aperçus (deploy-preview, branch-deploy) restent des démonstrations.
+    EXOTIC_SITE=demonstration l'emporte sur CONTEXT : c'est la démonstration publique (site/netlify.toml).
+    Avec --production, la variable se contredit, et toute autre valeur est une faute de frappe : refus,
+    plutôt qu'une page publiée dans un mode que personne n'a choisi. */
+function enProduction(args = [], env = {}) {
+  const voulu = env.EXOTIC_SITE;
+  if (voulu !== undefined && voulu !== '' && voulu !== 'demonstration')
+    throw new Error(`EXOTIC_SITE « ${voulu} » : seule la valeur « demonstration » est prévue`);
+  if (voulu === 'demonstration') {
+    if (args.includes('--production')) throw new Error('--production et EXOTIC_SITE=demonstration se contredisent');
+    return false;
+  }
+  return args.includes('--production') || env.CONTEXT === 'production';
+}
+
 /** Construit le site dans `sortie`. Renvoie ce qui a été fait, pour le journal et les tests. */
 function construire({ sortie = SORTIE, production = false, reservation = process.env.EXOTIC_RESERVATION } = {}) {
   const html = fs.readFileSync(path.join(SITE, 'index.html'), 'utf8');
@@ -241,7 +262,7 @@ function construire({ sortie = SORTIE, production = false, reservation = process
   return { sortie, production, reservation: adresse, canonique, questions: questions(html).length, images: images(html).length };
 }
 
-module.exports = { SITE, SORTIE, FICHIERS, DOSSIERS, MARQUE, PRODUIT, construire, page, texte, adresseCanonique, adresseReservation,
+module.exports = { SITE, SORTIE, FICHIERS, DOSSIERS, MARQUE, PRODUIT, construire, enProduction, page, texte, adresseCanonique, adresseReservation,
                    enTetes, originesPermises, questions, images, donneesStructurees, planDuSite, robots };
 
 if (require.main === module) {
@@ -249,12 +270,13 @@ if (require.main === module) {
   const i = args.indexOf('--sortie');
   try {
     const r = construire({
-      production: args.includes('--production') || process.env.CONTEXT === 'production',
+      production: enProduction(args, process.env),
       ...(i >= 0 && args[i + 1] ? { sortie: path.resolve(args[i + 1]) } : {})
     });
     console.log(`Site construit dans ${path.relative(process.cwd(), r.sortie) || '.'} : ${r.canonique}, ${r.questions} questions, ${r.images} images`);
     console.log(r.production ? `Production : les réservations partent vers ${r.reservation}`
-      : `DÉMONSTRATION (noindex) : ${r.reservation ? 'réservations vers ' + r.reservation + ', ' : 'le formulaire n\'envoie rien, '}le compteur est un exemple`);
+      : `DÉMONSTRATION (noindex) : ${r.reservation ? 'réservations vers ' + r.reservation + ', ' : 'le formulaire n\'envoie rien, '}le compteur est un exemple`
+        + (process.env.EXOTIC_SITE === 'demonstration' ? ' (EXOTIC_SITE=demonstration : démonstration publique)' : ''));
   } catch (e) {
     console.error(`construire-site : ${e.message}`);
     process.exit(1);

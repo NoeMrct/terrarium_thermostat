@@ -342,6 +342,7 @@ commande que lancerait l'hébergeur.
 ```
 node construire-site.js                 # démonstration : rien n'est envoyé, page marquée noindex
 node construire-site.js --production    # refusée sans EXOTIC_RESERVATION ou avec le compteur d'exemple
+EXOTIC_SITE=demonstration CONTEXT=production node construire-site.js   # démonstration publique (site/netlify.toml)
 node test-site.js                       # dans npm test
 node test-site-navigateur.js            # Playwright, axe-core
 ```
