@@ -601,6 +601,10 @@ void setup() {
     pinMode(PIN_TAPIS[i], OUTPUT);
     digitalWrite(PIN_TAPIS[i], LOW);
   }
+  for (const uint8_t broche : PIN_TAPIS_RESERVE) {
+    pinMode(broche, OUTPUT);
+    digitalWrite(broche, LOW);
+  }
 
   // Ce que disait le mouchard avant ce démarrage (illisible après une coupure).
   {

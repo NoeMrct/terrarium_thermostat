@@ -314,21 +314,50 @@ String statut() {
   if (m[0]) return String(m);
   return Reseau::adresse();
 }
+
+bool ecranRepond(uint8_t sda, uint8_t scl) {
+  Wire.end();
+  Wire.begin(sda, scl);
+  Wire.beginTransmission(OLED_ADDR);
+  return Wire.endTransmission() == 0;
+}
+
+// Cherche l'écran sur le bus et y laisse Wire ouvert. Selon les modules et les
+// câbles, SDA et SCL arrivent croisés sur le connecteur de la carte chauffage
+// (constaté sur la v1.3) : l'ESP32 sait les échanger, autant l'essayer plutôt
+// que de refaire le câble. Le sens normal passe toujours en premier. Quelques
+// essais, parce que l'écran peut être encore en train de s'allumer.
+// Il faut le demander soi-même : ecran.begin() réussit même sans écran.
+bool chercherEcran(bool &croise) {
+  for (uint8_t essai = 0; essai < 5; essai++) {
+    croise = false;
+    if (ecranRepond(PIN_SDA, PIN_SCL)) return true;
+    croise = true;
+    if (ecranRepond(PIN_SCL, PIN_SDA)) return true;
+    delay(20);
+  }
+  croise = false;
+  Wire.end();
+  Wire.begin(PIN_SDA, PIN_SCL);  // l'INA219 facultatif partage ce bus
+  return false;
+}
 }  // namespace
 
 namespace Affichage {
 
 void demarrer() {
   g_derniereActivite = millis();
-  Wire.begin(PIN_SDA, PIN_SCL);
+  bool croise = false;
+  const bool trouve = chercherEcran(croise);
   // 400 kHz : à 100 kHz, le transfert du tampon complet immobilise le bus
   // près de 90 ms à chaque rafraîchissement, soit 9 % du temps de la boucle.
   Wire.setClock(400000);
-  g_present = ecran.begin(SSD1306_SWITCHCAPVCC, OLED_ADDR);
+  g_present = trouve && ecran.begin(SSD1306_SWITCHCAPVCC, OLED_ADDR);
   if (!g_present) {
     journal("OLED absent — fonctionnement sans affichage local");
     return;
   }
+  if (croise) journal("OLED : SDA et SCL croises sur le connecteur, echanges par le firmware");
   ecran.cp437(true);  // vraies flèches ↑ ↓ (0x18, 0x19)
   ecran.clearDisplay();
   ecran.setTextColor(SSD1306_WHITE);

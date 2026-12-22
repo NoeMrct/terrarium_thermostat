@@ -75,7 +75,9 @@ aucun tapis ne chauffe.
               3V3
 ```
 
-**Pour l'écran** : SDA → GPIO21, SCL → GPIO22, VCC → 3V3, GND → GND.
+**Pour l'écran** : SDA → GPIO21, SCL → GPIO22, VCC → 3V3, GND → GND. SDA et SCL
+croisés ne gênent pas : le firmware essaie les deux sens au démarrage. VCC et GND
+inversés, eux, peuvent détruire l'écran.
 
 **Pour l'alimentation de la carte** : LM2596 réglé à **5,00 V à vide**, avant
 tout branchement. IN+ → +12 V, IN− → point d'étoile, OUT+ → VIN de l'ESP32,
@@ -83,6 +85,28 @@ OUT− → GND de l'ESP32. Le port USB ne sert qu'à téléverser, 12 V débranc
 
 **Pour le bilame** : vissé sur la plaque d'aluminium, à côté du tapis, jamais
 sur le tapis lui-même. Il est normalement fermé et ouvre à 70 °C de plaque.
+
+### Avec la carte chauffage v1.5
+
+La carte (KiCad, 15 décembre 2026) reprend exactement ce brochage : le même
+firmware convient, sans réglage.
+
+| Sur la carte | Broche de l'ESP32 | Rôle |
+|---|---|---|
+| X1 | — | arrivée 12 V, puis fusible F1 |
+| J2 (T1) | RX2, GPIO16 | tapis de la zone 1 |
+| J3 (T2) | TX2, GPIO17 | tapis de la zone 2 |
+| J4 (T3), J5 (T4) | D25, D26 | réserve pour un modèle à quatre tapis : tenues à l'arrêt |
+| J7 à J10 | D4 | sondes, au choix : elles partagent le même bus |
+| J6 | D21 (SDA), D22 (SCL) | écran, dans l'ordre SCL, SDA, 3V3, GND |
+
+- **Le 5 V avant l'ESP32** : JP1 ouvert, 12 V branché, régler le LM2596 à 5,00 V
+  entre REG et GND, couper, puis souder JP1.
+- **L'ordre des fils de l'écran** change d'un module à l'autre : comparer VCC et
+  GND avec la sérigraphie de J6 avant de brancher.
+- Le bilame 70 °C n'est pas sur la carte : il se câble sur le fil + de chaque tapis.
+- **Les cartes v1.3 ne conviennent pas** telles que dessinées : tapis sur D25 et
+  D26, et empreinte du LM2596 en miroir (12 V inversé).
 
 ## Trois choses à ne pas rater
 
