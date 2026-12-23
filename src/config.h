@@ -65,7 +65,11 @@
   "https://github.com/NoeMrct/terrarium_thermostat/releases/latest/download/terrarium-version.json"
 
 // ------------------------------ Brochage ------------------------------------
+// Le même sur la carte chauffage v1.4 et v1.5 que sur un DevKit câblé à la main.
 static const uint8_t PIN_TAPIS[NB_TAPIS] = { 16, 17 };
+// Sorties 3 et 4 de la carte (bornes D25 et D26), pour un futur modèle à quatre
+// tapis : tenues à l'arrêt au démarrage, jamais commandées par la régulation.
+static const uint8_t PIN_TAPIS_RESERVE[] = { 25, 26 };
 #define PIN_ONEWIRE 4
 #define PIN_SDA 21
 #define PIN_SCL 22

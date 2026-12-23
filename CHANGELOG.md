@@ -7,9 +7,14 @@ affiche le commit dont elle est issue.
 
 ## [Non publié]
 
-Application et site de marque : ni le firmware ni le protocole ne changent.
+Application, site de marque et firmware (carte chauffage v1.5) ; le protocole ne change pas.
 
 ### Ajouté
+- **Firmware, carte chauffage v1.5** : le brochage de la carte est celui du firmware (tapis sur
+  RX2 et TX2, sondes sur D4, écran sur D21 et D22), documenté dans le `README.md`. Les sorties de
+  réserve 3 et 4 (D25, D26) sont tenues à l'arrêt dès le démarrage.
+- **Firmware, écran branché avec SDA et SCL croisés** : le socle essaie les deux sens au démarrage,
+  affiche quand même, et le note au journal.
 - **Site de marque, la page de réservation du socle** (`site/`, décision `0016`) : une page qui
   présente le socle et demande un e-mail pour réserver une place dans la première série, sans
   paiement. Mêmes couleurs et mêmes polices que l'application, aucune ressource tierce, ni
@@ -70,6 +75,11 @@ Application et site de marque : ni le firmware ni le protocole ne changent.
   chargement de 156,9 à 186,3 Ko, dont 24,5 Ko pour Manrope, téléchargée une fois. Les photos
   (61 à 68 Ko en clair, 25 à 29 Ko en sombre, 5 à 13 Ko la vignette) ne sont téléchargées que
   pour les animaux affichés, puis gardées pour le hors-ligne.
+
+### Corrigé
+- **Firmware, écran absent enfin détecté** : le socle le croyait toujours présent, et le test usine
+  répondait « mire affichée » sans écran. Il interroge maintenant l'écran : débranché, le test usine
+  échoue sur cet organe, et la santé du socle le dit absent.
 
 ## [3.6.0] — 2026-12-12
 
